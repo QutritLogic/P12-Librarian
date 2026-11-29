@@ -18,9 +18,9 @@ MIT License, by **Qutrit** (qutritlogic@proton.me) at <https://qutrit.se>. Start
 
 ## Rules for the project
 
-- **No names.** The project is credited to "Qutrit" only. Don't add people's names to code,
-  docs, package metadata or credits.
-- **MIT License.** `LICENSE` is the MIT License, copyright Qutrit. New dependencies must have a
+- **Credits.** The project is credited to Daniel Sandberg (QutritLogic). Don't add other people's
+  names to code, docs, package metadata or credits; contributors are credited by the git history.
+- **MIT License.** `LICENSE` is the MIT License, copyright Daniel Sandberg. New dependencies must have a
   permissive licence listed in `licenses/about.toml` (Rust); `licenses/rust.md` is generated,
   don't edit it by hand.
 - **No network connections.** The app works offline and promises not to connect anywhere: no

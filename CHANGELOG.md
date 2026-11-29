@@ -14,6 +14,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Changed
+
+- The About box, the user guide and the licence credit Daniel Sandberg (QutritLogic) by name.
+
 ## [1.0.1] - 2026-10-28
 
 ### Changed
