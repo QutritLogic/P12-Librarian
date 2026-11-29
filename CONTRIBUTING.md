@@ -63,5 +63,5 @@ The maintainer may ask for changes, and decides what is merged and when it is re
 ## Licence
 
 P12 Librarian is under the [MIT License](LICENSE). By opening a pull request you agree that your
-contribution is licensed under the same terms. The app and its documentation credit QutritLogic;
+contribution is licensed under the same terms. The app and its documentation credit Daniel Sandberg (QutritLogic);
 contributors are credited by the git history and GitHub's list of contributors.

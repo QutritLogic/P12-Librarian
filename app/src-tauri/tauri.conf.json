@@ -43,8 +43,8 @@
     "resources": [
       "resources/user-guide.pdf"
     ],
-    "publisher": "Qutrit",
-    "copyright": "Copyright (c) 2026 Qutrit. MIT License, see LICENSE.",
+    "publisher": "Daniel Sandberg",
+    "copyright": "Copyright (c) 2026 Daniel Sandberg. MIT License, see LICENSE.",
     "category": "Music",
     "homepage": "https://qutrit.se/p12-librarian/",
     "shortDescription": "Patch librarian for the Sequential Prophet 12",

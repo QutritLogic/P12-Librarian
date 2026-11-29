@@ -25,7 +25,7 @@
       <div class="name">P12 Librarian</div>
       <div class="muted">Patch librarian for the Sequential Prophet 12</div>
       <div class="muted">Version {version}</div>
-      <div class="muted">Made by Qutrit and Claude (Anthropic)</div>
+      <div class="muted">Made by Daniel Sandberg (QutritLogic) and Claude (Anthropic)</div>
     </div>
   </div>
 
@@ -34,7 +34,7 @@
   <div class="synth">
     <figure>
       <img src={studioPhoto} alt="Close-up of the Prophet 12's knobs, lit red in a dark studio" width="960" height="320" />
-      <figcaption>Prophet 12 in Qutrit's studio</figcaption>
+      <figcaption>Prophet 12 in Daniel Sandberg's studio</figcaption>
     </figure>
     <p>
       The <b>Prophet 12</b> was designed by <b>Dave Smith Instruments (DSI)</b>, founded by Dave Smith, and released
