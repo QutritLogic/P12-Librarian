@@ -664,7 +664,7 @@ theme at once; a click on a font uses it.
   licence are shown when you pick it. Under #ui[Your themes] are your own (@own-themes).
 - *Favourites:* #key("F"), or a click on a theme's ☆, makes it a favourite. Favourites are listed first.
 - *Fonts:* Fira Code, JetBrains Mono and Hack (Nerd Font versions, included with the app; an installed copy is
-  used when present), or the system font. They are also in #ui[View → Font].
+  used when present), or the system font.
 
 Zoom (80–250%), font and theme are remembered.
 

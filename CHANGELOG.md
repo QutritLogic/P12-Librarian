@@ -32,7 +32,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Removed
 
-- View → Theme: themes are chosen in View → Appearance, where all of them are.
+- View → Theme and View → Font: themes and fonts are chosen in View → Appearance, where all of them are.
 
 ## [1.0.1] - 2026-10-28
 

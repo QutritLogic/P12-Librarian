@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::menu::{CheckMenuItem, MenuItemBuilder, PredefinedMenuItem, Submenu};
+use tauri::menu::{MenuItemBuilder, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::themes;
@@ -124,11 +124,6 @@ impl Default for Settings {
     }
 }
 
-/// The View menu's font items, kept so their check marks can be updated.
-pub struct AppearanceItems {
-    pub fonts: Vec<(Font, CheckMenuItem<Wry>)>,
-}
-
 /// File → Open recent, rebuilt whenever the list changes.
 pub struct RecentMenu(pub Submenu<Wry>);
 
@@ -195,11 +190,6 @@ fn save(app: &AppHandle, settings: &Settings) {
 pub fn apply(app: &AppHandle, settings: &Settings) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_zoom(settings.zoom);
-    }
-    if let Some(items) = app.try_state::<AppearanceItems>() {
-        for (font, item) in &items.fonts {
-            let _ = item.set_checked(settings.font == *font);
-        }
     }
     if let Some(recent) = app.try_state::<RecentMenu>() {
         let _ = rebuild_recent_menu(app, &recent.0, &settings.recent_files);

@@ -2,13 +2,13 @@
 //! are forwarded to the frontend as `menu` events carrying the item id.
 
 use tauri::menu::{
-    CheckMenuItemBuilder, Menu, MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder,
+    Menu, MenuBuilder, MenuEvent, MenuItemBuilder, SubmenuBuilder,
 };
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::settings::{self, AppearanceItems, Font, RecentMenu, SettingsState};
+use crate::settings::{self, RecentMenu, SettingsState};
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let item = |id: &str, text: &str, shortcut: Option<&str>| {
@@ -49,18 +49,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     // Zoom shortcuts are handled by the frontend from the typed character,
     // because menu accelerators follow the US key positions and Ctrl + would
     // land on the wrong key on e.g. a Swedish keyboard.
-    // Check items with ids like "font:2", indexing Font::ALL.
-    let fonts = Font::ALL
-        .iter()
-        .enumerate()
-        .map(|(i, (_, name))| CheckMenuItemBuilder::with_id(format!("font:{i}"), *name).build(app))
-        .collect::<tauri::Result<Vec<_>>>()?;
-    let mut font_menu = SubmenuBuilder::new(app, "Font");
-    for item in &fonts {
-        font_menu = font_menu.item(item);
-    }
-    let font_menu = font_menu.build()?;
-
     let view = SubmenuBuilder::new(app, "View")
         .item(&item("zoom_in", "Zoom in    (Ctrl +)", None)?)
         .item(&item("zoom_out", "Zoom out    (Ctrl −)", None)?)
@@ -71,11 +59,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             "Appearance…",
             Some("CmdOrCtrl+Shift+A"),
         )?)
-        .item(&font_menu)
         .build()?;
-    app.manage(AppearanceItems {
-        fonts: Font::ALL.iter().map(|(font, _)| *font).zip(fonts).collect(),
-    });
 
     let help = SubmenuBuilder::new(app, "Help")
         .item(&item("help", "User guide (PDF)", Some("F1"))?)
@@ -133,13 +117,6 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "zoom_in" => settings::update(app, |s| s.zoom = settings::step_zoom(s.zoom, 1)),
         "zoom_out" => settings::update(app, |s| s.zoom = settings::step_zoom(s.zoom, -1)),
         "zoom_reset" => settings::update(app, |s| s.zoom = 1.0),
-        // Re-applying also restores the check marks GTK toggled on click.
-        id if id.starts_with("font:") => {
-            let index = id["font:".len()..].parse::<usize>().ok();
-            if let Some((font, _)) = index.and_then(|i| Font::ALL.get(i)) {
-                settings::update(app, |s| s.font = *font);
-            }
-        }
         id => {
             let _ = app.emit("menu", id);
         }
