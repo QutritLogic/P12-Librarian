@@ -605,8 +605,8 @@ fn load(path: &Path) -> Option<FileTheme> {
     Some(theme)
 }
 
-/// The user's themes as last read, so the View menu can name favourites; and the folder's
-/// watcher, kept alive.
+/// The user's themes as last read, so a theme can be checked before it is used; and the
+/// folder's watcher, kept alive.
 #[derive(Default)]
 pub struct ThemeState {
     user: Mutex<Vec<FileTheme>>,
@@ -732,8 +732,8 @@ fn theme_text(name: &str, dark: bool, vars: &HashMap<String, String>) -> String 
     out
 }
 
-/// Watches the themes folder (made if missing): reads the themes again, updates the View menu
-/// and tells the frontend when a file changes.
+/// Watches the themes folder (made if missing): reads the themes again and tells the frontend
+/// when a file changes.
 pub fn watch(app: &AppHandle) {
     use notify::{RecursiveMode, Watcher};
     read_user_themes(app);
@@ -745,7 +745,6 @@ pub fn watch(app: &AppHandle) {
     let Ok(mut watcher) = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if res.is_ok_and(|e| !e.kind.is_access()) {
             read_user_themes(&handle);
-            crate::settings::refresh_theme_menu(&handle);
             let _ = handle.emit("themes-changed", ());
         }
     }) else {

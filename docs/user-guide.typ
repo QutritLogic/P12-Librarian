@@ -662,8 +662,7 @@ theme at once; a click on a font uses it.
   Tokyo Night, Gruvbox Dark, One Dark Pro, Rosé Pine, Kanagawa, Everforest Dark and Solarized Dark. Under
   #ui[More themes] are 30 more (14 of them light), made by others for the kitty terminal; each one's author and
   licence are shown when you pick it. Under #ui[Your themes] are your own (@own-themes).
-- *Favourites:* #key("F"), or a click on a theme's ☆, makes it a favourite. Favourites are listed first, and in
-  #ui[View → Theme] above the built-in themes. #ui[View → Theme → More themes…] opens the Appearance dialog.
+- *Favourites:* #key("F"), or a click on a theme's ☆, makes it a favourite. Favourites are listed first.
 - *Fonts:* Fira Code, JetBrains Mono and Hack (Nerd Font versions, included with the app; an installed copy is
   used when present), or the system font. They are also in #ui[View → Font].
 

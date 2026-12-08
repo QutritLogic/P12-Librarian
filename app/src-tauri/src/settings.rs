@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::menu::{CheckMenuItem, CheckMenuItemBuilder, MenuItemBuilder, PredefinedMenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, MenuItemBuilder, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
 use crate::themes;
@@ -129,35 +129,6 @@ pub struct AppearanceItems {
     pub fonts: Vec<(Font, CheckMenuItem<Wry>)>,
 }
 
-/// View → Theme, rebuilt whenever the settings change.
-pub struct ThemeMenu(pub Submenu<Wry>);
-
-/// Fills View → Theme: favourites first (ids `theme-fav:<id>`), then the built-in themes
-/// (`theme:<id>`), then an item that opens the Appearance dialog for the rest.
-fn rebuild_theme_menu(app: &AppHandle, menu: &Submenu<Wry>, settings: &Settings) -> tauri::Result<()> {
-    while menu.remove_at(0)?.is_some() {}
-    let check = |id: String, name: &str, theme: &str| {
-        CheckMenuItemBuilder::with_id(id, name)
-            .checked(settings.theme == theme)
-            .build(app)
-    };
-    let mut favourites = false;
-    for id in &settings.theme_favourites {
-        if let Some(name) = themes::theme_name(app, id) {
-            menu.append(&check(format!("theme-fav:{id}"), &name, id)?)?;
-            favourites = true;
-        }
-    }
-    if favourites {
-        menu.append(&PredefinedMenuItem::separator(app)?)?;
-    }
-    for (id, name) in themes::BUILT_IN {
-        menu.append(&check(format!("theme:{id}"), name, id)?)?;
-    }
-    menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItemBuilder::with_id("more_themes", "More themes…").build(app)?)
-}
-
 /// File → Open recent, rebuilt whenever the list changes.
 pub struct RecentMenu(pub Submenu<Wry>);
 
@@ -230,22 +201,11 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
             let _ = item.set_checked(settings.font == *font);
         }
     }
-    if let Some(menu) = app.try_state::<ThemeMenu>() {
-        let _ = rebuild_theme_menu(app, &menu.0, settings);
-    }
     if let Some(recent) = app.try_state::<RecentMenu>() {
         let _ = rebuild_recent_menu(app, &recent.0, &settings.recent_files);
     }
     save(app, settings);
     let _ = app.emit("settings", settings.clone());
-}
-
-/// Rebuilds View → Theme, e.g. when theme files change and a favourite's name with them.
-pub fn refresh_theme_menu(app: &AppHandle) {
-    let settings = app.state::<SettingsState>().0.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    if let Some(menu) = app.try_state::<ThemeMenu>() {
-        let _ = rebuild_theme_menu(app, &menu.0, &settings);
-    }
 }
 
 /// Changes the settings with `change` and applies the result.

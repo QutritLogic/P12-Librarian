@@ -8,7 +8,7 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::settings::{self, AppearanceItems, Font, RecentMenu, SettingsState, ThemeMenu};
+use crate::settings::{self, AppearanceItems, Font, RecentMenu, SettingsState};
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let item = |id: &str, text: &str, shortcut: Option<&str>| {
@@ -60,8 +60,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         font_menu = font_menu.item(item);
     }
     let font_menu = font_menu.build()?;
-    // Filled in by settings::apply.
-    let theme_menu = SubmenuBuilder::new(app, "Theme").build()?;
 
     let view = SubmenuBuilder::new(app, "View")
         .item(&item("zoom_in", "Zoom in    (Ctrl +)", None)?)
@@ -73,13 +71,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             "Appearance…",
             Some("CmdOrCtrl+Shift+A"),
         )?)
-        .item(&theme_menu)
         .item(&font_menu)
         .build()?;
     app.manage(AppearanceItems {
         fonts: Font::ALL.iter().map(|(font, _)| *font).zip(fonts).collect(),
     });
-    app.manage(ThemeMenu(theme_menu));
 
     let help = SubmenuBuilder::new(app, "Help")
         .item(&item("help", "User guide (PDF)", Some("F1"))?)
@@ -143,13 +139,6 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
             if let Some((font, _)) = index.and_then(|i| Font::ALL.get(i)) {
                 settings::update(app, |s| s.font = *font);
             }
-        }
-        id if id.starts_with("theme:") || id.starts_with("theme-fav:") => {
-            let theme = id.split_once(':').map(|(_, t)| t.to_string()).unwrap_or_default();
-            settings::set_appearance(app.clone(), Some(theme), None);
-        }
-        "more_themes" => {
-            let _ = app.emit("menu", "appearance");
         }
         id => {
             let _ = app.emit("menu", id);

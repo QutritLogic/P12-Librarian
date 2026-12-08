@@ -22,15 +22,17 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   folder. Colours left out are mixed from text, accent and panel and made readable; colours that are hard to read
   are noted. A saved change shows at once. "Save current theme as…" writes the theme shown as a file to start
   from, and "Open themes folder" opens the folder. Qommander's theme files work as they are.
-- Favourite themes: F or a click on a theme's ☆ marks it. Favourites are listed first, in the Appearance dialog
-  and in View → Theme.
+- Favourite themes: F or a click on a theme's ☆ marks it. Favourites are listed first.
 
 ### Changed
 
 - View → Appearance lists the themes by name, with a preview of the one chosen beside the list; ↑ and ↓ change
-  the theme at once. View → Theme lists favourites and the built-in themes, and More themes… opens the dialog.
-
+  the theme at once.
 - The About box, the user guide and the licence credit Daniel Sandberg (QutritLogic) by name.
+
+### Removed
+
+- View → Theme: themes are chosen in View → Appearance, where all of them are.
 
 ## [1.0.1] - 2026-10-28
 

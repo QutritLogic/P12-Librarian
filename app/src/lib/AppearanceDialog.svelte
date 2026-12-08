@@ -255,7 +255,7 @@
     </form>
   {/if}
   <p class="muted hint">
-    ↑ ↓ or a click changes the theme at once; F or ☆ makes it a favourite, at the top of the list and in View → Theme.
+    ↑ ↓ or a click changes the theme at once; F or ☆ makes it a favourite, at the top of the list.
     Your own themes are TOML files, or kitty terminal themes (.conf), in the themes folder; a saved change shows at
     once. The user guide (F1) describes the format.
   </p>
