@@ -14,6 +14,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-08
+
 ### Added
 
 - 30 more colour themes, made by others for the kitty terminal (16 dark, 14 light), under More themes in
@@ -229,7 +231,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/QutritLogic/P12-Librarian/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/QutritLogic/P12-Librarian/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.11.0...v1.0.0
 [0.11.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.10.0...v0.11.0
