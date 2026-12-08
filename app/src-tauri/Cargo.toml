@@ -20,6 +20,8 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 pdf-writer = "0.15.0"
+notify = "8.2.0"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
 
 # Reads the keyboard's modifier state for drops (commands::ctrl_held).
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -8,6 +8,7 @@
   import AboutDialog from './lib/AboutDialog.svelte';
   import AppearanceDialog from './lib/AppearanceDialog.svelte';
   import PreferencesDialog from './lib/PreferencesDialog.svelte';
+  import { loadFileThemes, usableTheme } from './lib/themes.svelte';
   import RestoreDialog from './lib/RestoreDialog.svelte';
   import RearrangeDialog from './lib/RearrangeDialog.svelte';
   import BankSheetDialog, { type SheetChoice } from './lib/BankSheetDialog.svelte';
@@ -1142,7 +1143,7 @@
   }
 
   let zoomLevel = 1;
-  let appearance = $state({ theme: 'system', font: 'fira' });
+  let appearance = $state({ theme: 'system', font: 'fira', favourites: [] as string[] });
   let auditionSettings = $state<AuditionSettings>({
     play_note: true,
     note: 60,
@@ -1152,14 +1153,19 @@
   });
 
   function applySettings(settings: Settings) {
-    appearance = { theme: settings.theme, font: settings.font };
+    appearance = { theme: settings.theme, font: settings.font, favourites: settings.theme_favourites };
     auditionSettings = settings.audition;
     rearrangeMode = settings.rearrange;
     if (!splitting) split = settings.split;
     document.documentElement.dataset.font = settings.font;
-    document.documentElement.dataset.theme = settings.theme;
+    showTheme();
     if (settings.zoom !== zoomLevel) info(`Zoom ${Math.round(settings.zoom * 100)}%`);
     zoomLevel = settings.zoom;
+  }
+
+  /** Shows the chosen theme; one whose file is gone or has a mistake shows as System until fixed. */
+  function showTheme() {
+    document.documentElement.dataset.theme = usableTheme(appearance.theme) ? appearance.theme : 'system';
   }
 
   /** Zoom keys, read from the typed character so they work on any keyboard layout. */
@@ -1348,8 +1354,14 @@
     const unlistenErrors = listen<string>('app-error', (event) => (message = { text: event.payload, error: true }));
     const unlistenSettings = listen<Settings>('settings', (event) => applySettings(event.payload));
     const unlistenRecent = listen<string>('open-recent', (event) => openRecent(event.payload));
+    // A theme file was saved: one save can bring several events.
+    let themesTimer: ReturnType<typeof setTimeout> | undefined;
+    const unlistenThemes = listen('themes-changed', () => {
+      clearTimeout(themesTimer);
+      themesTimer = setTimeout(() => loadFileThemes().then(showTheme), 150);
+    });
     const portWatch = setInterval(watchPorts, 2000);
-    api.getSettings().then((settings) => {
+    Promise.all([api.getSettings(), loadFileThemes()]).then(([settings]) => {
       zoomLevel = settings.zoom; // no "Zoom" message at startup
       applySettings(settings);
     });
@@ -1369,6 +1381,7 @@
       unlistenErrors.then((f) => f());
       unlistenClose.then((f) => f());
       unlistenRecent.then((f) => f());
+      unlistenThemes.then((f) => f());
       clearInterval(portWatch);
       window.removeEventListener('wheel', wheel);
     };
@@ -1767,7 +1780,12 @@
 {:else if dialog === 'preferences'}
   <PreferencesDialog audition={auditionSettings} onClose={() => (dialog = null)} />
 {:else if dialog === 'appearance'}
-  <AppearanceDialog theme={appearance.theme} font={appearance.font} onClose={() => (dialog = null)} />
+  <AppearanceDialog
+    theme={appearance.theme}
+    font={appearance.font}
+    favourites={appearance.favourites}
+    onClose={() => (dialog = null)}
+  />
 {:else if dialog === 'about'}
   <AboutDialog onClose={() => (dialog = null)} />
 {/if}

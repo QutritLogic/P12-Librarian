@@ -66,6 +66,8 @@ export interface Settings {
   zoom: number;
   font: FontId;
   theme: ThemeId;
+  /** Themes marked as favourites, listed first. */
+  theme_favourites: ThemeId[];
   audition: AuditionSettings;
   /** The Prophet 12 pane's share of the window width. */
   split: number;
@@ -80,6 +82,23 @@ export type Rearrange = 'swap' | 'move';
 export function noteName(note: number): string {
   const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   return `${names[note % 12]}${Math.floor(note / 12) - 2}`;
+}
+
+/** A theme from a file: one that comes with the app (`kitty:…`) or the user's own (`user:…`). */
+export interface FileTheme {
+  id: ThemeId;
+  name: string;
+  /** The user's file; empty for themes that come with the app. */
+  file: string;
+  dark: boolean;
+  /** CSS variable and colour. */
+  vars: [string, string][];
+  /** Readability notes about colours the theme sets. */
+  notes: string[];
+  /** Why the file can't be used. */
+  error: string | null;
+  /** For a theme that comes with the app: author and licence. */
+  credit: string | null;
 }
 
 export interface AppearanceOptions {
@@ -168,6 +187,12 @@ export const api = {
   zoom: (direction: number) => invoke<void>('zoom', { direction }),
   appearanceOptions: () => invoke<AppearanceOptions>('appearance_options'),
   setAppearance: (change: { theme?: ThemeId; font?: FontId }) => invoke<void>('set_appearance', change),
+  setThemeFavourite: (id: ThemeId, favourite: boolean) => invoke<void>('set_theme_favourite', { id, favourite }),
+  fileThemes: () => invoke<FileTheme[]>('file_themes'),
+  openThemesFolder: () => invoke<void>('open_themes_folder'),
+  /** Writes the colours shown as a theme file; returns its id and path. */
+  saveTheme: (name: string, dark: boolean, vars: Record<string, string>) =>
+    invoke<[ThemeId, string]>('save_theme', { name, dark, vars }),
   setAudition: (audition: AuditionSettings) => invoke<void>('set_audition', { audition }),
   setSplit: (split: number) => invoke<void>('set_split', { split }),
   setRearrange: (rearrange: Rearrange) => invoke<void>('set_rearrange', { rearrange }),

@@ -654,16 +654,48 @@ the synth now. From there you can:
 
 The #ui[View] menu has the same commands.
 
-#ui[View → Appearance…] (#key("Ctrl", "Shift", "A")) shows every theme as a small preview of the app and every
-font with a sample line. Click one to use it straight away. The same choices are in #ui[View → Theme] and
-#ui[View → Font].
+#ui[View → Appearance…] (#key("Ctrl", "Shift", "A")) lists the themes by name, with a preview beside the list of
+the one chosen, and every font with a sample line. #key("↑") and #key("↓") or a click in the list change the
+theme at once; a click on a font uses it.
 
 - *Themes:* System (light or dark, following the desktop), Dracula, Catppuccin Mocha, Catppuccin Latte (light),
-  Tokyo Night, Gruvbox Dark, One Dark Pro, Rosé Pine, Kanagawa, Everforest Dark and Solarized Dark.
+  Tokyo Night, Gruvbox Dark, One Dark Pro, Rosé Pine, Kanagawa, Everforest Dark and Solarized Dark. Under
+  #ui[More themes] are 30 more (14 of them light), made by others for the kitty terminal; each one's author and
+  licence are shown when you pick it. Under #ui[Your themes] are your own (@own-themes).
+- *Favourites:* #key("F"), or a click on a theme's ☆, makes it a favourite. Favourites are listed first.
 - *Fonts:* Fira Code, JetBrains Mono and Hack (Nerd Font versions, included with the app; an installed copy is
   used when present), or the system font.
 
 Zoom (80–250%), font and theme are remembered.
+
+== Your own themes <own-themes>
+
+A theme is a small text file in the themes folder (`~/.config/app.p12librarian/themes` on Linux,
+`%APPDATA%\app.p12librarian\themes` on Windows); #ui[Open themes folder] in the Appearance dialog opens it.
+The app reads two kinds:
+
+- *Theme files* (`.toml`). The quickest start is #ui[Save current theme as…]: it writes the theme you see as a
+  file with every colour, each with a note on what it colours, and switches to it. Only `text`, `accent` and
+  `panel` (or `background`) are needed; colours you leave out are mixed from those. Qommander's theme files use
+  the same format and work as they are.
+- *kitty terminal themes* (`.conf`), as they are: the background, foreground and terminal colours become the
+  panel, text, accent and the rest, the way the themes under #ui[More themes] are made.
+
+```toml
+name = "Nord"
+dark = true              # optional: worked out from the panel
+background = "#2e3440"   # behind the panes and bars
+panel      = "#3b4252"   # the patch lists, dialogs, buttons
+text       = "#eceff4"
+accent     = "#88c0d0"   # selected patches, buttons, focus
+highlight  = "#6b6555"   # search matches
+```
+
+The other colours are `alt_row` (table headers, tags), `hover`, `border`, `muted`, `on_accent` (text on the
+accent), `ok` and `danger`. Colours are written `#rrggbb` or `#rgb`. Save the file and the app shows the change
+at once. Colours it mixes are made readable; colours you set are kept as they are, and the Appearance dialog
+notes the ones that are hard to read (text needs a contrast of about 4.5:1). A file with a mistake is listed
+with what is wrong, and isn't used; while the theme you chose can't be used, the app shows System.
 
 == Where the app keeps things
 
@@ -675,6 +707,7 @@ Zoom (80–250%), font and theme are remembered.
   [Backups], [`~/Documents/Prophet 12 Backups/`], [`Documents\Prophet 12 Backups\`],
   [Settings], [`~/.config/app.p12librarian/settings.json`], [`%APPDATA%\app.p12librarian\settings.json`],
   [Tags and favourites], [`~/.config/app.p12librarian/tags.json`], [`%APPDATA%\app.p12librarian\tags.json`],
+  [Your themes], [`~/.config/app.p12librarian/themes/`], [`%APPDATA%\app.p12librarian\themes\`],
   [Init template], [`~/.local/share/app.p12librarian/init-template.syx`], [`%APPDATA%\app.p12librarian\init-template.syx`],
 )
 

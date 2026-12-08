@@ -56,7 +56,7 @@
   <p class="muted small">Built with Rust, Tauri, Svelte and midir.</p>
   <p class="muted small">
     Themes after Dracula, Catppuccin, Tokyo Night, Gruvbox, One Dark Pro, Rosé Pine, Kanagawa, Everforest and
-    Solarized (MIT). Fonts: Fira Code, JetBrains Mono and Hack Nerd Fonts (OFL / MIT). See Help → Licences.
+    Solarized, and 30 from kitty-themes (MIT). Fonts: Fira Code, JetBrains Mono and Hack Nerd Fonts (OFL / MIT). See Help → Licences.
   </p>
   <p class="muted small">
     Not affiliated with Sequential or Dave Smith Instruments. Prophet 12 is a trademark of its owner.
