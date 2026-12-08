@@ -5,6 +5,7 @@ mod menu;
 mod settings;
 mod sheet;
 mod tags;
+mod themes;
 
 use tauri::Manager;
 
@@ -15,9 +16,11 @@ fn main() {
         .manage(commands::AppState::default())
         .manage(settings::SettingsState::default())
         .manage(tags::TagState::default())
+        .manage(themes::ThemeState::default())
         .menu(menu::build)
         .setup(|app| {
             let handle = app.handle();
+            themes::watch(handle);
             let saved = settings::load(handle);
             *handle.state::<settings::SettingsState>().0.lock().unwrap_or_else(|p| p.into_inner()) = saved.clone();
             settings::apply(handle, &saved);
@@ -58,6 +61,10 @@ fn main() {
             settings::zoom,
             settings::appearance_options,
             settings::set_appearance,
+            settings::set_theme_favourite,
+            themes::file_themes,
+            themes::open_themes_folder,
+            themes::save_theme,
             settings::set_audition,
             settings::set_split,
             settings::set_rearrange,

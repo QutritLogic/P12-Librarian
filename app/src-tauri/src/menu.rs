@@ -8,7 +8,7 @@ use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::settings::{self, AppearanceItems, Font, RecentMenu, SettingsState, Theme};
+use crate::settings::{self, AppearanceItems, Font, RecentMenu, SettingsState, ThemeMenu};
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let item = |id: &str, text: &str, shortcut: Option<&str>| {
@@ -49,27 +49,19 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     // Zoom shortcuts are handled by the frontend from the typed character,
     // because menu accelerators follow the US key positions and Ctrl + would
     // land on the wrong key on e.g. a Swedish keyboard.
-    // Check items with ids like "font:2", indexing Font::ALL / Theme::ALL.
-    let checks = |prefix: &str, names: &[&str]| {
-        names
-            .iter()
-            .enumerate()
-            .map(|(i, name)| {
-                CheckMenuItemBuilder::with_id(format!("{prefix}:{i}"), *name).build(app)
-            })
-            .collect::<tauri::Result<Vec<_>>>()
-    };
-    let fonts = checks("font", &Font::ALL.map(|(_, name)| name))?;
-    let themes = checks("theme", &Theme::ALL.map(|(_, name)| name))?;
+    // Check items with ids like "font:2", indexing Font::ALL.
+    let fonts = Font::ALL
+        .iter()
+        .enumerate()
+        .map(|(i, (_, name))| CheckMenuItemBuilder::with_id(format!("font:{i}"), *name).build(app))
+        .collect::<tauri::Result<Vec<_>>>()?;
     let mut font_menu = SubmenuBuilder::new(app, "Font");
     for item in &fonts {
         font_menu = font_menu.item(item);
     }
-    let mut theme_menu = SubmenuBuilder::new(app, "Theme");
-    for item in &themes {
-        theme_menu = theme_menu.item(item);
-    }
-    let (font_menu, theme_menu) = (font_menu.build()?, theme_menu.build()?);
+    let font_menu = font_menu.build()?;
+    // Filled in by settings::apply.
+    let theme_menu = SubmenuBuilder::new(app, "Theme").build()?;
 
     let view = SubmenuBuilder::new(app, "View")
         .item(&item("zoom_in", "Zoom in    (Ctrl +)", None)?)
@@ -86,12 +78,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .build()?;
     app.manage(AppearanceItems {
         fonts: Font::ALL.iter().map(|(font, _)| *font).zip(fonts).collect(),
-        themes: Theme::ALL
-            .iter()
-            .map(|(theme, _)| *theme)
-            .zip(themes)
-            .collect(),
     });
+    app.manage(ThemeMenu(theme_menu));
 
     let help = SubmenuBuilder::new(app, "Help")
         .item(&item("help", "User guide (PDF)", Some("F1"))?)
@@ -150,23 +138,18 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "zoom_out" => settings::update(app, |s| s.zoom = settings::step_zoom(s.zoom, -1)),
         "zoom_reset" => settings::update(app, |s| s.zoom = 1.0),
         // Re-applying also restores the check marks GTK toggled on click.
-        id if id.starts_with("font:") || id.starts_with("theme:") => {
-            let (kind, index) = id.split_once(':').unwrap_or_default();
-            let Ok(index) = index.parse::<usize>() else {
-                return;
-            };
-            match kind {
-                "font" => {
-                    if let Some((font, _)) = Font::ALL.get(index) {
-                        settings::update(app, |s| s.font = *font);
-                    }
-                }
-                _ => {
-                    if let Some((theme, _)) = Theme::ALL.get(index) {
-                        settings::update(app, |s| s.theme = *theme);
-                    }
-                }
+        id if id.starts_with("font:") => {
+            let index = id["font:".len()..].parse::<usize>().ok();
+            if let Some((font, _)) = index.and_then(|i| Font::ALL.get(i)) {
+                settings::update(app, |s| s.font = *font);
             }
+        }
+        id if id.starts_with("theme:") || id.starts_with("theme-fav:") => {
+            let theme = id.split_once(':').map(|(_, t)| t.to_string()).unwrap_or_default();
+            settings::set_appearance(app.clone(), Some(theme), None);
+        }
+        "more_themes" => {
+            let _ = app.emit("menu", "appearance");
         }
         id => {
             let _ = app.emit("menu", id);

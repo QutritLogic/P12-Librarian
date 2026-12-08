@@ -14,7 +14,21 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- 30 more colour themes, made by others for the kitty terminal (16 dark, 14 light), under More themes in
+  View → Appearance; picking one shows its author and licence.
+- Your own colour themes: TOML files, or kitty terminal themes (.conf), in the themes folder in the app's settings
+  folder. Colours left out are mixed from text, accent and panel and made readable; colours that are hard to read
+  are noted. A saved change shows at once. "Save current theme as…" writes the theme shown as a file to start
+  from, and "Open themes folder" opens the folder. Qommander's theme files work as they are.
+- Favourite themes: F or a click on a theme's ☆ marks it. Favourites are listed first, in the Appearance dialog
+  and in View → Theme.
+
 ### Changed
+
+- View → Appearance lists the themes by name, with a preview of the one chosen beside the list; ↑ and ↓ change
+  the theme at once. View → Theme lists favourites and the built-in themes, and More themes… opens the dialog.
 
 - The About box, the user guide and the licence credit Daniel Sandberg (QutritLogic) by name.
 

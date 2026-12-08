@@ -6,8 +6,10 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
-use tauri::menu::{CheckMenuItem, MenuItemBuilder, PredefinedMenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, CheckMenuItemBuilder, MenuItemBuilder, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Wry};
+
+use crate::themes;
 
 /// Version of DISCLAIMER.md that users must accept before using the app.
 /// Increase it whenever the disclaimer text changes, so everyone is asked
@@ -36,41 +38,6 @@ impl Font {
         (Font::JetbrainsMono, "JetBrains Mono"),
         (Font::Hack, "Hack"),
         (Font::System, "System font"),
-    ];
-}
-
-/// Colour theme. `System` follows the desktop's light or dark preference.
-/// The serialized names are also the frontend's `data-theme` values.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Theme {
-    System,
-    Dracula,
-    CatppuccinMocha,
-    CatppuccinLatte,
-    TokyoNight,
-    GruvboxDark,
-    OneDarkPro,
-    RosePine,
-    Kanagawa,
-    EverforestDark,
-    SolarizedDark,
-}
-
-impl Theme {
-    /// Every theme, in menu order, with its display name.
-    pub const ALL: [(Theme, &'static str); 11] = [
-        (Theme::System, "System (light or dark)"),
-        (Theme::Dracula, "Dracula"),
-        (Theme::CatppuccinMocha, "Catppuccin Mocha"),
-        (Theme::CatppuccinLatte, "Catppuccin Latte"),
-        (Theme::TokyoNight, "Tokyo Night"),
-        (Theme::GruvboxDark, "Gruvbox Dark"),
-        (Theme::OneDarkPro, "One Dark Pro"),
-        (Theme::RosePine, "Rosé Pine"),
-        (Theme::Kanagawa, "Kanagawa"),
-        (Theme::EverforestDark, "Everforest Dark"),
-        (Theme::SolarizedDark, "Solarized Dark"),
     ];
 }
 
@@ -127,7 +94,10 @@ pub enum Rearrange {
 pub struct Settings {
     pub zoom: f64,
     pub font: Font,
-    pub theme: Theme,
+    /// A built-in theme's `data-theme` name, or a file theme's id (see `themes`).
+    pub theme: String,
+    /// Themes marked as favourites, listed first.
+    pub theme_favourites: Vec<String>,
     pub audition: Audition,
     /// The disclaimer version the user accepted; 0 if none.
     pub disclaimer_accepted: u32,
@@ -143,7 +113,8 @@ impl Default for Settings {
         Self {
             zoom: 1.0,
             font: Font::Fira,
-            theme: Theme::System,
+            theme: "system".into(),
+            theme_favourites: Vec::new(),
             audition: Audition::default(),
             disclaimer_accepted: 0,
             split: 0.5,
@@ -153,11 +124,38 @@ impl Default for Settings {
     }
 }
 
-/// The View menu's font and theme items, kept so their check marks can be
-/// updated.
+/// The View menu's font items, kept so their check marks can be updated.
 pub struct AppearanceItems {
     pub fonts: Vec<(Font, CheckMenuItem<Wry>)>,
-    pub themes: Vec<(Theme, CheckMenuItem<Wry>)>,
+}
+
+/// View → Theme, rebuilt whenever the settings change.
+pub struct ThemeMenu(pub Submenu<Wry>);
+
+/// Fills View → Theme: favourites first (ids `theme-fav:<id>`), then the built-in themes
+/// (`theme:<id>`), then an item that opens the Appearance dialog for the rest.
+fn rebuild_theme_menu(app: &AppHandle, menu: &Submenu<Wry>, settings: &Settings) -> tauri::Result<()> {
+    while menu.remove_at(0)?.is_some() {}
+    let check = |id: String, name: &str, theme: &str| {
+        CheckMenuItemBuilder::with_id(id, name)
+            .checked(settings.theme == theme)
+            .build(app)
+    };
+    let mut favourites = false;
+    for id in &settings.theme_favourites {
+        if let Some(name) = themes::theme_name(app, id) {
+            menu.append(&check(format!("theme-fav:{id}"), &name, id)?)?;
+            favourites = true;
+        }
+    }
+    if favourites {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    for (id, name) in themes::BUILT_IN {
+        menu.append(&check(format!("theme:{id}"), name, id)?)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItemBuilder::with_id("more_themes", "More themes…").build(app)?)
 }
 
 /// File → Open recent, rebuilt whenever the list changes.
@@ -231,15 +229,23 @@ pub fn apply(app: &AppHandle, settings: &Settings) {
         for (font, item) in &items.fonts {
             let _ = item.set_checked(settings.font == *font);
         }
-        for (theme, item) in &items.themes {
-            let _ = item.set_checked(settings.theme == *theme);
-        }
+    }
+    if let Some(menu) = app.try_state::<ThemeMenu>() {
+        let _ = rebuild_theme_menu(app, &menu.0, settings);
     }
     if let Some(recent) = app.try_state::<RecentMenu>() {
         let _ = rebuild_recent_menu(app, &recent.0, &settings.recent_files);
     }
     save(app, settings);
     let _ = app.emit("settings", settings.clone());
+}
+
+/// Rebuilds View → Theme, e.g. when theme files change and a favourite's name with them.
+pub fn refresh_theme_menu(app: &AppHandle) {
+    let settings = app.state::<SettingsState>().0.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some(menu) = app.try_state::<ThemeMenu>() {
+        let _ = rebuild_theme_menu(app, &menu.0, &settings);
+    }
 }
 
 /// Changes the settings with `change` and applies the result.
@@ -284,25 +290,40 @@ pub struct Choice<T> {
 
 #[derive(Serialize)]
 pub struct AppearanceOptions {
-    themes: Vec<Choice<Theme>>,
+    /// The built-in themes; those from files come from `themes::file_themes`.
+    themes: Vec<Choice<&'static str>>,
     fonts: Vec<Choice<Font>>,
 }
 
-/// The themes and fonts to choose from, for the Appearance dialog.
+/// The built-in themes and the fonts to choose from, for the Appearance dialog.
 #[tauri::command]
 pub fn appearance_options() -> AppearanceOptions {
     AppearanceOptions {
-        themes: Theme::ALL.map(|(id, name)| Choice { id, name }).into(),
+        themes: themes::BUILT_IN.map(|(id, name)| Choice { id, name }).into(),
         fonts: Font::ALL.map(|(id, name)| Choice { id, name }).into(),
     }
 }
 
-/// Sets the theme and/or the font.
+/// Sets the theme and/or the font. A theme that can't be used is ignored.
 #[tauri::command]
-pub fn set_appearance(app: AppHandle, theme: Option<Theme>, font: Option<Font>) {
+pub fn set_appearance(app: AppHandle, theme: Option<String>, font: Option<Font>) {
+    let theme = theme.filter(|id| themes::theme_name(&app, id).is_some());
     update(&app, |s| {
-        s.theme = theme.unwrap_or(s.theme);
+        if let Some(theme) = theme {
+            s.theme = theme;
+        }
         s.font = font.unwrap_or(s.font);
+    });
+}
+
+/// Marks a theme as a favourite, or no longer.
+#[tauri::command]
+pub fn set_theme_favourite(app: AppHandle, id: String, favourite: bool) {
+    update(&app, |s| {
+        s.theme_favourites.retain(|t| *t != id);
+        if favourite {
+            s.theme_favourites.push(id);
+        }
     });
 }
 
