@@ -14,6 +14,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Changed
+
+- New app icon: "P12" in red LED digits, like the Prophet 12's display.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added
