@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Rebuilds the app icons in app/src-tauri/icons/ from icon.svg (48 px and up) and
-# icon-small.svg (16-32 px, simplified so the digits stay readable).
+# icon-16.svg, icon-24.svg and icon-32.svg (drawn on the pixel grid so they stay sharp).
 # Needs inkscape, ImageMagick (convert) and the app's npm dependencies.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,7 +16,7 @@ for f in 64x64.png 128x128.png 128x128@2x.png icon.png icon.icns; do
   cp "$tmp/out/$f" "$icons/$f"
 done
 
-for s in 16 24 32; do render icon-small.svg "$s" "$tmp/$s.png"; done
+for s in 16 24 32; do render "icon-$s.svg" "$s" "$tmp/$s.png"; done
 for s in 48 64 256; do render icon.svg "$s" "$tmp/$s.png"; done
 cp "$tmp/32.png" "$icons/32x32.png"
 convert "$tmp"/{16,24,32,48,64,256}.png "$icons/icon.ico"

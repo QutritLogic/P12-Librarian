@@ -4,7 +4,7 @@
    height="512"
    viewBox="0 0 512 512"
    version="1.1"
-   id="svg90"
+   id="svg54"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
   <defs
@@ -12,7 +12,7 @@
     <radialGradient
        id="bg"
        cx="50%"
-       cy="40%"
+       cy="38%"
        r="75%">
       <stop
          offset="0"
@@ -24,51 +24,49 @@
          id="stop4" />
     </radialGradient>
     <linearGradient
-       id="win"
+       id="red"
        x1="0"
        y1="0"
        x2="0"
        y2="1">
       <stop
          offset="0"
-         stop-color="#1c0606"
+         stop-color="#ff4a36"
          id="stop7" />
       <stop
          offset="1"
-         stop-color="#0a0202"
+         stop-color="#d9140c"
          id="stop9" />
     </linearGradient>
     <linearGradient
-       id="sheen"
+       id="ivory"
        x1="0"
        y1="0"
        x2="0"
        y2="1">
       <stop
          offset="0"
-         stop-color="#fff"
-         stop-opacity="0.10"
+         stop-color="#e9e6e1"
          id="stop12" />
       <stop
-         offset="0.45"
-         stop-color="#fff"
-         stop-opacity="0"
+         offset="1"
+         stop-color="#bdb9b3"
          id="stop14" />
     </linearGradient>
     <filter
        id="glow"
-       x="-0.13584906"
-       y="-0.25714286"
-       width="1.2716981"
-       height="1.5142857">
+       x="-0.84"
+       y="-0.2016"
+       width="2.68"
+       height="1.4032">
       <feGaussianBlur
          in="SourceGraphic"
-         stdDeviation="14"
+         stdDeviation="16"
          result="b1"
          id="feGaussianBlur17" />
       <feGaussianBlur
          in="SourceGraphic"
-         stdDeviation="4"
+         stdDeviation="5"
          result="b2"
          id="feGaussianBlur19" />
       <feMerge
@@ -105,153 +103,100 @@
      stroke-width="2"
      id="rect34" />
   <rect
-     x="66"
-     y="116"
-     width="380"
-     height="232"
-     rx="22"
-     fill="#050505"
-     stroke="#000"
-     stroke-width="4"
+     x="100"
+     y="110"
+     width="72"
+     height="250"
+     rx="10"
+     fill="url(#ivory)"
      id="rect36" />
   <rect
-     x="78"
-     y="128"
-     width="356"
-     height="208"
-     rx="14"
-     fill="url(#win)"
+     x="180"
+     y="110"
+     width="72"
+     height="250"
+     rx="10"
+     fill="url(#ivory)"
      id="rect38" />
-  <g
-     transform="matrix(1,0,-0.12278456,1,33.9,0)"
-     id="g84">
-    <path
-       id="polygon40"
-       style="fill:#2a0908"
-       d="m 189,295 -9,9 -9,-9 v -51 l 9,-9 9,9 z" />
-    <path
-       id="polygon42"
-       style="fill:#2a0908"
-       d="m 168,298 9,9 -9,9 h -50 l -9,-9 9,-9 z" />
-    <path
-       id="polygon44"
-       style="fill:#2a0908"
-       d="m 268,148 9,9 -9,9 h -50 l -9,-9 9,-9 z" />
-    <path
-       id="polygon46"
-       style="fill:#2a0908"
-       d="m 268,298 9,9 -9,9 h -50 l -9,-9 9,-9 z" />
-    <path
-       id="polygon48"
-       style="fill:#2a0908"
-       d="m 215,295 -9,9 -9,-9 v -51 l 9,-9 9,9 z" />
-    <path
-       id="polygon50"
-       style="fill:#2a0908"
-       d="m 215,220 -9,9 -9,-9 v -51 l 9,-9 9,9 z" />
-    <path
-       id="polygon52"
-       style="fill:#2a0908"
-       d="m 268,223 9,9 -9,9 h -50 l -9,-9 9,-9 z" />
-    <path
-       id="polygon54"
-       style="fill:#2a0908"
-       d="m 415,295 -9,9 -9,-9 v -51 l 9,-9 9,9 z" />
-    <path
-       id="polygon56"
-       style="fill:#2a0908"
-       d="m 341,220 -9,9 -9,-9 v -51 l 9,-9 9,9 z" />
-    <g
-       filter="url(#glow)"
-       id="g82">
-      <path
-         id="polygon58"
-         style="fill:#ff2a1e"
-         d="m 177,157 -9,9 h -50 l -9,-9 9,-9 h 50 z" />
-      <path
-         id="polygon60"
-         style="fill:#ff2a1e"
-         d="m 180,229 -9,-9 v -51 l 9,-9 9,9 v 51 z" />
-      <path
-         id="polygon62"
-         style="fill:#ff2a1e"
-         d="m 106,304 -9,-9 v -51 l 9,-9 9,9 v 51 z" />
-      <path
-         id="polygon64"
-         style="fill:#ff2a1e"
-         d="m 106,229 -9,-9 v -51 l 9,-9 9,9 v 51 z" />
-      <path
-         id="polygon66"
-         style="fill:#ff2a1e"
-         d="m 177,232 -9,9 h -50 l -9,-9 9,-9 h 50 z" />
-      <path
-         id="polygon68"
-         style="fill:#ff2a1e"
-         d="m 280,229 -9,-9 v -51 l 9,-9 9,9 v 51 z" />
-      <path
-         id="polygon70"
-         style="fill:#ff2a1e"
-         d="m 280,304 -9,-9 v -51 l 9,-9 9,9 v 51 z" />
-      <path
-         id="polygon72"
-         style="fill:#ff2a1e"
-         d="m 403,157 -9,9 h -50 l -9,-9 9,-9 h 50 z" />
-      <path
-         id="polygon74"
-         style="fill:#ff2a1e"
-         d="m 406,229 -9,-9 v -51 l 9,-9 9,9 v 51 z" />
-      <path
-         id="polygon76"
-         style="fill:#ff2a1e"
-         d="m 403,307 -9,9 h -50 l -9,-9 9,-9 h 50 z" />
-      <path
-         id="polygon78"
-         style="fill:#ff2a1e"
-         d="m 332,304 -9,-9 v -51 l 9,-9 9,9 v 51 z" />
-      <path
-         id="polygon80"
-         style="fill:#ff2a1e"
-         d="m 403,232 -9,9 h -50 l -9,-9 9,-9 h 50 z" />
-    </g>
-  </g>
   <rect
-     x="78"
-     y="128"
-     width="356"
-     height="208"
-     rx="14"
-     fill="url(#sheen)"
-     id="rect86" />
+     x="260"
+     y="110"
+     width="72"
+     height="250"
+     rx="10"
+     fill="url(#ivory)"
+     id="rect40" />
+  <rect
+     x="340"
+     y="110"
+     width="72"
+     height="250"
+     rx="10"
+     fill="url(#ivory)"
+     id="rect42" />
+  <rect
+     x="154"
+     y="110"
+     width="44"
+     height="150"
+     rx="6"
+     fill="#16161a"
+     id="rect44" />
+  <rect
+     x="314"
+     y="110"
+     width="44"
+     height="150"
+     rx="6"
+     fill="#16161a"
+     id="rect46" />
   <g
-     aria-label="LIBRARIAN"
-     id="text88"
-     style="font-weight:bold;font-size:38px;font-family:Cantarell;letter-spacing:9;text-anchor:middle;fill:#cfcfd4">
+     filter="url(#glow)"
+     id="g50">
     <path
-       d="m 125.26602,408 h 16.264 v -4.332 h -11.362 v -22.04 h -4.902 z"
-       id="path115" />
+       d="m 226,66 h 60 v 250 l -30,-30 -30,30 z"
+       fill="url(#red)"
+       id="path48" />
+  </g>
+  <g
+     aria-label="P12 LIBRARIAN"
+     id="text52"
+     style="font-weight:bold;font-size:30px;font-family:Cantarell;letter-spacing:6;text-anchor:middle;fill:#cfcfd4">
     <path
-       d="m 154.52006,408 h 4.978 v -26.372 h -4.978 z"
-       id="path117" />
+       d="m 117.82004,424 h 3.87 v -6.69 h 2.61 c 5.16,0 8.58,-2.91 8.58,-7.35 0,-4.17 -3.06,-6.78 -7.92,-6.78 h -7.14 z m 6.78,-17.43 c 2.55,0 4.29,1.56 4.29,3.87 0,2.25 -1.44,3.51 -3.9,3.51 h -3.3 v -7.38 z"
+       id="path58" />
     <path
-       d="m 174.65403,408 h 9.88 c 6.346,0 10.374,-3.154 10.374,-8.17 0,-3.306 -1.786,-5.7 -4.788,-6.764 1.634,-1.14 2.66,-3.04 2.66,-5.168 0,-4.066 -3.306,-6.27 -9.386,-6.27 h -8.74 z m 4.864,-22.42 h 3.496 c 3.116,0 4.788,1.292 4.788,3.572 0,1.368 -0.646,2.432 -2.128,3.268 h -6.156 z m 0,18.468 v -7.79 h 5.7 c 2.85,0 4.598,1.672 4.598,4.218 0,2.432 -1.482,3.572 -4.674,3.572 z"
-       id="path119" />
+       d="m 146.26004,424.06 h 3.84 v -20.88 h -2.31 l -7.89,4.02 1.44,2.73 4.92,-2.22 z"
+       id="path60" />
     <path
-       d="m 208.35402,408 h 4.902 v -9.842 h 4.294 0.152 l 5.624,9.842 h 5.89 l -6.612,-10.868 c 3.078,-1.444 4.94,-4.294 4.94,-7.828 0,-4.864 -3.534,-7.676 -9.348,-7.676 h -9.842 z m 9.196,-22.116 c 3.078,0 4.902,1.558 4.902,4.18 0,2.47 -1.52,3.952 -4.256,3.952 h -4.94 v -8.132 z"
-       id="path121" />
+       d="m 160.66004,424 h 13.98 v -3.36 h -8.37 c 5.43,-4.77 7.68,-8.16 7.68,-11.58 0,-3.78 -2.79,-6.18 -7.05,-6.18 -2.61,0 -5.01,0.87 -6.81,2.43 l 1.02,2.79 c 1.65,-1.23 3.45,-1.83 5.01,-1.83 2.37,0 3.84,1.35 3.84,3.39 0,2.79 -2.88,5.94 -9.3,11.67 z"
+       id="path62" />
     <path
-       d="m 238.82401,408 h 5.206 l 2.166,-6.612 h 10.108 l 2.128,6.612 h 5.434 l -9.12,-26.372 h -6.308 z m 8.778,-10.982 3.648,-11.172 3.648,11.172 z"
-       id="path123" />
+       d="m 196.6,424 h 12.84 v -3.42 h -8.97 v -17.4 h -3.87 z"
+       id="path64" />
     <path
-       d="m 275.94403,408 h 4.902 v -9.842 h 4.294 0.152 l 5.624,9.842 h 5.89 l -6.612,-10.868 c 3.078,-1.444 4.94,-4.294 4.94,-7.828 0,-4.864 -3.534,-7.676 -9.348,-7.676 h -9.842 z m 9.196,-22.116 c 3.078,0 4.902,1.558 4.902,4.18 0,2.47 -1.52,3.952 -4.256,3.952 h -4.94 v -8.132 z"
-       id="path125" />
+       d="m 218.59002,424 h 3.93 v -20.82 h -3.93 z"
+       id="path66" />
     <path
-       d="m 309.49202,408 h 4.978 v -26.372 h -4.978 z"
-       id="path127" />
+       d="m 233.38,424 h 7.8 c 5.01,0 8.19,-2.49 8.19,-6.45 0,-2.61 -1.41,-4.5 -3.78,-5.34 1.29,-0.9 2.1,-2.4 2.1,-4.08 0,-3.21 -2.61,-4.95 -7.41,-4.95 h -6.9 z m 3.84,-17.7 h 2.76 c 2.46,0 3.78,1.02 3.78,2.82 0,1.08 -0.51,1.92 -1.68,2.58 h -4.86 z m 0,14.58 v -6.15 h 4.5 c 2.25,0 3.63,1.32 3.63,3.33 0,1.92 -1.17,2.82 -3.69,2.82 z"
+       id="path68" />
     <path
-       d="m 326.54799,408 h 5.206 l 2.166,-6.612 h 10.108 l 2.128,6.612 h 5.434 l -9.12,-26.372 h -6.308 z m 8.778,-10.982 3.648,-11.172 3.648,11.172 z"
-       id="path129" />
+       d="m 258.87998,424 h 3.87 v -7.77 h 3.39 0.12 l 4.44,7.77 h 4.65 l -5.22,-8.58 c 2.43,-1.14 3.9,-3.39 3.9,-6.18 0,-3.84 -2.79,-6.06 -7.38,-6.06 h -7.77 z m 7.26,-17.46 c 2.43,0 3.87,1.23 3.87,3.3 0,1.95 -1.2,3.12 -3.36,3.12 h -3.9 v -6.42 z"
+       id="path70" />
     <path
-       d="m 363.66802,408 h 4.636 v -19.684 l 12.958,19.684 h 5.472 v -26.372 h -4.674 l -0.038,19.608 -12.73,-19.608 h -5.624 z"
-       id="path131" />
+       d="m 281.82998,424 h 4.11 l 1.71,-5.22 h 7.98 l 1.68,5.22 h 4.29 l -7.2,-20.82 h -4.98 z m 6.93,-8.67 2.88,-8.82 2.88,8.82 z"
+       id="path72" />
+    <path
+       d="m 310.03,424 h 3.87 v -7.77 h 3.39 0.12 l 4.44,7.77 h 4.65 l -5.22,-8.58 c 2.43,-1.14 3.9,-3.39 3.9,-6.18 0,-3.84 -2.79,-6.06 -7.38,-6.06 h -7.77 z m 7.26,-17.46 c 2.43,0 3.87,1.23 3.87,3.3 0,1.95 -1.2,3.12 -3.36,3.12 h -3.9 v -6.42 z"
+       id="path74" />
+    <path
+       d="m 335.40999,424 h 3.93 v -20.82 h -3.93 z"
+       id="path76" />
+    <path
+       d="m 347.76997,424 h 4.11 l 1.71,-5.22 h 7.98 l 1.68,5.22 h 4.29 l -7.2,-20.82 h -4.98 z m 6.93,-8.67 2.88,-8.82 2.88,8.82 z"
+       id="path78" />
+    <path
+       d="m 375.96998,424 h 3.66 v -15.54 l 10.23,15.54 h 4.32 v -20.82 h -3.69 l -0.03,15.48 -10.05,-15.48 h -4.44 z"
+       id="path80" />
   </g>
 </svg>

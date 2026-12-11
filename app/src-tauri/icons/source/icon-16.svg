@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<defs><filter id="g" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="0.5"/></filter></defs>
+<rect x="0.5" y="0.5" width="15.0" height="15.0" rx="3" fill="#1f1f23"/>
+<g shape-rendering="crispEdges"><rect x="3" y="5" width="2" height="8" fill="#dedad4"/><rect x="6" y="5" width="2" height="8" fill="#dedad4"/><rect x="9" y="5" width="2" height="8" fill="#dedad4"/><rect x="12" y="5" width="2" height="8" fill="#dedad4"/><rect x="4" y="5" width="2" height="4" fill="#141417"/><rect x="10" y="5" width="2" height="4" fill="#141417"/></g>
+<path d="M7,3 h3 v8 l-1.5,-1.5 l-1.5,1.5 z" fill="#ff2a1e" filter="url(#g)" opacity="0.6"/><path d="M7,3 h3 v8 l-1.5,-1.5 l-1.5,1.5 z" fill="#ff2a1e"/>
+</svg>

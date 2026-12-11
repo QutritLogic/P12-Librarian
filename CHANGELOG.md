@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Changed
+
+- New app icon: piano keys with a red bookmark. It replaces the LED icon from 1.1.1, which was hard to read
+  at small sizes; the small sizes are now drawn pixel by pixel so they stay sharp.
+
 ## [1.1.1] - 2026-12-11
 
 ### Changed
