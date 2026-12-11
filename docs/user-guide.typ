@@ -2,7 +2,7 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // app/src-tauri/resources/user-guide.pdf, which the app opens on F1.
 
-#let version = "1.1.0"
+#let version = "1.1.1"
 #let accent = rgb("#2f6fd6")
 #let muted = rgb("#6b7380")
 #let soft = rgb("#eef2f8")
@@ -82,7 +82,7 @@
     #image("../app/src/assets/brand/lockup-on-light.svg", width: 4.2cm)
     #v(0.5cm)
     #text(9.5pt, fill: muted)[
-      Version #version · October 2026 \
+      Version #version · December 2026 \
       Tested with Prophet 12 Keyboard, OS 1.4.2.3
     ]
   ]
