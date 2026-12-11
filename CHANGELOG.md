@@ -14,6 +14,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-11
+
 ### Changed
 
 - New app icon: piano keys with a red bookmark. It replaces the LED icon from 1.1.1, which was hard to read
@@ -242,7 +244,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.2...HEAD
+[1.1.2]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/QutritLogic/P12-Librarian/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/QutritLogic/P12-Librarian/compare/v1.0.0...v1.0.1
