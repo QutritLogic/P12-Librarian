@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- An Arch Linux package (`.pkg.tar.zst`) for Arch, Omarchy and other Arch-based
+  distributions, with the `p12` command-line tool. Built with `packaging/arch/PKGBUILD`.
+
 ## [1.1.2] - 2026-12-11
 
 ### Changed

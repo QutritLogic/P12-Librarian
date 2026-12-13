@@ -1,0 +1,28 @@
+# Arch Linux package (Arch, Omarchy, EndeavourOS, Manjaro), made from the .deb that
+# `npm run tauri build -- --bundles deb` leaves in target/release/bundle/deb/.
+# Build it on an up-to-date Arch system so it links against Arch's current libraries:
+#   cd packaging/arch && makepkg -f
+pkgname=p12-librarian
+pkgver=1.1.2
+pkgrel=1
+pkgdesc="Patch librarian for the Sequential Prophet 12"
+arch=('x86_64')
+url="https://qutrit.se/p12-librarian/"
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'librsvg' 'hicolor-icon-theme')
+options=('!strip' '!debug')
+
+_repo="$(realpath "$startdir/../..")"
+
+# The version of the app, from tauri.conf.json.
+pkgver() {
+  sed -n 's/^  "version": "\(.*\)",$/\1/p' "$_repo/app/src-tauri/tauri.conf.json"
+}
+
+package() {
+  local deb="$_repo/target/release/bundle/deb/P12 Librarian_${pkgver}_amd64.deb"
+  [ -f "$deb" ] || { echo "Build $deb first (see the comment at the top)" >&2; return 1; }
+  bsdtar -xOf "$deb" 'data.tar*' | bsdtar -xf - -C "$pkgdir"
+  install -Dm644 "$pkgdir/usr/share/doc/p12-librarian/LICENSE" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
