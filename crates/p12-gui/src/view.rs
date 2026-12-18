@@ -238,9 +238,12 @@ impl App {
     fn header(&mut self, ui: &mut Ui) {
         let p = self.palette;
         let busy = self.busy.is_some();
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("P12 Librarian").font(style::bold(16.0)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        split_row(ui, "header", |ui, right| {
+            if !right {
+                ui.label(RichText::new("P12 Librarian").font(style::bold(16.0)));
+                return;
+            }
+            {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 // The model where there's room; "Connected" where there isn't.
                 let wide = ui.ctx().content_rect().width() > 1500.0;
@@ -262,7 +265,8 @@ impl App {
                         "Not talking to a synth. A Prophet 12 connects by itself when it is plugged in or switched on.".into(),
                     )
                 };
-                ui.label(RichText::new(text).color(colour)).on_hover_text(tip);
+                ui.label(RichText::new(text).color(colour))
+                    .on_hover_text(tip);
                 if self.connected {
                     if add_button(
                         ui,
@@ -285,11 +289,24 @@ impl App {
                         self.connect(false);
                     }
                 }
-                if add_button(ui, !busy, button("↻", false, &p), "Rescan MIDI ports, e.g. after plugging in the synth").clicked() {
+                if add_button(
+                    ui,
+                    !busy,
+                    button("↻", false, &p),
+                    "Rescan MIDI ports, e.g. after plugging in the synth",
+                )
+                .clicked()
+                {
                     self.refresh_ports();
                 }
-                let port = |ui: &mut Ui, id: &str, names: &[String], chosen: &mut Option<usize>, tip: &str| {
-                    let text = chosen.and_then(|i| names.get(i)).map_or_else(|| "—".into(), |n| ellipsize(n, 24));
+                let port = |ui: &mut Ui,
+                            id: &str,
+                            names: &[String],
+                            chosen: &mut Option<usize>,
+                            tip: &str| {
+                    let text = chosen
+                        .and_then(|i| names.get(i))
+                        .map_or_else(|| "—".into(), |n| ellipsize(n, 24));
                     ui.add_enabled_ui(!busy, |ui| {
                         egui::ComboBox::from_id_salt(id)
                             .selected_text(text)
@@ -306,12 +323,24 @@ impl App {
                     });
                 };
                 let outputs = self.ports.outputs.clone();
-                port(ui, "out", &outputs, &mut self.output, "MIDI port the app sends to (the synth's input)");
+                port(
+                    ui,
+                    "out",
+                    &outputs,
+                    &mut self.output,
+                    "MIDI port the app sends to (the synth's input)",
+                );
                 ui.label("Out");
                 let inputs = self.ports.inputs.clone();
-                port(ui, "in", &inputs, &mut self.input, "MIDI port the app receives from (the synth's output)");
+                port(
+                    ui,
+                    "in",
+                    &inputs,
+                    &mut self.input,
+                    "MIDI port the app receives from (the synth's output)",
+                );
                 ui.label("In");
-            });
+            }
         });
     }
 
@@ -441,15 +470,24 @@ impl App {
     }
 
     /// A pane's heading and its buttons on the right.
-    fn section_head(ui: &mut Ui, title: impl FnOnce(&mut Ui), actions: impl FnOnce(&mut Ui)) {
-        ui.horizontal(|ui| {
-            ui.set_min_height(28.0);
-            title(ui);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    fn section_head(
+        ui: &mut Ui,
+        id: &str,
+        title: impl FnOnce(&mut Ui),
+        actions: impl FnOnce(&mut Ui),
+    ) {
+        two_sides(
+            ui,
+            id,
+            |ui| {
+                ui.set_min_height(28.0);
+                title(ui);
+            },
+            |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 actions(ui);
-            });
-        });
+            },
+        );
     }
 
     /// The ★ filter and search box at the right of a pane's toolbar.
@@ -542,6 +580,7 @@ impl App {
             ui.spacing_mut().item_spacing.y = 8.0;
             Self::section_head(
                 ui,
+                "synth-head",
                 |ui| {
                     ui.label(RichText::new("Prophet 12").font(style::bold(style::BODY)));
                 },
@@ -558,12 +597,13 @@ impl App {
                     }
                 },
             );
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                for bank in ALL_BANKS {
-                    self.bank_tab(ui, l, &query, bank, searching);
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            split_row(ui, "synth-tools", |ui, right| {
+                if !right {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for bank in ALL_BANKS {
+                        self.bank_tab(ui, l, &query, bank, searching);
+                    }
+                } else {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     self.find(
                         ui,
@@ -571,15 +611,14 @@ impl App {
                         "Show matching patches from every bank that has been read (Ctrl+F). Several words must all match; #pad finds patches tagged Pad.",
                         "Show only favourites, from every bank that has been read",
                     );
-                });
+                }
             });
             ui.add_space(0.0);
         });
         egui::Panel::bottom("synth-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
             ui.add_space(8.0);
             let found = if searching { format!("{} found, ", rows.len()) } else { String::new() };
-            // The buttons first; the count gives way when the pane is narrow.
-            egui::Sides::new().shrink_left().truncate().show(ui, |ui| {
+            footer_row(ui, "synth-foot", |ui| {
                 ui.label(style::muted(format!("{found}{} selected", selected.len()), &p));
             }, |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -730,6 +769,7 @@ impl App {
             let dirty = if file_dirty { " *" } else { "" };
             Self::section_head(
                 ui,
+                "file-head",
                 |ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.label(RichText::new("File").font(style::bold(style::BODY)));
@@ -757,7 +797,17 @@ impl App {
                     }
                 },
             );
-            ui.horizontal(|ui| {
+            split_row(ui, "file-tools", |ui, right| {
+                if right {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    self.find(
+                        ui,
+                        Pane::File,
+                        "Show only matching patches in this file (Ctrl+F). Several words must all match; #pad finds patches tagged Pad.",
+                        "Show only favourites in this file",
+                    );
+                    return;
+                }
                 let can_compare = !self.file_patches.is_empty() && !self.synth_patches.is_empty();
                 let compare = style::toggle(RichText::new("Compare"), self.comparing, &p);
                 let tip = "Show how the synth and this list differ, matched by sound (also finds renamed copies). Search is:same, is:differs, is:missing or is:dup to filter.";
@@ -779,23 +829,13 @@ impl App {
                 } else {
                     String::new()
                 };
-                ui.add(egui::Label::new(style::muted(summary, &p)).truncate());
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    self.find(
-                        ui,
-                        Pane::File,
-                        "Show only matching patches in this file (Ctrl+F). Several words must all match; #pad finds patches tagged Pad.",
-                        "Show only favourites in this file",
-                    );
-                });
+                ui.label(style::muted(summary, &p));
             });
         });
         egui::Panel::bottom("file-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
             ui.add_space(8.0);
             let found = if filtering { format!("{} found, ", rows.len()) } else { String::new() };
-            // The buttons first; the count gives way when the pane is narrow.
-            egui::Sides::new().shrink_left().truncate().show(ui, |ui| {
+            footer_row(ui, "file-foot", |ui| {
                 ui.label(style::muted(format!("{found}{} selected", selected.len()), &p));
             }, |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
@@ -1448,4 +1488,101 @@ fn ellipsize(text: &str, max: usize) -> String {
             .chain(std::iter::once('…'))
             .collect()
     }
+}
+
+/// A row with `part(ui, false)` at the left and `part(ui, true)` at the right edge. When the
+/// two don't fit side by side (as measured the frame before), the right part goes on a line of
+/// its own below, still at the right, and wraps itself if it is still too wide, as the rows
+/// of the Tauri app wrap.
+fn split_row(ui: &mut Ui, id: &str, mut part: impl FnMut(&mut Ui, bool)) {
+    let key = Id::unique(("split-row", id));
+    let needed: f32 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(0.0);
+    let mut side = |ui: &mut Ui, right: bool| {
+        if right {
+            right_width(ui, |ui| part(ui, true))
+        } else {
+            part(ui, false);
+            ui.min_rect().width()
+        }
+    };
+    let (left, right) = if needed <= ui.available_width() {
+        ui.horizontal(|ui| {
+            let left = ui.horizontal(|ui| side(ui, false)).inner;
+            let right = ui
+                .with_layout(Layout::right_to_left(Align::Center), |ui| side(ui, true))
+                .inner;
+            (left, right)
+        })
+        .inner
+    } else {
+        let left = ui.horizontal(|ui| side(ui, false)).inner;
+        let size = Vec2::new(ui.available_width(), ui.spacing().interact_size.y);
+        let right = ui
+            .allocate_ui_with_layout(
+                size,
+                Layout::right_to_left(Align::Center).with_main_wrap(true),
+                |ui| side(ui, true),
+            )
+            .inner;
+        (left, right)
+    };
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(key, left + right + 16.0));
+}
+
+/// [`split_row`] with a closure for each side.
+fn two_sides(ui: &mut Ui, id: &str, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+    let (mut left, mut right) = (Some(left), Some(right));
+    split_row(ui, id, |ui, is_right| {
+        if is_right {
+            if let Some(right) = right.take() {
+                right(ui);
+            }
+        } else if let Some(left) = left.take() {
+            left(ui);
+        }
+    });
+}
+
+/// A pane's footer: the count at the left, which is cut short to leave room for the buttons
+/// at the right; when the buttons alone don't fit, they go on a line of their own, wrapping
+/// if needed.
+fn footer_row(ui: &mut Ui, id: &str, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+    /// Room kept for the count, enough for "0 s…".
+    const COUNT: f32 = 50.0;
+    let key = Id::unique(("footer-row", id));
+    let buttons: f32 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(0.0);
+    let available = ui.available_width();
+    let measured = if buttons + COUNT <= available {
+        egui::Sides::new()
+            .shrink_left()
+            .truncate()
+            .show(ui, left, |ui| right_width(ui, right))
+            .1
+    } else {
+        ui.horizontal(left);
+        let size = Vec2::new(available, ui.spacing().interact_size.y);
+        let layout = Layout::right_to_left(Align::Center).with_main_wrap(true);
+        let (width, height) = ui
+            .allocate_ui_with_layout(size, layout, |ui| {
+                let width = right_width(ui, right);
+                (width, ui.min_rect().height())
+            })
+            .inner;
+        // Wrapped onto more lines: its width says nothing about the width it needs.
+        if height > size.y * 1.5 {
+            available
+        } else {
+            width
+        }
+    };
+    ui.ctx().data_mut(|d| d.insert_temp(key, measured));
+}
+
+/// Adds `add` to a right-to-left `ui` and returns the width it took, from how far the cursor
+/// moved: the `ui`'s own rectangle may span the whole row.
+fn right_width(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> f32 {
+    let start = ui.cursor().max.x;
+    add(ui);
+    (start - ui.cursor().max.x).max(0.0)
 }

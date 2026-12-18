@@ -278,7 +278,11 @@ pub fn list_frame(p: &Palette) -> egui::Frame {
 pub fn focus_ring(ui: &Ui, response: &egui::Response, p: &Palette) {
     if response.has_focus() {
         let radius = ui.visuals().widgets.inactive.corner_radius;
-        ui.painter()
-            .rect_stroke(response.rect, radius, Stroke::new(1.0, p.accent), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            response.rect,
+            radius,
+            Stroke::new(1.0, p.accent),
+            egui::StrokeKind::Inside,
+        );
     }
 }

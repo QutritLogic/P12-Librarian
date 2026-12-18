@@ -147,10 +147,14 @@ fn path() -> Option<PathBuf> {
 
 /// The saved settings, or the defaults.
 pub fn load() -> Settings {
-    path()
+    let mut settings: Settings = path()
         .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|json| serde_json::from_str(&json).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    settings.zoom = settings
+        .zoom
+        .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);
+    settings
 }
 
 /// Saves the settings; a failure only means they aren't kept for next time.

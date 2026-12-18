@@ -21,6 +21,10 @@ use crate::table::{CompareKind, DropZone, Row, TableState};
 use crate::tags::{self, Change, Tags};
 use crate::themes::{self, FileTheme, Palette};
 
+/// The window's size at 100% zoom when the app starts, and the smallest it can be.
+pub const WINDOW_SIZE: egui::Vec2 = egui::vec2(1280.0, 820.0);
+pub const MIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(960.0, 600.0);
+
 /// Tooltip suffix for buttons that need the synth.
 pub const OFFLINE: &str = "\n\nConnect to the Prophet 12 first.";
 
@@ -127,6 +131,8 @@ pub struct App {
     pub active_pane: Pane,
     /// The window may close: unsaved changes were discarded.
     pub may_close: bool,
+    /// The zoom the window's minimum size was last set for.
+    window_zoom: Option<f64>,
 }
 
 impl App {
@@ -184,6 +190,7 @@ impl App {
             tab_hover: None,
             active_pane: Pane::Synth,
             may_close: false,
+            window_zoom: None,
         };
         if app.must_accept {
             app.dialog = Some(Dialog::disclaimer(true));
@@ -226,6 +233,8 @@ impl App {
         }
         if (ctx.zoom_factor() - self.settings.zoom as f32).abs() > 0.001 {
             ctx.set_zoom_factor(self.settings.zoom as f32);
+        } else {
+            self.fit_window(ctx);
         }
         if let Some(at) = self.connect_at
             && Instant::now() >= at
@@ -1756,6 +1765,34 @@ impl App {
         settings::save(&self.settings);
         if (self.settings.zoom - before).abs() > 0.001 {
             self.info(format!("Zoom {}%", (self.settings.zoom * 100.0).round()));
+        }
+    }
+
+    /// Keeps the window big enough for the layout at the current zoom: its minimum size
+    /// grows and shrinks with the zoom, within the screen, and a window smaller than that
+    /// grows. Runs a frame after the zoom changes, when sizes are in the new zoom's points.
+    fn fit_window(&mut self, ctx: &egui::Context) {
+        if self.window_zoom == Some(self.settings.zoom) {
+            return;
+        }
+        let (monitor, inner, maximized) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.monitor_size,
+                v.inner_rect,
+                v.maximized.unwrap_or(false) || v.fullscreen.unwrap_or(false),
+            )
+        });
+        let Some(monitor) = monitor else { return };
+        self.window_zoom = Some(self.settings.zoom);
+        // Sizes here are in points, which already include the zoom.
+        let min = MIN_WINDOW_SIZE.min(monitor * 0.9);
+        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(min));
+        if let Some(inner) = inner
+            && !maximized
+            && (inner.width() < min.x || inner.height() < min.y)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(inner.size().max(min)));
         }
     }
 
