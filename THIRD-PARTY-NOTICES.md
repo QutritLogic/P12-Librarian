@@ -106,7 +106,12 @@ are next to the font files, and the Debian package installs them in
 |---|---|---|---|
 | JetBrains Mono Nerd Font | Copyright 2020 The JetBrains Mono Project Authors | SIL Open Font License 1.1 | `app/src/assets/fonts/jetbrains-mono/` (`OFL.txt`) |
 | Hack Nerd Font | Copyright 2018 Source Foundry Authors; Bitstream Vera Sans Mono Copyright 2003 Bitstream Inc.; DejaVu changes in the public domain | MIT License and Bitstream Vera License | `app/src/assets/fonts/hack/` (`LICENSE.md`) |
-| Fira Code | Copyright 2014-2020 The Fira Code Project Authors | SIL Open Font License 1.1 | via the `@fontsource/fira-code` package |
+| Fira Code | Copyright 2014-2020 The Fira Code Project Authors | SIL Open Font License 1.1 | via the `@fontsource/fira-code` package; the egui version uses the TrueType files in `crates/p12-gui/assets/fonts/fira-code/` (`OFL.txt`) |
+
+The egui version of the app (`crates/p12-gui`) also includes egui's own fonts, from the
+`epaint_default_fonts` library: Ubuntu Light (Ubuntu Font Licence 1.0), Hack (MIT License
+and Bitstream Vera License), Noto Emoji (SIL Open Font License 1.1) and emoji-icon-font
+(MIT License). Their licences are in `licenses/rust.md`.
 
 The Nerd Fonts icon glyphs come from their respective icon projects, as listed in the
 Nerd Fonts licence: <https://github.com/ryanoasis/nerd-fonts/blob/master/LICENSE>.

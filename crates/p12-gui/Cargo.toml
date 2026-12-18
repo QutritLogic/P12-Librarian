@@ -1,0 +1,35 @@
+[package]
+name = "p12-gui"
+description = "P12 Librarian desktop app, drawn with egui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "p12-librarian-egui"
+path = "src/main.rs"
+
+[dependencies]
+p12-core.workspace = true
+p12-midi.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+dirs = "6"
+eframe = { version = "0.38", default-features = false, features = [
+    "accesskit",
+    "clipboard",
+    "default_fonts",
+    "glow",
+    "wayland",
+    "x11",
+] }
+# The monochrome emoji fonts have ★ and ☆, which the bundled fonts lack.
+egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
+image = { version = "0.25", default-features = false, features = ["png", "webp"] }
+notify = "8.2.0"
+open = "5"
+pdf-writer = "0.15.0"
+rfd = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = { version = "0.9", default-features = false, features = ["parse", "serde"] }
