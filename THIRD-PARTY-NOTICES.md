@@ -120,6 +120,11 @@ Hack, is below.
 | Noto Emoji | Copyright 2013 Google Inc. | SIL Open Font License 1.1 |
 | emoji-icon-font, and egui's five-glyph subset of it | Copyright 2014 John Slegers | MIT License |
 
+The user guide is built with the [Ubuntu font family](https://design.ubuntu.com/font/)
+(© 2010–2022 Canonical Ltd), which is included unchanged in `docs/fonts/` with its licence
+(`UFL.txt`, the Ubuntu Font Licence 1.0). It's used only to build the guide PDF, which embeds the
+characters it uses; the app and the packages contain no Ubuntu font files.
+
 The Nerd Fonts icon glyphs come from their respective icon projects, as listed in the
 Nerd Fonts licence: <https://github.com/ryanoasis/nerd-fonts/blob/master/LICENSE>.
 

@@ -21,6 +21,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   shortcuts. It shares the settings, tags and themes with the current app. It isn't released yet.
   On Omarchy, its System theme follows the desktop's theme, and the desktop's font can be chosen
   in Appearance.
+- An Arch Linux package (`.pkg.tar.zst`) for Arch, Omarchy and other Arch-based
+  distributions, with the `p12` command-line tool. Built with `packaging/arch/PKGBUILD`.
 
 ## [1.1.2] - 2026-12-11
 
