@@ -18,6 +18,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 - An Arch Linux package (`.pkg.tar.zst`) for Arch, Omarchy and other Arch-based
   distributions, with the `p12` command-line tool. Built with `packaging/arch/PKGBUILD`.
+- The app's icon drawn for Omarchy's Papercraft and Arcade icon sets, in the Arch package: copied
+  to `~/.config/omarchy/icons`, it is drawn in the desktop theme's colours and changes with it.
 
 ## [1.1.2] - 2026-12-11
 

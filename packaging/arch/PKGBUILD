@@ -1,5 +1,6 @@
 # Arch Linux package (Arch, Omarchy, EndeavourOS, Manjaro), made from the .deb that
-# `npm run tauri build -- --bundles deb` leaves in target/release/bundle/deb/.
+# `npm run tauri build -- --bundles deb` leaves in target/release/bundle/deb/, plus the
+# icon drawn for Omarchy's icon sets.
 # Build it on an up-to-date Arch system so it links against Arch's current libraries:
 #   cd packaging/arch && makepkg -f
 pkgname=p12-librarian
@@ -25,4 +26,11 @@ package() {
   bsdtar -xOf "$deb" 'data.tar*' | bsdtar -xf - -C "$pkgdir"
   install -Dm644 "$pkgdir/usr/share/doc/p12-librarian/LICENSE" \
     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  # Omarchy's icon sets draw the icon in the desktop's theme once these are copied to
+  # ~/.config/omarchy/icons (the user guide says how); a package can't put them there.
+  local set
+  for set in "$_repo"/packaging/omarchy/icons/*/; do
+    install -Dm644 "$set/p12-librarian.svg.tpl" \
+      "$pkgdir/usr/share/p12-librarian/omarchy/icons/$(basename "$set")/p12-librarian.svg.tpl"
+  done
 }
