@@ -1,7 +1,6 @@
-# Arch Linux package (Arch, Omarchy, EndeavourOS, Manjaro), made from the .deb that
-# `npm run tauri build -- --bundles deb` leaves in target/release/bundle/deb/, plus the
-# icon drawn for Omarchy's icon sets.
-# Build it on an up-to-date Arch system so it links against Arch's current libraries:
+# Arch Linux package (Arch, Omarchy, EndeavourOS, Manjaro) of the app drawn with egui
+# (crates/p12-gui) and the p12 command-line tool, built from this repository with cargo,
+# plus the icon drawn for Omarchy's icon sets.
 #   cd packaging/arch && makepkg -f
 pkgname=p12-librarian
 pkgver=1.1.2
@@ -10,22 +9,58 @@ pkgdesc="Patch librarian for the Sequential Prophet 12"
 arch=('x86_64')
 url="https://qutrit.se/p12-librarian/"
 license=('MIT')
-depends=('webkit2gtk-4.1' 'gtk3' 'alsa-lib' 'librsvg' 'hicolor-icon-theme')
-options=('!strip' '!debug')
+# The app links only to ALSA; winit and glow load the others when it starts. File dialogs go
+# through the desktop portal, and folders and the user guide open with xdg-open.
+depends=('alsa-lib' 'gcc-libs' 'glibc' 'libglvnd' 'libxkbcommon' 'wayland'
+         'libx11' 'libxcursor' 'libxi' 'libxrandr'
+         'xdg-desktop-portal' 'xdg-utils' 'hicolor-icon-theme')
+optdepends=('fontconfig: the "Omarchy’s font" choice, found with fc-match')
+makedepends=('cargo')
+options=('!debug')
 
 _repo="$(realpath "$startdir/../..")"
 
-# The version of the app, from tauri.conf.json.
+# The version of the app, from the workspace's Cargo.toml.
 pkgver() {
-  sed -n 's/^  "version": "\(.*\)",$/\1/p' "$_repo/app/src-tauri/tauri.conf.json"
+  sed -n 's/^version = "\(.*\)"$/\1/p' "$_repo/Cargo.toml" | head -n 1
+}
+
+prepare() {
+  cargo fetch --locked --manifest-path "$_repo/Cargo.toml" \
+    --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  # Panic messages hold source paths; keep the build machine's (and its user's name) out.
+  local cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo \
+--remap-path-prefix=$_repo=/p12-librarian --remap-path-prefix=$srcdir=/build"
+  cargo build --frozen --release --manifest-path "$_repo/Cargo.toml" \
+    --target-dir "$srcdir/target" -p p12-gui -p p12-cli
 }
 
 package() {
-  local deb="$_repo/target/release/bundle/deb/P12 Librarian_${pkgver}_amd64.deb"
-  [ -f "$deb" ] || { echo "Build $deb first (see the comment at the top)" >&2; return 1; }
-  bsdtar -xOf "$deb" 'data.tar*' | bsdtar -xf - -C "$pkgdir"
-  install -Dm644 "$pkgdir/usr/share/doc/p12-librarian/LICENSE" \
-    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm755 "$srcdir/target/release/p12-librarian-egui" "$pkgdir/usr/bin/p12-librarian"
+  install -Dm755 "$srcdir/target/release/p12" "$pkgdir/usr/bin/p12"
+  install -Dm644 "$_repo/packaging/linux/p12-librarian.desktop" \
+    "$pkgdir/usr/share/applications/P12 Librarian.desktop"
+
+  local icons="$_repo/app/src-tauri/icons" size
+  for size in 32 64 128; do
+    install -Dm644 "$icons/${size}x${size}.png" \
+      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/p12-librarian.png"
+  done
+  install -Dm644 "$icons/128x128@2x.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/p12-librarian.png"
+  install -Dm644 "$icons/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/p12-librarian.png"
+
+  local doc="$pkgdir/usr/share/doc/p12-librarian"
+  install -Dm644 -t "$doc" "$_repo/LICENSE" "$_repo/DISCLAIMER.md" "$_repo/THIRD-PARTY-NOTICES.md"
+  install -Dm644 "$_repo/licenses/rust.md" "$doc/licenses/rust.md"
+  install -Dm644 "$_repo/crates/p12-gui/assets/fonts/fira-code/OFL.txt" "$doc/fonts/FiraCode-OFL.txt"
+  install -Dm644 "$_repo/app/src/assets/fonts/jetbrains-mono/OFL.txt" "$doc/fonts/JetBrainsMono-OFL.txt"
+  install -Dm644 "$_repo/app/src/assets/fonts/hack/LICENSE.md" "$doc/fonts/Hack-LICENSE.md"
+  install -Dm644 "$_repo/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
   # Omarchy's icon sets draw the icon in the desktop's theme once these are copied to
   # ~/.config/omarchy/icons (the user guide says how); a package can't put them there.
   local set

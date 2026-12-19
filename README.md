@@ -64,25 +64,19 @@ glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40) when built on Linux Min
 
 ### Arch package (Arch, Omarchy), built on Arch
 
-One-time setup:
+The Arch package holds the egui version of the app (`crates/p12-gui`, installed as
+`p12-librarian`) and the `p12` command-line tool, built from this repository with cargo.
 
 ```bash
-sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg alsa-lib nodejs npm rust
-cargo install --locked cargo-about --features cli
-cd app && npm install
-```
-
-Build the `.deb` on Arch, then repackage it for pacman:
-
-```bash
-cd app && npm run tauri build -- --bundles deb
-cd ../packaging/arch && makepkg -f
+sudo pacman -S --needed base-devel rust alsa-lib
+cd packaging/arch && makepkg -f
 # -> packaging/arch/p12-librarian-<version>-1-x86_64.pkg.tar.zst
 sudo pacman -U p12-librarian-<version>-1-x86_64.pkg.tar.zst
 ```
 
-The package links against the libraries of the Arch system it's built on, so build it on an
-up-to-date one. `makepkg` writes the app's version into `pkgver` in the PKGBUILD.
+Build it on an up-to-date Arch system. `makepkg` writes the version from `Cargo.toml` into
+`pkgver` in the PKGBUILD. The build keeps the build machine's paths out of the binaries
+(`--remap-path-prefix`).
 
 It also installs the app's icon drawn for Omarchy's Papercraft and Arcade icon sets
 (`packaging/omarchy/icons/<set>/p12-librarian.svg.tpl`) to
