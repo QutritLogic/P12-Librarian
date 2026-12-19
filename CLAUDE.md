@@ -51,6 +51,8 @@ crates/p12-core/   protocol only, no I/O: 7-in-8 packing, Program, Message, .syx
 crates/p12-midi/   midir transport: ports, request/reply with timeout, throttled writes
 crates/p12-cli/    the `p12` command-line tool (Linux only in releases)
 crates/p12-sim/    simulated Prophet 12 on virtual MIDI ports (macOS, Linux)
+crates/p12-gui/    the app drawn with egui (being tried out): backend.rs mirrors commands.rs,
+                   app.rs (state), view.rs (main window), dialogs.rs, table.rs
 app/src-tauri/     Tauri 2 backend: commands.rs (synth operations), settings.rs, tags.rs,
                    menu.rs, sheet.rs (bank sheet PDF/CSV)
 app/src/           Svelte 5 (runes) + TypeScript frontend: App.svelte, lib/*.svelte, lib/api.ts

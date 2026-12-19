@@ -23,3 +23,9 @@ ignore-build-dependencies = true
 ignore-dev-dependencies = true
 # P12 Librarian's own packages are not third-party code.
 private = { ignore = true }
+
+# egui's built-in fonts (used by crates/p12-gui): Ubuntu Light under the Ubuntu Font
+# Licence and Noto Emoji under the SIL Open Font License, both free font licences that
+# allow the fonts to be bundled with an app under any licence.
+[epaint_default_fonts]
+accepted = ["OFL-1.1", "Ubuntu-font-1.0"]

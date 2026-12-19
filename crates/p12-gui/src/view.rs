@@ -1,0 +1,1588 @@
+//! The main window: menu bar, the header with the MIDI ports, the Prophet 12
+//! and File panes with the splitter between them, and the status bar. Also the
+//! keyboard, the right-click menu and drag and drop.
+
+use std::time::{Duration, Instant};
+
+use eframe::egui::{
+    self, Align, Align2, CursorIcon, Id, Key, Layout, Margin, Modifiers, Order, Pos2, Rect,
+    RichText, Sense, Stroke, Ui, UiBuilder, Vec2,
+    text::{LayoutJob, TextFormat},
+};
+
+use crate::app::{App, ContextMenu, Drag, OFFLINE, Pane};
+use crate::backend::Patch;
+use crate::dialogs::{Dialog, MenuItem};
+use crate::plan::{self, ALL_BANKS};
+use crate::settings;
+use crate::style::{self, add_button, button};
+use crate::table::{self, DropTarget, DropZone, Move, Row, TableEvent, TableView};
+
+const SYNTH_SEARCH: &str = "synth-search";
+const FILE_SEARCH: &str = "file-search";
+/// The width of the right-click menu, enough for its longest item and shortcut.
+const MENU_WIDTH: f32 = 260.0;
+
+fn search_id(pane: Pane) -> Id {
+    Id::unique(match pane {
+        Pane::Synth => SYNTH_SEARCH,
+        Pane::File => FILE_SEARCH,
+    })
+}
+
+fn need_one(n: usize) -> &'static str {
+    if n == 1 {
+        ""
+    } else {
+        "\n\nSelect exactly one patch first."
+    }
+}
+
+fn need_some(n: usize) -> &'static str {
+    if n > 0 {
+        ""
+    } else {
+        "\n\nSelect one or more patches first."
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.tick(&ctx);
+        self.close_request(&ctx);
+        if self.dialog.is_none() && self.context_menu.is_none() {
+            self.keys(&ctx);
+        }
+        self.zoom_keys(&ctx);
+
+        let p = self.palette;
+        egui::Panel::top("menu")
+            .frame(
+                egui::Frame::new()
+                    .fill(p.surface)
+                    .inner_margin(Margin::symmetric(8, 2)),
+            )
+            .show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("header")
+            .frame(
+                egui::Frame::new()
+                    .fill(p.surface)
+                    .inner_margin(Margin::symmetric(16, 10)),
+            )
+            .show(ui, |ui| self.header(ui));
+        egui::Panel::bottom("status")
+            .frame(
+                egui::Frame::new()
+                    .fill(p.surface)
+                    .inner_margin(Margin::symmetric(16, 8)),
+            )
+            .show(ui, |ui| self.status_bar(ui));
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(p.bg).inner_margin(16))
+            .show(ui, |ui| self.panes(ui));
+
+        self.context_menu(&ctx);
+        self.drag_overlay(&ctx);
+        if let Some(mut dialog) = self.dialog.take() {
+            let keep = dialog.show(&ctx, self);
+            if keep && self.dialog.is_none() {
+                self.dialog = Some(dialog);
+            }
+        }
+    }
+}
+
+impl App {
+    /// Closing the window, or File → Quit: ask first if the list has unsaved changes.
+    fn close_request(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) || self.may_close {
+            return;
+        }
+        if self.file_dirty && !self.dialog.as_ref().is_some_and(Dialog::blocks_menu) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if self.dialog.is_none() {
+                self.unless_unsaved(crate::dialogs::Pending::Quit);
+            }
+        }
+    }
+
+    // ───────────────────────────── Menu bar ─────────────────────────────
+
+    fn menu_bar(&mut self, ui: &mut Ui) {
+        let mut chosen = None;
+        let item = |ui: &mut Ui,
+                    text: &str,
+                    shortcut: &str,
+                    action: MenuItem,
+                    chosen: &mut Option<MenuItem>| {
+            let mut b = egui::Button::new(text);
+            if !shortcut.is_empty() {
+                b = b.shortcut_text(shortcut);
+            }
+            if ui.add(b).clicked() {
+                *chosen = Some(action);
+            }
+        };
+        let blocked = self.must_accept;
+        ui.add_enabled_ui(!blocked, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+                ui.menu_button("File", |ui| {
+                    ui.set_min_width(280.0);
+                    item(ui, "New list", "Ctrl+N", MenuItem::NewList, &mut chosen);
+                    item(ui, "Open .syx file…", "Ctrl+O", MenuItem::Open, &mut chosen);
+                    ui.menu_button("Open recent", |ui| {
+                        if self.settings.recent_files.is_empty() {
+                            ui.add_enabled(false, egui::Button::new("No recent files"));
+                        } else {
+                            for path in &self.settings.recent_files {
+                                if ui.button(settings::recent_label(path)).clicked() {
+                                    chosen = Some(MenuItem::OpenRecent(path.clone()));
+                                }
+                            }
+                            ui.separator();
+                            item(ui, "Clear list", "", MenuItem::ClearRecent, &mut chosen);
+                        }
+                    });
+                    item(
+                        ui,
+                        "Add .syx file to the list…",
+                        "",
+                        MenuItem::AddFile,
+                        &mut chosen,
+                    );
+                    item(ui, "Save list", "Ctrl+S", MenuItem::Save, &mut chosen);
+                    item(
+                        ui,
+                        "Save list as…",
+                        "Ctrl+Shift+S",
+                        MenuItem::SaveAs,
+                        &mut chosen,
+                    );
+                    ui.separator();
+                    item(
+                        ui,
+                        "Back up all User banks…",
+                        "Ctrl+B",
+                        MenuItem::Backup,
+                        &mut chosen,
+                    );
+                    item(
+                        ui,
+                        "Restore points…",
+                        "",
+                        MenuItem::RestorePoints,
+                        &mut chosen,
+                    );
+                    item(
+                        ui,
+                        "Export bank sheet…",
+                        "",
+                        MenuItem::BankSheet,
+                        &mut chosen,
+                    );
+                    ui.separator();
+                    item(
+                        ui,
+                        "Preferences…",
+                        "Ctrl+,",
+                        MenuItem::Preferences,
+                        &mut chosen,
+                    );
+                    ui.separator();
+                    item(ui, "Quit", "Ctrl+Q", MenuItem::Quit, &mut chosen);
+                });
+                ui.menu_button("View", |ui| {
+                    ui.set_min_width(220.0);
+                    item(ui, "Zoom in", "Ctrl +", MenuItem::ZoomIn, &mut chosen);
+                    item(ui, "Zoom out", "Ctrl −", MenuItem::ZoomOut, &mut chosen);
+                    item(
+                        ui,
+                        "Actual size",
+                        "Ctrl 0",
+                        MenuItem::ZoomReset,
+                        &mut chosen,
+                    );
+                    ui.separator();
+                    item(
+                        ui,
+                        "Appearance…",
+                        "Ctrl+Shift+A",
+                        MenuItem::Appearance,
+                        &mut chosen,
+                    );
+                });
+                ui.menu_button("Help", |ui| {
+                    ui.set_min_width(220.0);
+                    item(
+                        ui,
+                        "User guide (PDF)",
+                        "F1",
+                        MenuItem::UserGuide,
+                        &mut chosen,
+                    );
+                    item(ui, "Disclaimer", "", MenuItem::Disclaimer, &mut chosen);
+                    item(ui, "Licences", "", MenuItem::Licences, &mut chosen);
+                    ui.separator();
+                    item(ui, "About P12 Librarian", "", MenuItem::About, &mut chosen);
+                });
+            });
+        });
+        if let Some(action) = chosen {
+            self.menu_action(action);
+        }
+    }
+
+    // ───────────────────────────── Header ─────────────────────────────
+
+    fn header(&mut self, ui: &mut Ui) {
+        let p = self.palette;
+        let busy = self.busy.is_some();
+        split_row(ui, "header", |ui, right| {
+            if !right {
+                ui.label(RichText::new("P12 Librarian").font(style::bold(16.0)));
+                return;
+            }
+            {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                // The model where there's room; "Connected" where there isn't.
+                let wide = ui.ctx().content_rect().width() > 1500.0;
+                let (text, colour, tip) = if self.connected {
+                    let what = if wide { self.model() } else { "Connected" };
+                    (
+                        format!("● {what} · OS {}", self.os_version),
+                        p.ok,
+                        format!(
+                            "{}, OS {}, answered and is ready. The Global screen shows the full OS version.",
+                            self.model(),
+                            self.os_version
+                        ),
+                    )
+                } else {
+                    (
+                        "○ Not connected".into(),
+                        p.muted,
+                        "Not talking to a synth. A Prophet 12 connects by itself when it is plugged in or switched on.".into(),
+                    )
+                };
+                ui.label(RichText::new(text).color(colour))
+                    .on_hover_text(tip);
+                if self.connected {
+                    if add_button(
+                        ui,
+                        !busy,
+                        button("Disconnect", false, &p),
+                        "Close the MIDI connection. The app then won't connect by itself until you click Connect.",
+                    )
+                    .clicked()
+                    {
+                        self.disconnect();
+                    }
+                } else {
+                    let ready = self.input.is_some() && self.output.is_some();
+                    let tip = if ready {
+                        "Open the selected ports and check that a Prophet 12 answers"
+                    } else {
+                        "Choose an input and an output port first"
+                    };
+                    if add_button(ui, !busy && ready, button("Connect", true, &p), tip).clicked() {
+                        self.connect(false);
+                    }
+                }
+                if add_button(
+                    ui,
+                    !busy,
+                    button("↻", false, &p),
+                    "Rescan MIDI ports, e.g. after plugging in the synth",
+                )
+                .clicked()
+                {
+                    self.refresh_ports();
+                }
+                let port = |ui: &mut Ui,
+                            id: &str,
+                            names: &[String],
+                            chosen: &mut Option<usize>,
+                            tip: &str| {
+                    let text = chosen
+                        .and_then(|i| names.get(i))
+                        .map_or_else(|| "—".into(), |n| ellipsize(n, 24));
+                    ui.add_enabled_ui(!busy, |ui| {
+                        egui::ComboBox::from_id_salt(id)
+                            .selected_text(text)
+                            .width(220.0)
+                            .truncate()
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(chosen, None, "—");
+                                for (i, name) in names.iter().enumerate() {
+                                    ui.selectable_value(chosen, Some(i), name);
+                                }
+                            })
+                            .response
+                            .on_hover_text(tip);
+                    });
+                };
+                let outputs = self.ports.outputs.clone();
+                port(
+                    ui,
+                    "out",
+                    &outputs,
+                    &mut self.output,
+                    "MIDI port the app sends to (the synth's input)",
+                );
+                ui.label("Out");
+                let inputs = self.ports.inputs.clone();
+                port(
+                    ui,
+                    "in",
+                    &inputs,
+                    &mut self.input,
+                    "MIDI port the app receives from (the synth's output)",
+                );
+                ui.label("In");
+            }
+        });
+    }
+
+    // ───────────────────────────── Status bar ─────────────────────────────
+
+    fn status_bar(&mut self, ui: &mut Ui) {
+        let p = self.palette;
+        ui.set_min_height(24.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            let small = |t: &str| RichText::new(t).size(13.0);
+            let version = format!("v{}", env!("CARGO_PKG_VERSION"));
+            let right_width = 60.0;
+            if let Some(busy) = self.busy.clone() {
+                let progress = self.backend.progress();
+                if let Some(progress) = &progress {
+                    let fraction = progress.done as f32 / progress.total.max(1) as f32;
+                    ui.add(egui::ProgressBar::new(fraction).desired_width(240.0).desired_height(10.0).fill(p.accent));
+                    ui.add_sized(
+                        [56.0, 18.0],
+                        egui::Label::new(style::muted(format!("{}/{}", progress.done, progress.total), &p).size(13.0)),
+                    );
+                }
+                let label = progress.map_or(format!("{busy}…"), |pr| pr.label);
+                let cancel_width = if self.cancellable { 80.0 } else { 0.0 };
+                let width = (ui.available_width() - right_width - cancel_width).max(40.0);
+                left_label(ui, width, small(&label));
+                if self.cancellable
+                    && ui.button("Cancel").on_hover_text("Stop reading. Programs read so far are kept.").clicked()
+                {
+                    self.backend.cancel();
+                }
+            } else if let Some(status) = &self.status {
+                let text = RichText::new(&status.text).size(13.0).color(if status.error { p.danger } else { p.text });
+                let undo = status.undo.clone();
+                let full = status.text.clone();
+                let undo_width = if undo.is_some() { 70.0 } else { 0.0 };
+                let width = (ui.available_width() - right_width - undo_width).max(40.0);
+                ui.allocate_ui_with_layout(Vec2::new(width, 18.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_width(width);
+                    ui.add(egui::Label::new(text).truncate()).on_hover_text(full);
+                });
+                if let Some(path) = undo {
+                    let tip = if self.connected {
+                        format!("Write back the previous contents (Ctrl+Z). Saved in {path}")
+                    } else {
+                        "Connect to the Prophet 12 first".into()
+                    };
+                    if add_button(ui, self.connected, button("Undo", false, &p), &tip).clicked() {
+                        self.undo();
+                    }
+                }
+            } else {
+                let width = (ui.available_width() - right_width).max(40.0);
+                ui.allocate_ui_with_layout(Vec2::new(width, 18.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_width(width);
+                    ui.add(egui::Label::new(style::muted(
+                        "Double-click a patch, or press Space, to audition it. Right-click for more, e.g. Cleanify names. Press F1 for the user guide.",
+                        &p,
+                    ).size(13.0))
+                    .truncate());
+                });
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(style::muted(&version, &p).size(13.0))
+                    .on_hover_text(format!("P12 Librarian {}", env!("CARGO_PKG_VERSION")));
+            });
+        });
+    }
+
+    // ───────────────────────────── Panes ─────────────────────────────
+
+    fn panes(&mut self, ui: &mut Ui) {
+        let rect = ui.available_rect_before_wrap();
+        const GAP: f32 = 16.0;
+        let width = rect.width() - GAP;
+        let left_width = (width * self.settings.split as f32).round();
+        let left = Rect::from_min_size(rect.min, Vec2::new(left_width, rect.height()));
+        let gap = Rect::from_min_size(
+            Pos2::new(left.right(), rect.top()),
+            Vec2::new(GAP, rect.height()),
+        );
+        let right = Rect::from_min_max(Pos2::new(gap.right(), rect.top()), rect.max);
+
+        let l = self.lookups();
+        let synth_rows = self.synth_rows(&l);
+        let file_rows = self.file_rows(&l);
+        ui.scope_builder(UiBuilder::new().max_rect(left), |ui| {
+            self.synth_pane(ui, &l, &synth_rows)
+        });
+        self.splitter(ui, gap, rect);
+        ui.scope_builder(UiBuilder::new().max_rect(right), |ui| {
+            self.file_pane(ui, &l, &file_rows)
+        });
+        ui.allocate_rect(rect, Sense::hover());
+
+        // A drag let go: drop it where the pointer is.
+        if self.drag.is_some() && ui.input(|i| i.pointer.any_released()) {
+            self.drag = None;
+            self.tab_hover = None;
+        }
+    }
+
+    /// The splitter between the panes. Saved when let go, so dragging doesn't write the settings file.
+    fn splitter(&mut self, ui: &mut Ui, gap: Rect, whole: Rect) {
+        let p = self.palette;
+        let response = ui
+            .interact(gap, Id::unique("splitter"), Sense::click_and_drag())
+            .on_hover_cursor(CursorIcon::ResizeColumn)
+            .on_hover_text("Drag to resize the panes. Double-click for equal widths.");
+        if response.hovered() || response.dragged() {
+            let line = Rect::from_center_size(gap.center(), Vec2::new(2.0, gap.height()));
+            ui.painter().rect_filled(line, 1.0, p.accent);
+        }
+        if response.dragged()
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            let width = whole.width() - gap.width();
+            self.settings.split = (((pos.x - whole.left()) / width) as f64).clamp(0.25, 0.75);
+        }
+        if response.drag_stopped() {
+            self.update_settings(|_| {});
+        }
+        if response.double_clicked() {
+            self.update_settings(|s| s.split = 0.5);
+        }
+    }
+
+    /// A pane's heading and its buttons on the right.
+    fn section_head(
+        ui: &mut Ui,
+        id: &str,
+        title: impl FnOnce(&mut Ui),
+        actions: impl FnOnce(&mut Ui),
+    ) {
+        two_sides(
+            ui,
+            id,
+            |ui| {
+                ui.set_min_height(28.0);
+                title(ui);
+            },
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                actions(ui);
+            },
+        );
+    }
+
+    /// The ★ filter and search box at the right of a pane's toolbar.
+    fn find(&mut self, ui: &mut Ui, pane: Pane, tip: &str, fav_tip: &str) {
+        let p = self.palette;
+        let id = search_id(pane);
+        let text = match pane {
+            Pane::Synth => &mut self.synth_search,
+            Pane::File => &mut self.file_search,
+        };
+        // Right to left: the search box, then the star.
+        let edit = egui::TextEdit::singleline(text)
+            .id(id)
+            .hint_text("Search names…")
+            .desired_width(180.0 - 10.0 - 26.0)
+            .margin(Margin {
+                left: 10,
+                right: 26,
+                top: 4,
+                bottom: 4,
+            });
+        let response = ui.add(edit).on_hover_text(tip);
+        style::focus_ring(ui, &response, &p);
+        if !text.is_empty() {
+            let clear = Rect::from_center_size(
+                response.rect.right_center() - Vec2::new(13.0, 0.0),
+                Vec2::new(22.0, 22.0),
+            );
+            let r = ui
+                .interact(clear, id.with("clear"), Sense::click())
+                .on_hover_text("Clear the search (Esc)")
+                .on_hover_cursor(CursorIcon::PointingHand);
+            ui.painter().text(
+                clear.center(),
+                Align2::CENTER_CENTER,
+                "×",
+                style::body(16.0),
+                if r.hovered() { p.text } else { p.muted },
+            );
+            if r.clicked() {
+                text.clear();
+                response.request_focus();
+            }
+        }
+        if response.has_focus() {
+            let (esc, down) = ui.input_mut(|i| {
+                (
+                    !text.is_empty() && i.consume_key(Modifiers::NONE, Key::Escape),
+                    i.consume_key(Modifiers::NONE, Key::ArrowDown),
+                )
+            });
+            if esc {
+                text.clear();
+            }
+            if down {
+                // From a search box straight into its results.
+                response.surrender_focus();
+                self.active_pane = pane;
+                let rows = self.rows(pane);
+                self.table_mut(pane).move_cursor(&rows, Move::First, false);
+                return self.after_move();
+            }
+        }
+        let fav_only = match pane {
+            Pane::Synth => &mut self.synth_fav_only,
+            Pane::File => &mut self.file_fav_only,
+        };
+        let star = style::toggle(
+            RichText::new("★").color(if *fav_only { p.on_accent } else { p.muted }),
+            *fav_only,
+            &p,
+        )
+        .min_size(Vec2::new(34.0, 0.0));
+        if ui.add(star).on_hover_text(fav_tip).clicked() {
+            *fav_only = !*fav_only;
+        }
+    }
+
+    fn synth_pane(&mut self, ui: &mut Ui, l: &crate::app::Lookups, rows: &[Row]) {
+        let p = self.palette;
+        let busy = self.busy.is_some();
+        let offline = if self.connected { "" } else { OFFLINE };
+        let ready = self.connected && !busy;
+        let selected = self.selected_synth(rows);
+        let query = self.synth_query();
+        let searching = self.synth_searching();
+        ui.spacing_mut().item_spacing.y = 8.0;
+
+        egui::Panel::top("synth-head").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            Self::section_head(
+                ui,
+                "synth-head",
+                |ui| {
+                    ui.label(RichText::new("Prophet 12").font(style::bold(style::BODY)));
+                },
+                |ui| {
+                    if add_button(ui, ready, button("Back up all…", true, &p), &format!("Read all User banks and save them to one .syx file (Ctrl+B){offline}")).clicked() {
+                        self.back_up_all();
+                    }
+                    if add_button(ui, ready, button("Read all User banks", false, &p), &format!("Read all 396 programs in User banks U1–U4{offline}")).clicked() {
+                        self.read_all_user();
+                    }
+                    let bank = self.bank;
+                    if add_button(ui, ready, button(format!("Read {bank}"), false, &p), &format!("Read all 99 programs in bank {bank} from the synth{offline}")).clicked() {
+                        self.read_bank();
+                    }
+                },
+            );
+            split_row(ui, "synth-tools", |ui, right| {
+                if !right {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for bank in ALL_BANKS {
+                        self.bank_tab(ui, l, &query, bank, searching);
+                    }
+                } else {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    self.find(
+                        ui,
+                        Pane::Synth,
+                        "Show matching patches from every bank that has been read (Ctrl+F). Several words must all match; #pad finds patches tagged Pad.",
+                        "Show only favourites, from every bank that has been read",
+                    );
+                }
+            });
+            ui.add_space(0.0);
+        });
+        egui::Panel::bottom("synth-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
+            ui.add_space(8.0);
+            let found = if searching { format!("{} found, ", rows.len()) } else { String::new() };
+            footer_row(ui, "synth-foot", |ui| {
+                ui.label(style::muted(format!("{found}{} selected", selected.len()), &p));
+            }, |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let n = selected.len();
+                    if add_button(ui, !busy && n > 0, button("Save as separate files…", false, &p), &format!("Save each selected patch as its own .syx file in a folder you choose{}", need_some(n))).clicked() {
+                        self.save_separately(&selected);
+                    }
+                    if add_button(ui, !busy && n > 0, button("Save selected…", false, &p), &format!("Save the selected patches into one .syx file{}", need_some(n))).clicked() {
+                        self.save_selected(&selected);
+                    }
+                    let blocked = self.rename_blocked(Pane::Synth, &selected);
+                    let tip = rename_tip("Rename the selected patches on the synth (F2). Right-click for Cleanify names.", blocked);
+                    if add_button(ui, !busy && blocked.is_none(), button("Rename…", false, &p), &tip).clicked() {
+                        self.start_rename(Pane::Synth);
+                    }
+                    if add_button(ui, ready && n == 1, button("Audition", false, &p), &format!("Play the selected patch from the synth's edit buffer without storing it. Replaces unsaved edits on the synth.{offline}{}", need_one(n))).clicked() {
+                        self.audition(selected.first().cloned());
+                    }
+            });
+        });
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            let read = self.synth_patches.len();
+            let empty = if read == 0 {
+                "Read a bank to search it.".to_string()
+            } else {
+                let not_all = if read < 792 {
+                    format!(" Only the {read} patches read so far are searched.")
+                } else {
+                    String::new()
+                };
+                format!(
+                    "{}{not_all}",
+                    no_match(&self.synth_search, self.synth_fav_only)
+                )
+            };
+            let dragging = self.drag.as_ref().map(|d| table::Dragging {
+                count: d.ids.len(),
+                from_here: d.from == Pane::Synth,
+            });
+            let mut state = std::mem::take(&mut self.synth_table);
+            let can_drop = |row: &Row, zone: DropZone| self.can_drop_on_synth(row, zone);
+            let out = table::show(
+                ui,
+                &mut state,
+                TableView {
+                    id: "synth",
+                    rows,
+                    active: self.active_pane == Pane::Synth,
+                    show_compare: self.comparing,
+                    query: &query,
+                    empty_text: &empty,
+                    dragging,
+                    can_drop: &can_drop,
+                    drop_at_end: false,
+                    palette: &p,
+                },
+            );
+            self.synth_table = state;
+            self.table_events(Pane::Synth, rows, out.events);
+            self.handle_drop(ui, Pane::Synth, rows, out.drop_target);
+        });
+    }
+
+    fn bank_tab(
+        &mut self,
+        ui: &mut Ui,
+        l: &crate::app::Lookups,
+        query: &crate::plan::Query,
+        bank: &'static str,
+        searching: bool,
+    ) {
+        let p = self.palette;
+        let active = !searching && self.bank == bank;
+        let user = plan::is_user_slot(bank);
+        let read = self.read_count(bank);
+        let count = if searching {
+            self.match_count(l, query, bank)
+        } else {
+            read
+        };
+        let colour = if active { p.on_accent } else { p.text };
+        let mut job = LayoutJob::default();
+        let mut format = TextFormat::simple(style::mono(style::BODY), colour);
+        format.italics = !user;
+        job.append(bank, 0.0, format);
+        if count > 0 {
+            job.append(
+                &count.to_string(),
+                5.0,
+                TextFormat::simple(style::mono(11.0), colour.gamma_multiply(0.7)),
+            );
+        }
+        let mut b = egui::Button::new(job);
+        if active {
+            b = b.fill(p.accent).stroke(Stroke::new(1.0, p.accent));
+        }
+        let kind = if user {
+            format!("User bank {}", &bank[1..])
+        } else {
+            format!("Factory bank {}, read-only", &bank[1..])
+        };
+        let tip = if searching {
+            format!("{kind}: {count} matching. Click to clear the search and open the bank.")
+        } else if read > 0 {
+            format!("{kind} ({read} of 99 read)")
+        } else {
+            kind
+        };
+        let response = ui.add(b).on_hover_text(tip);
+        if response.clicked() {
+            self.open_bank(bank);
+        }
+        // Holding a dragged patch over a bank tab opens that bank, so patches can be dropped in another bank.
+        if self.drag.is_some()
+            && !searching
+            && self.bank != bank
+            && ui.rect_contains_pointer(response.rect)
+        {
+            match self.tab_hover {
+                Some((b, since)) if b == bank => {
+                    if since.elapsed() >= Duration::from_millis(500) {
+                        self.bank = bank;
+                        self.tab_hover = None;
+                    } else {
+                        ui.ctx().request_repaint_after(Duration::from_millis(100));
+                    }
+                }
+                _ => self.tab_hover = Some((bank, Instant::now())),
+            }
+        } else if self.tab_hover.is_some_and(|(b, _)| b == bank) {
+            self.tab_hover = None;
+        }
+    }
+
+    fn file_pane(&mut self, ui: &mut Ui, l: &crate::app::Lookups, rows: &[Row]) {
+        let p = self.palette;
+        let busy = self.busy.is_some();
+        let offline = if self.connected { "" } else { OFFLINE };
+        let selected = self.selected_file(rows);
+        let query = self.file_query();
+        let filtering = self.file_filtering();
+        ui.spacing_mut().item_spacing.y = 8.0;
+
+        egui::Panel::top("file-head").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            let name = self.file_name();
+            let file_dirty = self.file_dirty;
+            let dirty = if file_dirty { " *" } else { "" };
+            Self::section_head(
+                ui,
+                "file-head",
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.label(RichText::new("File").font(style::bold(style::BODY)));
+                    match &name {
+                        Some(name) => {
+                            ui.label(style::muted(format!(" — {name}{dirty}"), &p).font(style::bold(style::BODY)));
+                        }
+                        None if file_dirty => {
+                            ui.label(style::muted(" — new list *", &p).font(style::bold(style::BODY)));
+                        }
+                        None => {}
+                    }
+                },
+                |ui| {
+                    let tip = if self.file_dirty {
+                        "Save the list, with your changes (Ctrl+S). File menu: Save list as…"
+                    } else {
+                        "Save the list (Ctrl+S). File menu: Save list as…"
+                    };
+                    if add_button(ui, !busy && !self.file_patches.is_empty(), button("Save", false, &p), tip).clicked() {
+                        self.save_list();
+                    }
+                    if add_button(ui, !busy, button("Open .syx…", false, &p), "Open a .syx file to see, audition and write its patches (Ctrl+O)").clicked() {
+                        self.unless_unsaved(crate::dialogs::Pending::Open);
+                    }
+                },
+            );
+            split_row(ui, "file-tools", |ui, right| {
+                if right {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    self.find(
+                        ui,
+                        Pane::File,
+                        "Show only matching patches in this file (Ctrl+F). Several words must all match; #pad finds patches tagged Pad.",
+                        "Show only favourites in this file",
+                    );
+                    return;
+                }
+                let can_compare = !self.file_patches.is_empty() && !self.synth_patches.is_empty();
+                let compare = style::toggle(RichText::new("Compare"), self.comparing, &p);
+                let tip = "Show how the synth and this list differ, matched by sound (also finds renamed copies). Search is:same, is:differs, is:missing or is:dup to filter.";
+                let response = ui
+                    .scope(|ui| {
+                        ui.spacing_mut().button_padding = Vec2::new(8.0, 2.0);
+                        ui.add_enabled(can_compare, compare)
+                    })
+                    .inner
+                    .on_hover_text(tip)
+                    .on_disabled_hover_text(tip);
+                if response.clicked() {
+                    self.comparing = !self.comparing;
+                }
+                let summary = if self.comparing && can_compare {
+                    self.compare_summary(l)
+                } else if !self.file_patches.is_empty() {
+                    plan::count(self.file_patches.len(), "patch", "patches")
+                } else {
+                    String::new()
+                };
+                ui.label(style::muted(summary, &p));
+            });
+        });
+        egui::Panel::bottom("file-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
+            ui.add_space(8.0);
+            let found = if filtering { format!("{} found, ", rows.len()) } else { String::new() };
+            footer_row(ui, "file-foot", |ui| {
+                ui.label(style::muted(format!("{found}{} selected", selected.len()), &p));
+            }, |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let n = selected.len();
+                    let ready = self.connected && !busy;
+                    if add_button(ui, ready && n > 0, button("Write to synth…", true, &p), &format!("Choose slots and write the selected patches to the synth. You confirm before anything is written.{offline}{}", need_some(n))).clicked() {
+                        self.start_write(selected.clone(), None);
+                    }
+                    if add_button(ui, !busy && n > 0, button("Save selected…", false, &p), &format!("Save the selected patches into a new .syx file{}", need_some(n))).clicked() {
+                        self.save_selected(&selected);
+                    }
+                    let blocked = self.rename_blocked(Pane::File, &selected);
+                    let tip = rename_tip("Rename the selected patches in this list (F2). Right-click for Cleanify names.", blocked);
+                    if add_button(ui, !busy && blocked.is_none(), button("Rename…", false, &p), &tip).clicked() {
+                        self.start_rename(Pane::File);
+                    }
+                    if add_button(ui, ready && n == 1, button("Audition", false, &p), &format!("Play the selected patch from the synth's edit buffer without storing it. Replaces unsaved edits on the synth.{offline}{}", need_one(n))).clicked() {
+                        self.audition(selected.first().cloned());
+                    }
+            });
+        });
+        egui::CentralPanel::no_frame().show(ui, |ui| {
+            let empty = if self.file_patches.is_empty() {
+                "Open a .syx file, or drag patches here from the Prophet 12 pane to start a new list.".to_string()
+            } else {
+                no_match(&self.file_search, self.file_fav_only)
+            };
+            let dragging = self.drag.as_ref().map(|d| table::Dragging {
+                count: d.ids.len(),
+                from_here: d.from == Pane::File,
+            });
+            let mut state = std::mem::take(&mut self.file_table);
+            let can_drop = |_: &Row, zone: DropZone| zone == DropZone::Row && !filtering;
+            let out = table::show(
+                ui,
+                &mut state,
+                TableView {
+                    id: "file",
+                    rows,
+                    active: self.active_pane == Pane::File,
+                    show_compare: self.comparing && !self.synth_patches.is_empty(),
+                    query: &query,
+                    empty_text: &empty,
+                    dragging,
+                    can_drop: &can_drop,
+                    drop_at_end: !filtering,
+                    palette: &p,
+                },
+            );
+            self.file_table = state;
+            self.table_events(Pane::File, rows, out.events);
+            self.handle_drop(ui, Pane::File, rows, out.drop_target);
+        });
+    }
+
+    fn patch_of(&self, pane: Pane, row: &Row) -> Option<Patch> {
+        match pane {
+            Pane::Synth => self.synth_patches.get(&row.location).cloned(),
+            Pane::File => self
+                .file_patches
+                .iter()
+                .find(|p| Some(p.id) == row.id)
+                .cloned(),
+        }
+    }
+
+    fn table_events(&mut self, pane: Pane, rows: &[Row], events: Vec<TableEvent>) {
+        for event in events {
+            match event {
+                TableEvent::Focus => self.active_pane = pane,
+                TableEvent::ToggleFavourite(i) => {
+                    if let Some(patch) = self.patch_of(pane, &rows[i]) {
+                        self.toggle_favourite(&[patch]);
+                    }
+                }
+                TableEvent::TagClicked(tag) => self.show_tag(pane, &tag),
+                TableEvent::Activate(i) => {
+                    let patch = self.patch_of(pane, &rows[i]);
+                    if self.connected && self.busy.is_none() {
+                        self.audition(patch);
+                    }
+                }
+                TableEvent::ContextMenu(pos) => {
+                    self.active_pane = pane;
+                    self.context_menu = Some(ContextMenu { pane, pos });
+                }
+                TableEvent::DragStart(ids) => {
+                    let label = match ids.as_slice() {
+                        [id] => rows
+                            .iter()
+                            .find(|r| r.id == Some(*id))
+                            .map_or_else(String::new, |r| format!("{}  {}", r.location, r.name)),
+                        _ => plan::count(ids.len(), "patch", "patches"),
+                    };
+                    self.drag = Some(Drag {
+                        ids,
+                        from: pane,
+                        label,
+                    });
+                }
+            }
+        }
+    }
+
+    /// A drag let go over a pane.
+    fn handle_drop(&mut self, ui: &Ui, pane: Pane, rows: &[Row], target: Option<DropTarget>) {
+        let Some(target) = target else { return };
+        if !ui.input(|i| i.pointer.any_released()) {
+            return;
+        }
+        let Some(drag) = self.drag.take() else { return };
+        let same_table = drag.from == pane;
+        let copy = ui.input(|i| i.modifiers.command || i.modifiers.ctrl);
+        if self.busy.is_some() {
+            return;
+        }
+        match (pane, target) {
+            (Pane::Synth, DropTarget::Row(i, zone)) => {
+                let location = rows[i].location.clone();
+                self.drop_on_synth(&location, &drag.ids, zone, same_table, copy);
+            }
+            (Pane::File, DropTarget::Row(i, _)) => {
+                self.drop_on_file(rows[i].id, drag.ids, same_table, copy)
+            }
+            (Pane::File, DropTarget::End) => self.drop_on_file(None, drag.ids, same_table, copy),
+            (Pane::Synth, DropTarget::End) => {}
+        }
+    }
+
+    /// What is dragged, next to the pointer.
+    fn drag_overlay(&mut self, ctx: &egui::Context) {
+        let Some(drag) = &self.drag else { return };
+        let p = self.palette;
+        let copy = ctx.input(|i| i.modifiers.command || i.modifiers.ctrl);
+        ctx.set_cursor_icon(if copy {
+            CursorIcon::Copy
+        } else {
+            CursorIcon::Grabbing
+        });
+        let Some(pos) = ctx.pointer_latest_pos() else {
+            return;
+        };
+        egui::Area::new(Id::unique("drag-label"))
+            .order(Order::Tooltip)
+            .fixed_pos(pos + Vec2::new(14.0, 10.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(p.accent)
+                    .corner_radius(5)
+                    .inner_margin(Margin::symmetric(10, 4))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(&drag.label)
+                                .size(style::TABLE)
+                                .color(p.on_accent),
+                        );
+                    });
+            });
+    }
+
+    // ───────────────────────────── Right-click menu ─────────────────────────────
+
+    fn context_menu(&mut self, ctx: &egui::Context) {
+        let Some(menu) = &self.context_menu else {
+            return;
+        };
+        let (pane, pos) = (menu.pane, menu.pos);
+        let p = self.palette;
+        let patches = self.selected_in(pane);
+        let one = patches.len() == 1;
+        let some = !patches.is_empty();
+        let busy = self.busy.is_some();
+        let rename_blocked = self.rename_blocked(pane, &patches);
+
+        enum Act {
+            Audition,
+            Rename,
+            Cleanify,
+            ReRead,
+            Init,
+            Renumber,
+            Remove,
+            Favourite,
+            Tags,
+            SaveSelected,
+            AddToList,
+            SaveSeparately,
+            Write,
+        }
+        /// Label, shortcut, enabled, tooltip, action; None draws a line.
+        type Item<'a> = Option<(String, &'a str, bool, String, Act)>;
+        let mut items: Vec<Item> = vec![
+            Some((
+                "Audition".into(),
+                "",
+                self.connected && one,
+                if !self.connected { "Connect to the Prophet 12 first".into() } else if one { String::new() } else { "Select exactly one patch".into() },
+                Act::Audition,
+            )),
+            None,
+            Some((
+                if one { "Rename…".into() } else { format!("Rename {}…", patches.len()) },
+                "F2",
+                rename_blocked.is_none(),
+                rename_blocked.unwrap_or("").into(),
+                Act::Rename,
+            )),
+            Some((
+                "Cleanify names…".into(),
+                "",
+                rename_blocked.is_none(),
+                rename_blocked.unwrap_or("Tidy ALL-CAPS names, e.g. “BOF COOL PAD” → “Bof Cool Pad”, “DISTPAD” → “DistPad”").into(),
+                Act::Cleanify,
+            )),
+        ];
+        if pane == Pane::Synth {
+            let init_blocked = self.init_blocked(&patches);
+            items.push(Some((
+                "Re-read from synth".into(),
+                "R",
+                self.connected && !busy,
+                if self.connected {
+                    "Read these slots again, e.g. after saving an edit on the synth".into()
+                } else {
+                    "Connect to the Prophet 12 first".into()
+                },
+                Act::ReRead,
+            )));
+            items.push(Some((
+                if one {
+                    "Initialize…".into()
+                } else {
+                    format!("Initialize {}…", patches.len())
+                },
+                "",
+                init_blocked.is_none(),
+                init_blocked
+                    .unwrap_or("Replace with the Basic Patch, named “Init Patch”")
+                    .into(),
+                Act::Init,
+            )));
+        } else {
+            items.push(Some((
+                "Renumber…".into(),
+                "",
+                !self.file_patches.is_empty(),
+                "Give the list (or the selected patches) consecutive User slots, e.g. to plan a bank".into(),
+                Act::Renumber,
+            )));
+            items.push(Some((
+                if one {
+                    "Remove from list".into()
+                } else {
+                    format!("Remove {} from list", patches.len())
+                },
+                "Del",
+                some,
+                "Take them out of this list; the file on disk changes only when you save".into(),
+                Act::Remove,
+            )));
+        }
+        items.push(None);
+        let all_favourite = some && patches.iter().all(|x| self.is_favourite(x));
+        items.push(Some((
+            if all_favourite {
+                "Remove from favourites".into()
+            } else {
+                "Add to favourites".into()
+            },
+            "F",
+            some,
+            String::new(),
+            Act::Favourite,
+        )));
+        items.push(Some((
+            if one {
+                "Tags…".into()
+            } else {
+                format!("Tags for {}…", patches.len())
+            },
+            "T",
+            some,
+            "Add or remove tags, to find patches with #tag in the search box".into(),
+            Act::Tags,
+        )));
+        items.push(None);
+        items.push(Some((
+            "Save selected…".into(),
+            "",
+            true,
+            String::new(),
+            Act::SaveSelected,
+        )));
+        if pane == Pane::Synth {
+            items.push(Some((
+                "Add to the File list".into(),
+                "",
+                some,
+                "Copy them into the list in the File pane, to save or compare later".into(),
+                Act::AddToList,
+            )));
+            items.push(Some((
+                "Save as separate files…".into(),
+                "",
+                true,
+                String::new(),
+                Act::SaveSeparately,
+            )));
+        } else {
+            items.push(Some((
+                "Write to synth…".into(),
+                "",
+                self.connected,
+                if self.connected {
+                    String::new()
+                } else {
+                    "Connect to the Prophet 12 first".into()
+                },
+                Act::Write,
+            )));
+        }
+
+        let mut chosen = None;
+        let area = egui::Area::new(Id::unique("context-menu"))
+            .order(Order::Foreground)
+            .fixed_pos(pos)
+            .constrain(true)
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(p.surface)
+                    .stroke(Stroke::new(1.0, p.border))
+                    .corner_radius(6)
+                    .inner_margin(4)
+                    .shadow(ctx.global_style().visuals.popup_shadow)
+                    .show(ui, |ui| {
+                        ui.set_width(MENU_WIDTH);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for item in items {
+                            let Some((label, shortcut, enabled, tip, act)) = item else {
+                                ui.add_space(4.0);
+                                let (rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 1.0),
+                                    Sense::hover(),
+                                );
+                                ui.painter().rect_filled(
+                                    rect.shrink2(Vec2::new(6.0, 0.0)),
+                                    0.0,
+                                    p.border,
+                                );
+                                ui.add_space(4.0);
+                                continue;
+                            };
+                            let (rect, response) =
+                                ui.allocate_exact_size(Vec2::new(MENU_WIDTH, 26.0), Sense::click());
+                            let hovered = response.hovered() && enabled;
+                            if hovered {
+                                ui.painter().rect_filled(rect, 4.0, p.accent);
+                            }
+                            let colour = if hovered {
+                                p.on_accent
+                            } else if enabled {
+                                p.text
+                            } else {
+                                p.text.gamma_multiply(0.5)
+                            };
+                            ui.painter().text(
+                                rect.left_center() + Vec2::new(10.0, 0.0),
+                                Align2::LEFT_CENTER,
+                                &label,
+                                style::body(style::TABLE),
+                                colour,
+                            );
+                            if !shortcut.is_empty() {
+                                ui.painter().text(
+                                    rect.right_center() - Vec2::new(10.0, 0.0),
+                                    Align2::RIGHT_CENTER,
+                                    shortcut,
+                                    style::mono(style::TINY),
+                                    colour.gamma_multiply(0.7),
+                                );
+                            }
+                            let response = if tip.is_empty() {
+                                response
+                            } else {
+                                response.on_hover_text(&tip)
+                            };
+                            if response.clicked() && enabled {
+                                chosen = Some(act);
+                            }
+                        }
+                    });
+            });
+        let clicked_outside = ctx.input(|i| i.pointer.any_pressed())
+            && !ctx
+                .pointer_latest_pos()
+                .is_some_and(|pos| area.response.rect.contains(pos));
+        let escape = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        if chosen.is_some() || clicked_outside || escape {
+            self.context_menu = None;
+        }
+        let Some(act) = chosen else { return };
+        match act {
+            Act::Audition => self.audition(patches.first().cloned()),
+            Act::Rename => self.start_rename(pane),
+            Act::Cleanify => self.start_cleanify(pane),
+            Act::ReRead => self.re_read(&patches),
+            Act::Init => self.start_init(&patches),
+            Act::Renumber => self.start_renumber(),
+            Act::Remove => self.remove_from_list(&patches),
+            Act::Favourite => self.toggle_favourite(&patches),
+            Act::Tags => self.dialog = Some(Dialog::tags(patches)),
+            Act::SaveSelected => self.save_selected(&patches),
+            Act::AddToList => self.add_to_list(patches.iter().map(|p| p.id).collect(), None),
+            Act::SaveSeparately => self.save_separately(&patches),
+            Act::Write => self.start_write(patches, None),
+        }
+    }
+
+    // ───────────────────────────── Keyboard ─────────────────────────────
+
+    pub fn rows(&self, pane: Pane) -> Vec<Row> {
+        let l = self.lookups();
+        match pane {
+            Pane::Synth => self.synth_rows(&l),
+            Pane::File => self.file_rows(&l),
+        }
+    }
+
+    pub fn table_mut(&mut self, pane: Pane) -> &mut table::TableState {
+        match pane {
+            Pane::Synth => &mut self.synth_table,
+            Pane::File => &mut self.file_table,
+        }
+    }
+
+    /// After the cursor moved: audition the patch it landed on, if asked to.
+    fn after_move(&mut self) {
+        if self.settings.audition.on_move && self.connected && self.busy.is_none() {
+            let patch = self.selected_in(self.active_pane).into_iter().next();
+            self.audition(patch);
+        }
+    }
+
+    /// Zoom keys and Ctrl+wheel, from the key typed so they work on any keyboard layout.
+    fn zoom_keys(&mut self, ctx: &egui::Context) {
+        let mut direction = None;
+        ctx.input_mut(|i| {
+            for (key, d) in [
+                (Key::Plus, 1),
+                (Key::Equals, 1),
+                (Key::Minus, -1),
+                (Key::Num0, 0),
+            ] {
+                if i.consume_key(Modifiers::COMMAND, key)
+                    || i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, key)
+                {
+                    direction = Some(d);
+                }
+            }
+            for event in &i.events {
+                if let egui::Event::MouseWheel {
+                    delta, modifiers, ..
+                } = event
+                    && modifiers.command
+                    && delta.y != 0.0
+                {
+                    direction = Some(if delta.y > 0.0 { 1 } else { -1 });
+                }
+            }
+        });
+        if let Some(d) = direction {
+            self.zoom(d);
+        }
+    }
+
+    fn keys(&mut self, ctx: &egui::Context) {
+        let pressed = |key: Key, mods: Modifiers| ctx.input_mut(|i| i.consume_key(mods, key));
+        // Menu shortcuts.
+        let shortcuts = [
+            (Key::N, Modifiers::COMMAND, MenuItem::NewList),
+            (Key::O, Modifiers::COMMAND, MenuItem::Open),
+            (
+                Key::S,
+                Modifiers::COMMAND | Modifiers::SHIFT,
+                MenuItem::SaveAs,
+            ),
+            (Key::S, Modifiers::COMMAND, MenuItem::Save),
+            (Key::B, Modifiers::COMMAND, MenuItem::Backup),
+            (Key::Comma, Modifiers::COMMAND, MenuItem::Preferences),
+            (Key::Q, Modifiers::COMMAND, MenuItem::Quit),
+            (
+                Key::A,
+                Modifiers::COMMAND | Modifiers::SHIFT,
+                MenuItem::Appearance,
+            ),
+            (Key::F1, Modifiers::NONE, MenuItem::UserGuide),
+        ];
+        for (key, mods, item) in shortcuts {
+            if pressed(key, mods) {
+                return self.menu_action(item);
+            }
+        }
+        if pressed(Key::F, Modifiers::COMMAND) {
+            let id = search_id(self.active_pane);
+            ctx.memory_mut(|m| m.request_focus(id));
+            let text = match self.active_pane {
+                Pane::Synth => &self.synth_search,
+                Pane::File => &self.file_search,
+            };
+            if let Some(mut state) = egui::TextEdit::load_state(ctx, id) {
+                let end = egui::text::CCursor::new(text.chars().count());
+                state
+                    .cursor
+                    .set_char_range(Some(egui::text::CCursorRange::two(
+                        egui::text::CCursor::new(0),
+                        end,
+                    )));
+                state.store(ctx, id);
+            }
+            return;
+        }
+        if pressed(Key::F2, Modifiers::NONE) {
+            return self.start_rename(self.active_pane);
+        }
+        // The rest work on the active pane's list, not while typing in a search box.
+        let typing = ctx
+            .memory(|m| m.focused())
+            .is_some_and(|id| id == search_id(Pane::Synth) || id == search_id(Pane::File));
+        if typing {
+            return;
+        }
+        let pane = self.active_pane;
+        if pressed(Key::Z, Modifiers::COMMAND) {
+            return self.undo();
+        }
+        if pressed(Key::PageUp, Modifiers::COMMAND) {
+            return self.switch_bank(-1);
+        }
+        if pressed(Key::PageDown, Modifiers::COMMAND) {
+            return self.switch_bank(1);
+        }
+        let moves = [
+            (Key::ArrowUp, Move::By(-1)),
+            (Key::ArrowDown, Move::By(1)),
+            (Key::Home, Move::First),
+            (Key::End, Move::Last),
+            (Key::PageUp, Move::PageUp),
+            (Key::PageDown, Move::PageDown),
+        ];
+        for (key, by) in moves {
+            // Shift first: a key without modifiers also matches it with Shift held.
+            for extend in [true, false] {
+                let mods = if extend {
+                    Modifiers::SHIFT
+                } else {
+                    Modifiers::NONE
+                };
+                if pressed(key, mods) {
+                    let rows = self.rows(pane);
+                    let moved = self.table_mut(pane).move_cursor(&rows, by, extend);
+                    if moved && !extend {
+                        self.after_move();
+                    }
+                    return;
+                }
+            }
+        }
+        if pressed(Key::ArrowLeft, Modifiers::NONE) {
+            self.active_pane = Pane::Synth;
+        } else if pressed(Key::ArrowRight, Modifiers::NONE) {
+            self.active_pane = Pane::File;
+        } else if pressed(Key::A, Modifiers::COMMAND) {
+            let rows = self.rows(pane);
+            self.table_mut(pane).select_all(&rows);
+        } else if pressed(Key::Escape, Modifiers::NONE) {
+            self.table_mut(pane).clear_selection();
+        } else if pressed(Key::Space, Modifiers::NONE) {
+            if self.connected && self.busy.is_none() {
+                let patch = self.selected_in(pane).into_iter().next();
+                self.audition(patch);
+            }
+        } else if pane == Pane::File && pressed(Key::Enter, Modifiers::NONE) {
+            if self.connected && self.busy.is_none() {
+                let patches = self.selected_in(Pane::File);
+                self.start_write(patches, None);
+            }
+        } else if pressed(Key::F, Modifiers::NONE) {
+            let patches = self.selected_in(pane);
+            self.toggle_favourite(&patches);
+        } else if pane == Pane::Synth && pressed(Key::R, Modifiers::NONE) {
+            if self.busy.is_none() {
+                let patches = self.selected_in(Pane::Synth);
+                self.re_read(&patches);
+            }
+        } else if pressed(Key::T, Modifiers::NONE) {
+            let patches = self.selected_in(pane);
+            if !patches.is_empty() {
+                self.dialog = Some(Dialog::tags(patches));
+            }
+        } else if pressed(Key::Delete, Modifiers::NONE) {
+            let patches = self.selected_in(pane);
+            match pane {
+                Pane::File => self.remove_from_list(&patches),
+                Pane::Synth => self.start_init(&patches),
+            }
+        }
+    }
+}
+
+/// The empty-list text for a search and the ★ filter.
+fn no_match(search: &str, fav_only: bool) -> String {
+    let query = search.trim();
+    if query.is_empty() {
+        "No favourites here yet. Click ☆ next to a patch, or press F, to mark one.".into()
+    } else {
+        format!(
+            "No {} match “{query}”.",
+            if fav_only { "favourites" } else { "patches" }
+        )
+    }
+}
+
+fn rename_tip(what: &str, blocked: Option<&str>) -> String {
+    match blocked {
+        Some(why) => format!("{what}\n\n{why}"),
+        None => what.to_string(),
+    }
+}
+
+/// A label `width` wide at the left, cut short with … where it doesn't fit.
+fn left_label(ui: &mut Ui, width: f32, text: RichText) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(width, 18.0),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_width(width);
+            ui.add(egui::Label::new(text).truncate());
+        },
+    );
+}
+
+/// `text` cut to `max` characters, ending in … when cut.
+fn ellipsize(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        text.to_string()
+    } else {
+        text.chars()
+            .take(max - 1)
+            .chain(std::iter::once('…'))
+            .collect()
+    }
+}
+
+/// A row with `part(ui, false)` at the left and `part(ui, true)` at the right edge. When the
+/// two don't fit side by side (as measured the frame before), the right part goes on a line of
+/// its own below, still at the right, and wraps itself if it is still too wide, as the rows
+/// of the Tauri app wrap.
+fn split_row(ui: &mut Ui, id: &str, mut part: impl FnMut(&mut Ui, bool)) {
+    let key = Id::unique(("split-row", id));
+    let needed: f32 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(0.0);
+    let mut side = |ui: &mut Ui, right: bool| {
+        if right {
+            right_width(ui, |ui| part(ui, true))
+        } else {
+            part(ui, false);
+            ui.min_rect().width()
+        }
+    };
+    let (left, right) = if needed <= ui.available_width() {
+        ui.horizontal(|ui| {
+            let left = ui.horizontal(|ui| side(ui, false)).inner;
+            let right = ui
+                .with_layout(Layout::right_to_left(Align::Center), |ui| side(ui, true))
+                .inner;
+            (left, right)
+        })
+        .inner
+    } else {
+        let left = ui.horizontal(|ui| side(ui, false)).inner;
+        let size = Vec2::new(ui.available_width(), ui.spacing().interact_size.y);
+        let right = ui
+            .allocate_ui_with_layout(
+                size,
+                Layout::right_to_left(Align::Center).with_main_wrap(true),
+                |ui| side(ui, true),
+            )
+            .inner;
+        (left, right)
+    };
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(key, left + right + 16.0));
+}
+
+/// [`split_row`] with a closure for each side.
+fn two_sides(ui: &mut Ui, id: &str, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+    let (mut left, mut right) = (Some(left), Some(right));
+    split_row(ui, id, |ui, is_right| {
+        if is_right {
+            if let Some(right) = right.take() {
+                right(ui);
+            }
+        } else if let Some(left) = left.take() {
+            left(ui);
+        }
+    });
+}
+
+/// A pane's footer: the count at the left, which is cut short to leave room for the buttons
+/// at the right; when the buttons alone don't fit, they go on a line of their own, wrapping
+/// if needed.
+fn footer_row(ui: &mut Ui, id: &str, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
+    /// Room kept for the count, enough for "0 s…".
+    const COUNT: f32 = 50.0;
+    let key = Id::unique(("footer-row", id));
+    let buttons: f32 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(0.0);
+    let available = ui.available_width();
+    let measured = if buttons + COUNT <= available {
+        egui::Sides::new()
+            .shrink_left()
+            .truncate()
+            .show(ui, left, |ui| right_width(ui, right))
+            .1
+    } else {
+        ui.horizontal(left);
+        let size = Vec2::new(available, ui.spacing().interact_size.y);
+        let layout = Layout::right_to_left(Align::Center).with_main_wrap(true);
+        let (width, height) = ui
+            .allocate_ui_with_layout(size, layout, |ui| {
+                let width = right_width(ui, right);
+                (width, ui.min_rect().height())
+            })
+            .inner;
+        // Wrapped onto more lines: its width says nothing about the width it needs.
+        if height > size.y * 1.5 {
+            available
+        } else {
+            width
+        }
+    };
+    ui.ctx().data_mut(|d| d.insert_temp(key, measured));
+}
+
+/// Adds `add` to a right-to-left `ui` and returns the width it took, from how far the cursor
+/// moved: the `ui`'s own rectangle may span the whole row.
+fn right_width(ui: &mut Ui, add: impl FnOnce(&mut Ui)) -> f32 {
+    let start = ui.cursor().max.x;
+    add(ui);
+    (start - ui.cursor().max.x).max(0.0)
+}
