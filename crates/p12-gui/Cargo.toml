@@ -10,6 +10,10 @@ publish.workspace = true
 name = "p12-librarian-egui"
 path = "src/main.rs"
 
+[build-dependencies]
+# Puts the icon and version details into the Windows .exe (see build.rs).
+embed-resource = "3"
+
 [dependencies]
 p12-core.workspace = true
 p12-midi.workspace = true
