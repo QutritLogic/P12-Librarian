@@ -31,6 +31,7 @@ crates/
   p12-midi/   midir transport: port selection, request/reply with timeout, throttled writes
   p12-cli/    the `p12` command-line tool
   p12-sim/    a simulated Prophet 12 on virtual MIDI ports, for testing without the synth
+  p12-gui/    the app drawn with egui, without a web view (being tried out)
 app/
   src-tauri/  Tauri 2 backend (Rust, uses p12-core + p12-midi)
   src/        Svelte 5 + TypeScript frontend
@@ -90,6 +91,25 @@ See [docs/macos.md](docs/macos.md): prerequisites for macOS 11 Big Sur and newer
 testing with the simulator. I don't build or test for macOS. Anyone may build it and share
 their builds under the MIT License, and pull requests that improve it on macOS are welcome.
 Contributions are accepted under the same licence; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+### egui version (being tried out)
+
+`crates/p12-gui` is the same app drawn with [egui](https://github.com/emilk/egui) instead of a
+web view, with the same layout, dialogs, themes and keyboard shortcuts. It needs no webkit2gtk
+or Node.js, and uses the same settings, tags, themes and init template as the Tauri app, so
+the two can be compared side by side. It isn't released yet; build and run it from source:
+
+```bash
+cargo run --release -p p12-gui      # the binary is target/release/p12-librarian-egui
+```
+
+Differences from the Tauri app: the menu bar is drawn in the window (also on macOS), Help →
+Licences has no JavaScript tab (there is no JavaScript), and the font choice "System font"
+uses egui's own sans-serif font.
+
+It draws with OpenGL 2 or newer. On Windows, where that is missing (Remote Desktop, virtual
+machines, no graphics driver), it opens with Direct3D 12 through wgpu instead, which falls back
+to Windows' software renderer.
 
 ### Testing without the synth
 

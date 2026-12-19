@@ -14,6 +14,12 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- A version of the app drawn with egui instead of a web view (`p12-librarian-egui`, built from
+  source with `cargo run --release -p p12-gui`), with the same layout, dialogs, themes and
+  shortcuts. It shares the settings, tags and themes with the current app. It isn't released yet.
+
 ## [1.1.2] - 2026-12-11
 
 ### Changed
