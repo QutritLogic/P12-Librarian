@@ -91,6 +91,9 @@ pub enum Rearrange {
 pub struct Settings {
     pub zoom: f64,
     pub font: Font,
+    /// On Omarchy, use the desktop's monospace font instead of `font`. A field of its own, as
+    /// the Tauri app reads this file and doesn't know that font.
+    pub omarchy_font: bool,
     /// A built-in theme's `data-theme` name, or a file theme's id (see `themes`).
     pub theme: String,
     /// Themes marked as favourites, listed first.
@@ -110,6 +113,7 @@ impl Default for Settings {
         Self {
             zoom: 1.0,
             font: Font::Fira,
+            omarchy_font: false,
             theme: "system".into(),
             theme_favourites: Vec::new(),
             audition: Audition::default(),
