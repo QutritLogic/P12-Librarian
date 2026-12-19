@@ -69,8 +69,8 @@ differ.
 ```bash
 cargo test --workspace          # libraries, CLI, simulator and app backend
 cargo clippy --workspace --all-targets
-cd app && npm run check         # Svelte / TypeScript type check
-cd app && npm run tauri dev     # run the app (with p12-sim running in another terminal)
+cargo run --release -p p12-gui  # run the app (with p12-sim running in another terminal)
+cd app && npm run check         # earlier app only: Svelte / TypeScript type check
 ```
 
 Rust code uses edition 2024 (let-chains), so it needs Rust 1.88 or newer. Match the style of
