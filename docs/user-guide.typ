@@ -2,7 +2,7 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // app/src-tauri/resources/user-guide.pdf, which the app opens on F1.
 
-#let version = "1.1.2"
+#let version = "2.0.0"
 #let accent = rgb("#2f6fd6")
 #let muted = rgb("#6b7380")
 #let soft = rgb("#eef2f8")
@@ -672,13 +672,15 @@ The #ui[View] menu has the same commands.
 the one chosen, and every font with a sample line. #key("↑") and #key("↓") or a click in the list change the
 theme at once; a click on a font uses it.
 
-- *Themes:* System (light or dark, following the desktop), Dracula, Catppuccin Mocha, Catppuccin Latte (light),
+- *Themes:* System (light or dark, following the desktop; on Omarchy, the desktop's current theme, which
+  changes with it), Dracula, Catppuccin Mocha, Catppuccin Latte (light),
   Tokyo Night, Gruvbox Dark, One Dark Pro, Rosé Pine, Kanagawa, Everforest Dark and Solarized Dark. Under
   #ui[More themes] are 30 more (14 of them light), made by others for the kitty terminal; each one's author and
   licence are shown when you pick it. Under #ui[Your themes] are your own (@own-themes).
 - *Favourites:* #key("F"), or a click on a theme's ☆, makes it a favourite. Favourites are listed first.
 - *Fonts:* Fira Code, JetBrains Mono and Hack (Nerd Font versions, included with the app; an installed copy is
-  used when present), or the system font.
+  used when present), or the system font (the app's built-in sans-serif font). On Omarchy, #ui[Omarchy's font] is
+  offered too: the desktop's monospace font, which changes when you change it in Omarchy's menu.
 
 Zoom (80–250%), font and theme are remembered.
 
