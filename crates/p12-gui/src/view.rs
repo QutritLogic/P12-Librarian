@@ -825,7 +825,7 @@ impl App {
                 let summary = if self.comparing && can_compare {
                     self.compare_summary(l)
                 } else if !self.file_patches.is_empty() {
-                    format!("{} patches", self.file_patches.len())
+                    plan::count(self.file_patches.len(), "patch", "patches")
                 } else {
                     String::new()
                 };

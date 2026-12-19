@@ -1156,7 +1156,10 @@ impl App {
             (
                 Sheet {
                     title: name.clone(),
-                    note: format!("{} patches{unsaved} · {now}", self.file_patches.len()),
+                    note: format!(
+                        "{}{unsaved} · {now}",
+                        plan::count(self.file_patches.len(), "patch", "patches")
+                    ),
                     sections: vec![SheetSection {
                         bank: String::new(),
                         rows: self
@@ -1334,7 +1337,10 @@ impl App {
                 let path = path.display().to_string();
                 app.file_path = Some(path.clone());
                 app.file_dirty = false;
-                app.info(format!("Saved {} patches to {path}", ids.len()));
+                app.info(format!(
+                    "Saved {} to {path}",
+                    plan::count(ids.len(), "patch", "patches")
+                ));
                 app.update_settings(|s| settings::remember_file(s, &path));
             }))
         });
@@ -1425,8 +1431,8 @@ impl App {
                 }
                 app.file_dirty = true;
                 app.info(format!(
-                    "Renumbered {} patches, {first} onwards. Not saved yet.",
-                    changes.len()
+                    "Renumbered {}, {first} onwards. Not saved yet.",
+                    plan::count(changes.len(), "patch", "patches")
                 ));
             }))
         });
@@ -1495,7 +1501,10 @@ impl App {
             Ok(Box::new(move |app: &mut App| {
                 app.absorb(&report.written);
                 app.changed(
-                    &format!("Wrote and verified {} patches.", report.written.len()),
+                    &format!(
+                        "Wrote and verified {}.",
+                        plan::count(report.written.len(), "patch", "patches")
+                    ),
                     report.backup_path,
                 );
             }))
@@ -1609,7 +1618,10 @@ impl App {
                 Ok(Box::new(move |app: &mut App| {
                     app.absorb(&report.written);
                     app.changed(
-                        &format!("Moved and verified {} slots.", pairs.len()),
+                        &format!(
+                            "Moved and verified {}.",
+                            plan::count(pairs.len(), "slot", "slots")
+                        ),
                         report.backup_path,
                     );
                 }))
