@@ -8,21 +8,16 @@
 #   packaging/deb/build.sh    ->  target/deb/p12-librarian_<version>_amd64.deb
 set -e
 cd "$(dirname "$0")/../.."
-repo=$(pwd)
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 out=target/deb
 root=$out/root
 rm -rf "$root"
 
-# Panic messages hold source paths; keep the build machine's (and its user's name) out. A target
-# directory of its own, so these flags don't make the usual builds start over.
-cargo_home=${CARGO_HOME:-$HOME/.cargo}
-RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo --remap-path-prefix=$repo=/p12-librarian" \
-  cargo build --locked --release -p p12-gui -p p12-cli --target-dir "$out/build"
+sh packaging/linux/build-binaries.sh
 
-install -Dm755 "$out/build/release/p12-librarian-egui" "$root/usr/bin/p12-librarian"
-install -Dm755 "$out/build/release/p12" "$root/usr/bin/p12"
+install -Dm755 target/linux/release/p12-librarian-egui "$root/usr/bin/p12-librarian"
+install -Dm755 target/linux/release/p12 "$root/usr/bin/p12"
 strip --strip-unneeded "$root/usr/bin/p12-librarian" "$root/usr/bin/p12"
 install -Dm644 packaging/linux/p12-librarian.desktop "$root/usr/share/applications/P12 Librarian.desktop"
 

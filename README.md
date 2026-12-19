@@ -80,6 +80,21 @@ The script writes that into the package's dependencies, along with the libraries
 when it starts (OpenGL, X11 and Wayland, xkbcommon). It replaces the web-view `.deb` that
 `npm run tauri build` makes.
 
+### AppImage, built on Linux Mint
+
+The AppImage holds the egui version of the app (not the `p12` tool):
+
+```bash
+sudo apt install build-essential libasound2-dev curl
+packaging/appimage/build.sh
+# -> target/appimage/P12-Librarian_<version>_x86_64.AppImage
+```
+
+The first run downloads appimagetool 1.9.1 and the AppImage runtime from GitHub into
+`target/appimage/tools/` and checks their SHA-256 checksums. No libraries are bundled: the app
+loads OpenGL, X11 or Wayland and xkbcommon from the system, and needs glibc 2.39 or newer when
+built on Linux Mint 22. It replaces the AppImage that `npm run tauri build` makes.
+
 ### Arch package (Arch, Omarchy), built on Arch
 
 The Arch package holds the egui version of the app (`crates/p12-gui`, installed as

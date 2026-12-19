@@ -31,6 +31,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 - The `.deb` package has the egui version of the app instead of the web-view one, and no longer
   needs WebKitGTK and GTK. Built with `packaging/deb/build.sh`.
+- The AppImage has the egui version of the app instead of the web-view one, and is much
+  smaller (the 1.1.2 one was 88 MB), as it no longer carries WebKitGTK and GTK. Built with
+  `packaging/appimage/build.sh`.
 
 ## [1.1.2] - 2026-12-11
 
