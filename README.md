@@ -62,6 +62,24 @@ stops them stripping the bundled libraries (the 0.7.0 AppImage was built this wa
 AppImage downloads Tauri's AppImage tools from GitHub the first time. Both packages need
 glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40) when built on Linux Mint 22.
 
+### .deb (Debian, Ubuntu, Linux Mint), built on Linux Mint
+
+The `.deb` holds the egui version of the app (`crates/p12-gui`, installed as `p12-librarian`)
+and the `p12` command-line tool, built with cargo:
+
+```bash
+sudo apt install build-essential libasound2-dev
+packaging/deb/build.sh
+# -> target/deb/p12-librarian_<version>_amd64.deb
+sudo apt install ./target/deb/p12-librarian_<version>_amd64.deb
+```
+
+The binaries need the glibc of the system they're built on or newer, so build it on the oldest
+system it should install on: on Linux Mint 22 it needs glibc 2.39 (Ubuntu 24.04, Debian 13).
+The script writes that into the package's dependencies, along with the libraries the app loads
+when it starts (OpenGL, X11 and Wayland, xkbcommon). It replaces the web-view `.deb` that
+`npm run tauri build` makes.
+
 ### Arch package (Arch, Omarchy), built on Arch
 
 The Arch package holds the egui version of the app (`crates/p12-gui`, installed as

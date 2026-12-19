@@ -27,6 +27,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The app's icon drawn for Omarchy's Papercraft and Arcade icon sets, in the Arch package: copied
   to `~/.config/omarchy/icons`, it is drawn in the desktop theme's colours and changes with it.
 
+### Changed
+
+- The `.deb` package has the egui version of the app instead of the web-view one, and no longer
+  needs WebKitGTK and GTK. Built with `packaging/deb/build.sh`.
+
 ## [1.1.2] - 2026-12-11
 
 ### Changed
