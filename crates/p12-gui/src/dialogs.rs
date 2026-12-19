@@ -314,8 +314,22 @@ impl Dialog {
 
 // ───────────────────────────── Building blocks ─────────────────────────────
 
+/// Where an open dialog's top edge is, so it stays put when its content
+/// changes height.
+#[derive(Clone, Copy)]
+struct DialogTop {
+    top: Option<f32>,
+    opened: u64,
+    shown: u64,
+}
+
 /// A modal window with a title. Returns what `add` returns and whether Esc or
 /// a click outside asks to close it.
+///
+/// It opens centred, then keeps its top edge where it is while it stays open,
+/// so buttons don't move under the pointer when an option changes the
+/// dialog's height. It only moves up if it would reach past the window's
+/// bottom edge.
 fn modal<R>(
     ctx: &egui::Context,
     p: &Palette,
@@ -325,7 +339,22 @@ fn modal<R>(
 ) -> (R, bool) {
     let screen = ctx.content_rect();
     let width = width.min(screen.width() * 0.92) - 48.0;
+    let frame = ctx.cumulative_frame_nr();
+    let top_id = Id::unique(("dialog top", title));
+    let mut top = ctx
+        .data(|d| d.get_temp::<DialogTop>(top_id))
+        .filter(|t| t.shown + 1 >= frame)
+        .unwrap_or(DialogTop {
+            top: None,
+            opened: frame,
+            shown: frame,
+        });
+    let mut area = egui::Modal::default_area(Id::unique("dialog"));
+    if let Some(y) = top.top {
+        area = area.anchor(Align2::CENTER_TOP, egui::vec2(0.0, y - screen.top()));
+    }
     let response = egui::Modal::new(Id::unique("dialog"))
+        .area(area)
         .frame(style::dialog_frame(p))
         .backdrop_color(Color32::from_black_alpha(115))
         .show(ctx, |ui| {
@@ -335,6 +364,17 @@ fn modal<R>(
             ui.label(RichText::new(title).font(style::bold(16.0)).color(p.text));
             add(ui)
         });
+    let rect = response.response.rect;
+    // The first frame only measures the dialog; its centred place is known from the second.
+    if top.top.is_none() && frame > top.opened {
+        top.top = Some(rect.top());
+    }
+    if let Some(y) = top.top {
+        let lowest = (screen.bottom() - rect.height() - 8.0).max(screen.top() + 8.0);
+        top.top = Some(y.min(lowest));
+    }
+    top.shown = frame;
+    ctx.data_mut(|d| d.insert_temp(top_id, top));
     let close = response.should_close();
     (response.inner, close)
 }
