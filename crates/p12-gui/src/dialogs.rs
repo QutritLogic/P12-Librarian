@@ -704,6 +704,8 @@ fn licences(ctx: &egui::Context, app: &mut App, tab: &mut usize) -> bool {
         let text = LICENCE_TEXTS[*tab].1;
         let lines: Vec<&str> = text.lines().collect();
         let height = ctx.content_rect().height() * 0.52;
+        let font = style::mono(style::SMALL);
+        let row = ui.fonts_mut(|f| f.row_height(&font));
         egui::Frame::new()
             .fill(p.surface_2)
             .stroke(Stroke::new(1.0, p.border))
@@ -711,17 +713,16 @@ fn licences(ctx: &egui::Context, app: &mut App, tab: &mut usize) -> bool {
             .inner_margin(Margin::symmetric(14, 12))
             .show(ui, |ui| {
                 ui.set_height(height);
+                // show_rows counts this spacing into every row.
+                ui.spacing_mut().item_spacing.y = 0.0;
                 egui::ScrollArea::both()
                     .id_salt(("licence", *tab))
                     .auto_shrink([false, false])
-                    .show_rows(ui, 17.4, lines.len(), |ui, range| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
+                    .show_rows(ui, row, lines.len(), |ui, range| {
                         for line in &lines[range] {
                             ui.add(
-                                egui::Label::new(
-                                    RichText::new(*line).font(style::mono(style::SMALL)),
-                                )
-                                .extend(),
+                                egui::Label::new(RichText::new(*line).font(font.clone()))
+                                    .extend(),
                             );
                         }
                     });
