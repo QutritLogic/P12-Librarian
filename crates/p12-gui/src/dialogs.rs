@@ -2260,7 +2260,11 @@ fn entries(app: &App) -> Vec<Entry> {
         .iter()
         .map(|(id, name)| Entry {
             id: id.to_string(),
-            name: name.to_string(),
+            name: if *id == "system" {
+                app.system_theme_name()
+            } else {
+                name.to_string()
+            },
             group: "Themes",
             file: None,
             fav: false,
@@ -2457,11 +2461,13 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 10.0;
                 preview(ui, &p);
+                let omarchy = app.omarchy_theme.as_ref().filter(|_| state.at == "system");
                 if let Some(file) = list
                     .iter()
                     .find(|t| t.id == state.at)
                     .and_then(|t| t.file)
                     .map(|i| &app.file_themes[i])
+                    .or(omarchy)
                 {
                     let source = file
                         .credit
@@ -2470,6 +2476,11 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
                         .unwrap_or_else(|| file.file.clone());
                     ui.add(egui::Label::new(style::muted(source, &p).size(style::SMALL)).wrap());
                     match &file.error {
+                        Some(e) if file.id == "system" => style::problem(
+                            ui,
+                            format!("Can’t follow Omarchy’s theme: {e}. System is light or dark instead."),
+                            &p,
+                        ),
                         Some(e) => style::problem(ui, e, &p),
                         None => {
                             for note in &file.notes {
@@ -2494,12 +2505,13 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     if ui.button("Save current theme as…").clicked() {
-                        let name = list
-                            .iter()
-                            .find(|t| t.id == app.settings.theme)
-                            .map_or("My theme".to_string(), |t| {
-                                t.name.trim_end_matches(" (light or dark)").to_string()
-                            });
+                        let name = list.iter().find(|t| t.id == app.settings.theme).map_or(
+                            "My theme".to_string(),
+                            |t| match &app.omarchy_theme {
+                                Some(o) if t.id == "system" && !o.name.is_empty() => o.name.clone(),
+                                _ => t.name.trim_end_matches(" (light or dark)").to_string(),
+                            },
+                        );
                         state.save_name = Some(format!("{name} (mine)"));
                         state.status = None;
                     }
@@ -2574,9 +2586,30 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
         ui.label(RichText::new("Font").font(style::bold(style::TABLE)));
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            for (font, name) in Font::ALL {
-                let active = font == app.settings.font;
-                let family = style::sample_family(font);
+            let desktop = app.uses_desktop_font();
+            // On Omarchy, the desktop's font is one more choice, after the others.
+            let omarchy = app.desktop_font.as_ref().map(|f| match f {
+                Ok(f) => Ok(f.name.clone()),
+                Err(e) => Err(e.clone()),
+            });
+            let choices = Font::ALL
+                .map(|(font, name)| (Some(font), name))
+                .into_iter()
+                .chain(omarchy.is_some().then_some((None, "Omarchy’s font")));
+            for (font, name) in choices {
+                let active = match font {
+                    Some(font) => font == app.settings.font && !desktop,
+                    None => desktop,
+                };
+                let problem = match (font, &omarchy) {
+                    (None, Some(Err(e))) => Some(e.clone()),
+                    _ => None,
+                };
+                let family = match font {
+                    Some(font) => style::sample_family(font),
+                    None if problem.is_none() => style::desktop_sample_family(),
+                    None => egui::FontFamily::Proportional,
+                };
                 let (rect, response) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
                 let fill = if response.hovered() {
@@ -2594,15 +2627,34 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
                     egui::FontId::new(style::BODY, family.clone()),
                     p.text,
                 );
+                let (sample, sample_font) = match &problem {
+                    Some(e) => (e.as_str(), style::body(style::SMALL)),
+                    None => (
+                        "U1:05 InstantCuemaker · 0O 1lI {} => 0123456789",
+                        egui::FontId::new(style::BODY, family),
+                    ),
+                };
                 ui.painter().with_clip_rect(rect.shrink(4.0)).text(
                     rect.left_center() + Vec2::new(12.0 + 150.0, 0.0),
                     Align2::LEFT_CENTER,
-                    "U1:05 InstantCuemaker · 0O 1lI {} => 0123456789",
-                    egui::FontId::new(style::BODY, family),
+                    sample,
+                    sample_font,
                     p.muted,
                 );
-                if response.clicked() && !active {
-                    app.update_settings(|s| s.font = font);
+                let response = match (font, &omarchy) {
+                    (None, Some(Ok(family))) => response.on_hover_text(format!(
+                        "{family}, the desktop’s monospace font. It changes when you change the font in Omarchy’s menu."
+                    )),
+                    _ => response,
+                };
+                if response.clicked() && !active && problem.is_none() {
+                    app.update_settings(|s| match font {
+                        Some(font) => {
+                            s.font = font;
+                            s.omarchy_font = false;
+                        }
+                        None => s.omarchy_font = true,
+                    });
                 }
             }
         });

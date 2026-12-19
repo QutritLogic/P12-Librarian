@@ -37,6 +37,53 @@ pub fn sample_family(font: Font) -> FontFamily {
     FontFamily::Name(name.into())
 }
 
+/// The family that shows the Omarchy desktop's font, for its sample in the Appearance dialog.
+pub fn desktop_sample_family() -> FontFamily {
+    FontFamily::Name("sample-desktop".into())
+}
+
+/// The Omarchy desktop's monospace font, as `omarchy-font-set` sets it through fontconfig.
+pub struct DesktopFont {
+    /// Its family name, such as "JetBrainsMono Nerd Font".
+    pub name: String,
+    regular: Vec<u8>,
+    /// Its bold cut, if it has one.
+    bold: Option<Vec<u8>>,
+}
+
+/// Reads the desktop's monospace font (`fc-match monospace`). Bitmap fonts such as Terminus are
+/// refused: egui loads them but draws nothing.
+pub fn desktop_font() -> Result<DesktopFont, String> {
+    let query = |pattern: &str| -> Option<(bool, String, String)> {
+        let out = std::process::Command::new("fc-match")
+            .args(["-f", "%{outline}\n%{file}\n%{family[0]}", pattern])
+            .output()
+            .ok()?;
+        let text = String::from_utf8(out.stdout).ok()?;
+        let mut lines = text.lines().map(str::trim);
+        let outline = lines.next()? == "True";
+        Some((
+            outline,
+            lines.next()?.to_string(),
+            lines.next().unwrap_or("").to_string(),
+        ))
+    };
+    let (outline, file, name) =
+        query("monospace").ok_or("fontconfig (fc-match) doesn't say which font it is")?;
+    if !outline {
+        return Err(format!("{name} is a bitmap font, which the app can't draw"));
+    }
+    let regular = std::fs::read(&file).map_err(|e| format!("Could not read {file}: {e}"))?;
+    let bold = query("monospace:bold")
+        .filter(|(outline, f, family)| *outline && *family == name && *f != file)
+        .and_then(|(_, f, _)| std::fs::read(f).ok());
+    Ok(DesktopFont {
+        name,
+        regular,
+        bold,
+    })
+}
+
 /// Monospaced text (slots), in the chosen font: the UI font itself, except with
 /// the system font.
 pub fn mono(size: f32) -> FontId {
@@ -62,9 +109,9 @@ const JETBRAINS_SEMIBOLD: &[u8] = include_bytes!(
 const HACK: &[u8] = include_bytes!("../../../app/src/assets/fonts/hack/HackNerdFont-Regular.ttf");
 const HACK_BOLD: &[u8] = include_bytes!("../../../app/src/assets/fonts/hack/HackNerdFont-Bold.ttf");
 
-/// The fonts for `font`: it first in every family, then Hack and egui's own
-/// fonts for characters it lacks (★, ⇄ and the like).
-pub fn fonts(font: Font) -> FontDefinitions {
+/// The fonts for `font`, or for the desktop's font when `use_desktop` and it is given: it first
+/// in every family, then Hack and egui's own fonts for characters it lacks (★, ⇄ and the like).
+pub fn fonts(font: Font, desktop: Option<&DesktopFont>, use_desktop: bool) -> FontDefinitions {
     let mut defs = FontDefinitions::default();
     for (name, data) in [
         ("fira", FIRA),
@@ -101,6 +148,34 @@ pub fn fonts(font: Font) -> FontDefinitions {
     }
     defs.families
         .insert(sample_family(Font::System), fallbacks.clone());
+    if let Some(d) = desktop {
+        defs.font_data.insert(
+            "desktop".into(),
+            Arc::new(FontData::from_owned(d.regular.clone())),
+        );
+        if let Some(bold) = &d.bold {
+            defs.font_data.insert(
+                "desktop-bold".into(),
+                Arc::new(FontData::from_owned(bold.clone())),
+            );
+        }
+        defs.families
+            .insert(desktop_sample_family(), with("desktop", &fallbacks));
+        if use_desktop {
+            let semibold = if d.bold.is_some() {
+                "desktop-bold"
+            } else {
+                "desktop"
+            };
+            defs.families
+                .insert(FontFamily::Proportional, with("desktop", &fallbacks));
+            defs.families
+                .insert(FontFamily::Monospace, with("desktop", &mono_fallbacks));
+            defs.families
+                .insert(bold_family(), with(semibold, &fallbacks));
+            return defs;
+        }
+    }
     let (regular, semibold) = match font {
         Font::Fira => ("fira", "fira-bold"),
         Font::JetbrainsMono => ("jetbrains", "jetbrains-bold"),
