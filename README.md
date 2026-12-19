@@ -11,7 +11,8 @@ macOS release, but it builds on macOS from source ([docs/macos.md](docs/macos.md
 
 *Click the picture for a 90-second video of the app in use (qutrit.se).*
 
-- **Download:** <https://qutrit.se/p12-librarian/> (Linux `.deb` and AppImage, Windows installer)
+- **Download:** <https://qutrit.se/p12-librarian/> (Linux `.deb`, Arch package and AppImage, Windows
+  installer)
 - **User guide:** [PDF](app/src-tauri/resources/user-guide.pdf), also in the app (F1)
 - **Changes:** [CHANGELOG.md](CHANGELOG.md)
 - **Contact:** qutritlogic@proton.me
@@ -60,6 +61,33 @@ npm run check          # type-check the frontend
 stops them stripping the bundled libraries (the 0.7.0 AppImage was built this way). Building the
 AppImage downloads Tauri's AppImage tools from GitHub the first time. Both packages need
 glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40) when built on Linux Mint 22.
+
+### Arch package (Arch, Omarchy), built on Arch
+
+One-time setup:
+
+```bash
+sudo pacman -S --needed base-devel webkit2gtk-4.1 librsvg alsa-lib nodejs npm rust
+cargo install --locked cargo-about --features cli
+cd app && npm install
+```
+
+Build the `.deb` on Arch, then repackage it for pacman:
+
+```bash
+cd app && npm run tauri build -- --bundles deb
+cd ../packaging/arch && makepkg -f
+# -> packaging/arch/p12-librarian-<version>-1-x86_64.pkg.tar.zst
+sudo pacman -U p12-librarian-<version>-1-x86_64.pkg.tar.zst
+```
+
+The package links against the libraries of the Arch system it's built on, so build it on an
+up-to-date one. `makepkg` writes the app's version into `pkgver` in the PKGBUILD.
+
+It also installs the app's icon drawn for Omarchy's Papercraft and Arcade icon sets
+(`packaging/omarchy/icons/<set>/p12-librarian.svg.tpl`) to
+`/usr/share/p12-librarian/omarchy/icons/`. Omarchy fills in the `{{ icon_* }}` colours from the
+current theme; the user guide says how to copy them to `~/.config/omarchy/icons/`.
 
 ### Windows installer, built on Linux
 
