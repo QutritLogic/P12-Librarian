@@ -83,6 +83,11 @@ sudo pacman -U p12-librarian-<version>-1-x86_64.pkg.tar.zst
 The package links against the libraries of the Arch system it's built on, so build it on an
 up-to-date one. `makepkg` writes the app's version into `pkgver` in the PKGBUILD.
 
+It also installs the app's icon drawn for Omarchy's Papercraft and Arcade icon sets
+(`packaging/omarchy/icons/<set>/p12-librarian.svg.tpl`) to
+`/usr/share/p12-librarian/omarchy/icons/`. Omarchy fills in the `{{ icon_* }}` colours from the
+current theme; the user guide says how to copy them to `~/.config/omarchy/icons/`.
+
 ### Windows installer, built on Linux
 
 One-time setup:
