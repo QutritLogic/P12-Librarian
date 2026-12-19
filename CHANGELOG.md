@@ -22,7 +22,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   On Omarchy, its System theme follows the desktop's theme, and the desktop's font can be chosen
   in Appearance.
 - An Arch Linux package (`.pkg.tar.zst`) for Arch, Omarchy and other Arch-based
-  distributions, with the `p12` command-line tool. Built with `packaging/arch/PKGBUILD`.
+  distributions, with the egui version of the app and the `p12` command-line tool. Built with
+  `packaging/arch/PKGBUILD`.
 - The app's icon drawn for Omarchy's Papercraft and Arcade icon sets, in the Arch package: copied
   to `~/.config/omarchy/icons`, it is drawn in the desktop theme's colours and changes with it.
 

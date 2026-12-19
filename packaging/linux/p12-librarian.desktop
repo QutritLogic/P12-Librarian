@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=P12 Librarian
+Comment=Patch librarian for the Sequential Prophet 12
+Exec=p12-librarian
+Icon=p12-librarian
+StartupWMClass=p12-librarian
+Categories=AudioVideo;Audio;Music;
+Terminal=false
