@@ -155,7 +155,13 @@ newer version over an older one keeps your settings and backups.
   sudo apt install ./p12-librarian_<version>_amd64.deb
   ```
 
-/ Other Linux: Fedora 40, Arch, openSUSE Tumbleweed and other 64-bit distributions from 2024 on. Download the
+/ Arch Linux: Arch, Omarchy, EndeavourOS, Manjaro, 64-bit. Install the `.pkg.tar.zst` package from a terminal
+  in the folder you downloaded it to, then start P12 Librarian from the applications menu:
+  ```sh
+  sudo pacman -U p12-librarian-<version>-1-x86_64.pkg.tar.zst
+  ```
+
+/ Other Linux: Fedora 40, openSUSE Tumbleweed and other 64-bit distributions from 2024 on. Download the
   AppImage, make it executable and start it; nothing is installed. If it doesn't start, install FUSE 2
   (`libfuse2`, on Ubuntu 24.04 `libfuse2t64`).
   ```sh
@@ -168,7 +174,7 @@ newer version over an older one keeps your settings and backups.
   start P12 Librarian from the Start menu. It installs for your user account only and needs no administrator
   rights; uninstall it in #ui[Settings → Apps].
 
-The command-line tool `p12` (@cli) is only included in the Linux `.deb` package for now.
+The command-line tool `p12` (@cli) is only included in the Linux `.deb` and Arch packages for now.
 
 == Settings on the synth <settings-on-the-synth>
 
