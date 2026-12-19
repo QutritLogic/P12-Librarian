@@ -178,6 +178,12 @@ cargo install --locked typst-cli   # once
 docs/build.sh                      # writes app/src-tauri/resources/user-guide.pdf
 ```
 
+`build.sh` gives typst only a fixed set of fonts, so the PDF is the same on every system: the
+Ubuntu font in `docs/fonts/`, and Ubuntu Italic, DejaVu Sans, DejaVu Sans Mono and FiraCode Nerd
+Font Mono from the system (on Mint `fonts-ubuntu` and `fonts-dejavu`, on Arch
+`ttf-ubuntu-font-family` and `ttf-dejavu`; FiraCode from [nerdfonts.com](https://www.nerdfonts.com)).
+It stops and says which font is missing.
+
 ## Safety
 
 - `send` reads the target slots first and saves them to `backups/before-send-<time>.syx`,
