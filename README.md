@@ -134,6 +134,11 @@ It draws with OpenGL 2 or newer. On Windows, where that is missing (Remote Deskt
 machines, no graphics driver), it opens with Direct3D 12 through wgpu instead, which falls back
 to Windows' software renderer.
 
+On [Omarchy](https://omarchy.org), the egui version's System theme uses the desktop's current
+theme (`~/.local/state/omarchy/current/theme`) and changes with it, and View → Appearance
+offers Omarchy's font, the desktop's monospace font, which changes when it is changed in
+Omarchy's menu.
+
 ### Testing without the synth
 
 `p12-sim` pretends to be a Prophet 12 on virtual MIDI ports named "Prophet 12 Simulator"

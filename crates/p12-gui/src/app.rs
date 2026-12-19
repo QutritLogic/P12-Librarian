@@ -71,12 +71,19 @@ pub struct App {
     pub settings: Settings,
     /// Themes from files: those that come with the app, then the user's.
     pub file_themes: Vec<FileTheme>,
+    /// On Omarchy, the desktop's current theme, which System follows.
+    pub omarchy_theme: Option<FileTheme>,
+    /// On Omarchy, the desktop's monospace font, or why it can't be used.
+    pub desktop_font: Option<Result<style::DesktopFont, String>>,
     themes_changed: Arc<AtomicBool>,
+    fonts_changed: Arc<AtomicBool>,
+    /// When to read the desktop's font again after it changed (once its file is written).
+    fonts_at: Option<Instant>,
     _theme_watcher: Option<notify::RecommendedWatcher>,
     /// The colours shown now.
     pub palette: Palette,
-    /// The font the fonts were last set up for.
-    font_shown: Option<Font>,
+    /// The font the fonts were last set up for, and whether that was the desktop's.
+    font_shown: Option<(Font, bool)>,
     pub tags: Tags,
 
     // Connection
@@ -141,13 +148,22 @@ impl App {
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let settings = settings::load();
         let themes_changed = Arc::new(AtomicBool::new(false));
-        let watcher = themes::watch(ctx.clone(), Arc::clone(&themes_changed));
+        let fonts_changed = Arc::new(AtomicBool::new(false));
+        let watcher = themes::watch(
+            ctx.clone(),
+            Arc::clone(&themes_changed),
+            Arc::clone(&fonts_changed),
+        );
         let mut app = Self {
             backend: Arc::new(Backend::new(ctx.clone())),
             must_accept: settings.disclaimer_accepted < settings::DISCLAIMER_VERSION,
             settings,
             file_themes: load_file_themes(),
+            omarchy_theme: themes::omarchy_theme(),
+            desktop_font: themes::is_omarchy().then(style::desktop_font),
             themes_changed,
+            fonts_changed,
+            fonts_at: None,
             _theme_watcher: watcher,
             palette: Palette::built_in("system", true).expect("built-in theme"),
             font_shown: None,
@@ -217,7 +233,19 @@ impl App {
             }
         }
         if self.themes_changed.swap(false, Ordering::Relaxed) {
-            self.file_themes = load_file_themes();
+            self.reload_themes();
+        }
+        if self.fonts_changed.swap(false, Ordering::Relaxed) {
+            self.fonts_at = Some(Instant::now() + Duration::from_millis(300));
+        }
+        if let Some(at) = self.fonts_at {
+            if Instant::now() >= at {
+                self.fonts_at = None;
+                self.desktop_font = themes::is_omarchy().then(style::desktop_font);
+                self.font_shown = None;
+            } else {
+                ctx.request_repaint_after(at - Instant::now());
+            }
         }
         let system_dark = ctx
             .system_theme()
@@ -227,9 +255,11 @@ impl App {
             self.palette = palette;
             style::apply(ctx, &self.palette);
         }
-        if self.font_shown != Some(self.settings.font) {
-            ctx.set_fonts(style::fonts(self.settings.font));
-            self.font_shown = Some(self.settings.font);
+        let fonts = (self.settings.font, self.uses_desktop_font());
+        if self.font_shown != Some(fonts) {
+            let desktop = self.desktop_font.as_ref().and_then(|f| f.as_ref().ok());
+            ctx.set_fonts(style::fonts(fonts.0, desktop, fonts.1));
+            self.font_shown = Some(fonts);
         }
         if (ctx.zoom_factor() - self.settings.zoom as f32).abs() > 0.001 {
             ctx.set_zoom_factor(self.settings.zoom as f32);
@@ -251,15 +281,35 @@ impl App {
         ctx.request_repaint_after(Duration::from_millis(500));
     }
 
+    /// Whether the desktop's font is shown: chosen, on Omarchy, and one the app can draw.
+    pub fn uses_desktop_font(&self) -> bool {
+        self.settings.omarchy_font && matches!(self.desktop_font, Some(Ok(_)))
+    }
+
+    /// The System theme's name: "System (Omarchy: Nord)" on Omarchy.
+    pub fn system_theme_name(&self) -> String {
+        match &self.omarchy_theme {
+            Some(t) if t.name.is_empty() => "System (Omarchy)".into(),
+            Some(t) => format!("System (Omarchy: {})", t.name),
+            None => themes::BUILT_IN[0].1.into(),
+        }
+    }
+
     /// The colours of a theme; one whose file is gone or has a mistake shows as System until fixed.
+    /// On Omarchy, System is the desktop's theme, unless the app can't read it.
     pub fn theme_palette(&self, id: &str, system_dark: bool) -> Palette {
-        Palette::built_in(id, system_dark)
+        let omarchy = || self.omarchy_theme.as_ref().and_then(FileTheme::palette);
+        (id == "system")
+            .then(omarchy)
+            .flatten()
+            .or_else(|| Palette::built_in(id, system_dark))
             .or_else(|| {
                 self.file_themes
                     .iter()
                     .find(|t| t.id == id)
                     .and_then(FileTheme::palette)
             })
+            .or_else(omarchy)
             .or_else(|| Palette::built_in("system", system_dark))
             .expect("built-in theme")
     }
@@ -1833,6 +1883,7 @@ impl App {
 
     pub fn reload_themes(&mut self) {
         self.file_themes = load_file_themes();
+        self.omarchy_theme = themes::omarchy_theme();
     }
 
     /// Opens the user guide in the desktop's PDF viewer: the copy in the binary,

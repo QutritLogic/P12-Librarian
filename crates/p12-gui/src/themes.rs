@@ -862,6 +862,104 @@ pub fn user_themes() -> Vec<FileTheme> {
     list
 }
 
+/// Where Omarchy keeps the desktop's current theme: `theme/`, `theme.name`, `theme.generation`.
+fn omarchy_dir() -> Option<PathBuf> {
+    dirs::state_dir().map(|dir| dir.join("omarchy/current"))
+}
+
+/// Whether this is the Omarchy desktop: then System follows its theme, and its font can be chosen.
+pub fn is_omarchy() -> bool {
+    omarchy_dir().is_some_and(|dir| dir.join("theme").is_dir())
+}
+
+/// An Omarchy theme's `colors.toml`: `mode`, `accent`, `background`, `dark_background`,
+/// `foreground` and the terminal colours. Its other shades are left out, as themes use them
+/// differently (in some light themes `lighter_background` is darker than `background`).
+fn from_omarchy(text: &str) -> Result<(Option<bool>, Given), String> {
+    let doc: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| e.message().to_string())?;
+    let colour = |k: &str| doc.get(k).and_then(|v| v.as_str()).and_then(Rgb::parse);
+    let dark = doc
+        .get("mode")
+        .and_then(|v| v.as_str())
+        .map(|m| m != "light");
+    let mut given = Given::new();
+    for (key, from) in [
+        ("panel", "background"),
+        ("background", "dark_background"),
+        ("text", "foreground"),
+        ("accent", "accent"),
+        ("ok", "green"),
+        ("danger", "red"),
+        ("selected", "yellow"),
+    ] {
+        if let Some(c) = colour(from) {
+            given.insert(key.to_string(), c);
+        }
+    }
+    if !given.contains_key("text") {
+        return Err("its colors.toml has no foreground colour".into());
+    }
+    Ok((dark, given))
+}
+
+/// `tokyo-night` → `Tokyo Night`.
+fn omarchy_name(slug: &str) -> String {
+    slug.split(['-', '_', ' '])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect::<String>())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The Omarchy desktop's current theme, read from `dir` (see `omarchy_dir`): its `colors.toml`,
+/// or its kitty theme when it has none. None when there is no such folder (not Omarchy).
+fn omarchy_theme_in(dir: &Path) -> Option<FileTheme> {
+    let theme_dir = dir.join("theme");
+    if !theme_dir.is_dir() {
+        return None;
+    }
+    let slug = std::fs::read_to_string(dir.join("theme.name")).unwrap_or_default();
+    let mut theme = FileTheme {
+        id: "system".into(),
+        name: omarchy_name(slug.trim()),
+        file: theme_dir.to_string_lossy().into_owned(),
+        dark: true,
+        vars: Vec::new(),
+        notes: Vec::new(),
+        error: None,
+        credit: None,
+    };
+    let result = match std::fs::read_to_string(theme_dir.join("colors.toml")) {
+        Ok(text) => from_omarchy(&text).and_then(|(dark, given)| complete(&given, dark, true)),
+        Err(_) => std::fs::read_to_string(theme_dir.join("kitty.conf"))
+            .map_err(|_| "the theme has neither colors.toml nor kitty.conf".to_string())
+            .and_then(|text| from_kitty(&text))
+            .and_then(|(_, given)| complete(&given, None, true)),
+    };
+    match result {
+        Ok((dark, vars, notes)) => (theme.dark, theme.vars, theme.notes) = (dark, vars, notes),
+        Err(e) => theme.error = Some(e),
+    }
+    Some(theme)
+}
+
+/// The Omarchy desktop's current theme, which the System theme follows; None elsewhere.
+pub fn omarchy_theme() -> Option<FileTheme> {
+    omarchy_theme_in(&omarchy_dir()?)
+}
+
+/// The fontconfig file `omarchy-font-set` writes the desktop's monospace font to.
+fn omarchy_fonts_conf() -> Option<PathBuf> {
+    dirs::config_dir().map(|dir| dir.join("fontconfig/fonts.conf"))
+}
+
 /// The themes that come with the app, in `BUNDLED`'s order.
 pub fn bundled() -> &'static [FileTheme] {
     bundled_themes()
@@ -929,22 +1027,48 @@ fn theme_text(name: &str, dark: bool, vars: &HashMap<String, String>) -> String 
     out
 }
 
-/// Watches the themes folder (made if missing): sets `changed` and wakes the UI when a file
-/// changes. The watcher stops when the returned value is dropped.
+/// Watches the themes folder (made if missing), and on Omarchy the desktop's theme and font:
+/// sets `themes` when a theme file or the desktop's theme changes, `fonts` when the desktop's
+/// font does, and wakes the UI. Omarchy writes `theme.generation` once a new theme is in place,
+/// and the font to fontconfig's `fonts.conf`. The watcher stops when the returned value is dropped.
 pub fn watch(
     ctx: eframe::egui::Context,
-    changed: Arc<AtomicBool>,
+    themes: Arc<AtomicBool>,
+    fonts: Arc<AtomicBool>,
 ) -> Option<notify::RecommendedWatcher> {
     use notify::{RecursiveMode, Watcher};
     let dir = paths::themes_dir()?;
     std::fs::create_dir_all(&dir).ok()?;
+    let themes_dir = dir.clone();
+    let fonts_conf = omarchy_fonts_conf();
+    let font_file = fonts_conf.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-        if res.is_ok_and(|e| !e.kind.is_access()) {
-            changed.store(true, Ordering::Relaxed);
+        let Ok(e) = res else { return };
+        if e.kind.is_access() {
+            return;
+        }
+        let theme = |p: &PathBuf| {
+            p.starts_with(&themes_dir) || p.file_name().is_some_and(|n| n == "theme.generation")
+        };
+        if e.paths.iter().any(theme) {
+            themes.store(true, Ordering::Relaxed);
+            ctx.request_repaint();
+        }
+        if font_file.as_ref().is_some_and(|f| e.paths.contains(f)) {
+            fonts.store(true, Ordering::Relaxed);
             ctx.request_repaint();
         }
     })
     .ok()?;
+    if let Some(omarchy) = omarchy_dir().filter(|d| d.join("theme").is_dir()) {
+        let _ = watcher.watch(&omarchy, RecursiveMode::NonRecursive);
+        // The folder, as the file is written anew; made if missing, as omarchy-font-set does.
+        if let Some(fontconfig) = fonts_conf.as_deref().and_then(Path::parent)
+            && std::fs::create_dir_all(fontconfig).is_ok()
+        {
+            let _ = watcher.watch(fontconfig, RecursiveMode::NonRecursive);
+        }
+    }
     watcher.watch(&dir, RecursiveMode::NonRecursive).ok()?;
     Some(watcher)
 }
@@ -963,6 +1087,81 @@ mod tests {
 
     fn rgb(vars: &[(String, String)], name: &str) -> Rgb {
         Rgb::parse(var(vars, name)).unwrap()
+    }
+
+    /// Omarchy's Nord, as `~/.local/state/omarchy/current/theme/colors.toml` has it.
+    const NORD: &str = "mode = \"dark\"\naccent = \"#81a1c1\"\nselection = \"#434c5e\"\n\
+        muted = \"#4c566a\"\nbackground = \"#2e3440\"\ndark_background = \"#222730\"\n\
+        lighter_background = \"#3b4252\"\nforeground = \"#d8dee9\"\nred = \"#bf616a\"\n\
+        yellow = \"#ebcb8b\"\ngreen = \"#a3be8c\"\ncyan = \"#88c0d0\"\nblue = \"#81a1c1\"\n";
+
+    #[test]
+    fn omarchy_colours() {
+        let (dark, given) = from_omarchy(NORD).unwrap();
+        let (dark, vars, notes) = complete(&given, dark, true).unwrap();
+        assert!(dark);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(var(&vars, "--surface"), "#2e3440");
+        assert_eq!(var(&vars, "--bg"), "#222730");
+        assert_eq!(var(&vars, "--text"), "#d8dee9");
+        assert_eq!(var(&vars, "--accent"), "#81a1c1");
+        assert_eq!(var(&vars, "--ok"), "#a3be8c");
+        // Search matches are mixed from yellow and still read.
+        assert!(rgb(&vars, "--text").contrast(rgb(&vars, "--highlight")) >= 4.5);
+
+        // Omarchy's "white": light, with a grey red that is lifted to be readable.
+        let white = "mode = \"light\"\naccent = \"#6e6e6e\"\nbackground = \"#ffffff\"\n\
+                     dark_background = \"#f5f5f5\"\nforeground = \"#000000\"\nred = \"#c0c0c0\"\n";
+        let (dark, given) = from_omarchy(white).unwrap();
+        assert_eq!(dark, Some(false));
+        let (dark, vars, _) = complete(&given, dark, true).unwrap();
+        assert!(!dark);
+        let panel = rgb(&vars, "--surface");
+        assert!(rgb(&vars, "--danger").contrast(panel) >= 4.5);
+
+        assert_eq!(
+            from_omarchy("background = \"#000000\"\n").unwrap_err(),
+            "its colors.toml has no foreground colour"
+        );
+        assert_eq!(omarchy_name("tokyo-night"), "Tokyo Night");
+        assert_eq!(omarchy_name("catppuccin-latte"), "Catppuccin Latte");
+    }
+
+    #[test]
+    fn omarchy_current_theme() {
+        let dir = std::env::temp_dir().join(format!("p12-omarchy-test-{}", std::process::id()));
+        assert!(omarchy_theme_in(&dir).is_none(), "no folder, not Omarchy");
+        std::fs::create_dir_all(dir.join("theme")).unwrap();
+        std::fs::write(dir.join("theme.name"), "nord\n").unwrap();
+        std::fs::write(dir.join("theme/colors.toml"), NORD).unwrap();
+        let t = omarchy_theme_in(&dir).unwrap();
+        assert_eq!(
+            (t.id.as_str(), t.name.as_str(), t.error.as_deref(), t.dark),
+            ("system", "Nord", None, true)
+        );
+        assert_eq!(
+            t.palette().unwrap().surface,
+            Color32::from_rgb(0x2e, 0x34, 0x40)
+        );
+
+        // A theme without colors.toml: its kitty theme.
+        std::fs::remove_file(dir.join("theme/colors.toml")).unwrap();
+        std::fs::write(
+            dir.join("theme/kitty.conf"),
+            "background #fafafa\nforeground #383a42\ncolor4 #4078f2\n",
+        )
+        .unwrap();
+        let t = omarchy_theme_in(&dir).unwrap();
+        assert_eq!((t.error.as_deref(), t.dark), (None, false));
+
+        std::fs::remove_file(dir.join("theme/kitty.conf")).unwrap();
+        let t = omarchy_theme_in(&dir).unwrap();
+        assert_eq!(
+            t.error.as_deref(),
+            Some("the theme has neither colors.toml nor kitty.conf")
+        );
+        assert!(t.palette().is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

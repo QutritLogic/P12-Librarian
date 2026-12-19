@@ -19,6 +19,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A version of the app drawn with egui instead of a web view (`p12-librarian-egui`, built from
   source with `cargo run --release -p p12-gui`), with the same layout, dialogs, themes and
   shortcuts. It shares the settings, tags and themes with the current app. It isn't released yet.
+  On Omarchy, its System theme follows the desktop's theme, and the desktop's font can be chosen
+  in Appearance.
 - An Arch Linux package (`.pkg.tar.zst`) for Arch, Omarchy and other Arch-based
   distributions, with the `p12` command-line tool. Built with `packaging/arch/PKGBUILD`.
 
