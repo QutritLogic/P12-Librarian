@@ -14,6 +14,18 @@ under the Mozilla Public License 2.0 (cssparser, cssparser-macros, dtoa-short,
 option-ext and selectors) are used unmodified; their source code is available
 from crates.io.
 
+## AppImage runtime
+
+The AppImage only: the start of the file is the AppImage type2 runtime
+(<https://github.com/AppImage/type2-runtime>, release 20251108), a separate program that
+mounts the app and starts it. It is under the MIT License, Copyright (c) 2004-23 probonopd,
+and has these libraries built in: musl libc (MIT License, Copyright Rich Felker et al.),
+libfuse (GNU Lesser General Public License 2.1, Copyright 2001-2007 Miklos Szeredi),
+squashfuse (BSD 2-Clause, Copyright 2012 Dave Vasilevsky and Phillip Lougher), zstd (BSD
+3-Clause, Copyright Meta Platforms, Inc. and affiliates) and zlib (zlib License, Copyright
+Jean-loup Gailly and Mark Adler). The app itself is not linked to any of them. The runtime's
+source code, with these libraries' licences, is at the address above.
+
 ## Colour themes
 
 The colours of these themes are taken from the theme files in
