@@ -721,8 +721,7 @@ fn licences(ctx: &egui::Context, app: &mut App, tab: &mut usize) -> bool {
                     .show_rows(ui, row, lines.len(), |ui, range| {
                         for line in &lines[range] {
                             ui.add(
-                                egui::Label::new(RichText::new(*line).font(font.clone()))
-                                    .extend(),
+                                egui::Label::new(RichText::new(*line).font(font.clone())).extend(),
                             );
                         }
                     });
