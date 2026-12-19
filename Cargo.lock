@@ -3973,6 +3973,7 @@ dependencies = [
  "dirs 6.0.0",
  "eframe",
  "egui",
+ "embed-resource",
  "image",
  "notify",
  "open",

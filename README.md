@@ -118,7 +118,8 @@ current theme; the user guide says how to copy them to `~/.config/omarchy/icons/
 
 ### Windows installer, built on Linux
 
-One-time setup:
+The installer holds the egui version of the app (`crates/p12-gui`), cross-built for Windows
+with cargo-xwin and packed with NSIS. One-time setup:
 
 ```bash
 sudo apt install nsis lld llvm clang
@@ -130,10 +131,14 @@ Build (`XWIN_ACCEPT_LICENSE=1` accepts the licence of the Microsoft libraries th
 cargo-xwin downloads):
 
 ```bash
-cd app
-XWIN_ACCEPT_LICENSE=1 npm run tauri build -- --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis
-# -> target/x86_64-pc-windows-msvc/release/bundle/nsis/P12 Librarian_<version>_x64-setup.exe
+XWIN_ACCEPT_LICENSE=1 sh packaging/windows/build.sh
+# -> target/windows/P12-Librarian_<version>_x64-setup.exe
 ```
+
+It installs for the current user, without administrator rights, in the same folder and under
+the same entry in Settings → Apps as the earlier installers, so it replaces an installed earlier
+version. The C runtime is linked into the `.exe`, so it doesn't need the Visual C++
+Redistributable. The NSIS script is `packaging/windows/installer.nsi`.
 
 The installer is unsigned, so Windows SmartScreen warns before running it.
 

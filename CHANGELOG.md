@@ -34,6 +34,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The AppImage has the egui version of the app instead of the web-view one, and is much
   smaller (the 1.1.2 one was 88 MB), as it no longer carries WebKitGTK and GTK. Built with
   `packaging/appimage/build.sh`.
+- The Windows installer has the egui version of the app instead of the web-view one, and no
+  longer needs WebView2. It installs over the earlier version and keeps settings and backups,
+  also when uninstalling. Built with `packaging/windows/build.sh`.
 
 ## [1.1.2] - 2026-12-11
 

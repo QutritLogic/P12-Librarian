@@ -26,6 +26,15 @@ squashfuse (BSD 2-Clause, Copyright 2012 Dave Vasilevsky and Phillip Lougher), z
 Jean-loup Gailly and Mark Adler). The app itself is not linked to any of them. The runtime's
 source code, with these libraries' licences, is at the address above.
 
+## Windows installer
+
+The Windows installer only: it is made with NSIS 3 (<https://nsis.sourceforge.io>). Its setup
+and uninstall program code comes from NSIS, under the zlib License, Copyright NSIS
+Contributors. The LZMA decompression code in it, Copyright Igor Pavlov, is under the Common
+Public License 1.0, with a special exception from its authors that lets code be linked to it
+without coming under that licence. The app itself doesn't contain NSIS code. NSIS's source
+code, with its licences, is at the address above.
+
 ## Colour themes
 
 The colours of these themes are taken from the theme files in
