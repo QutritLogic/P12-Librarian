@@ -19,6 +19,22 @@ mod view;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    let started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let result = run(eframe::Renderer::Glow, &started);
+    // Windows without OpenGL 2 (Remote Desktop, virtual machines): open again with wgpu, which
+    // uses Direct3D 12. Only if the window never opened, not for an error after using the app.
+    #[cfg(windows)]
+    if result.is_err() && !started.load(std::sync::atomic::Ordering::Relaxed) {
+        return run(eframe::Renderer::Wgpu, &started);
+    }
+    result
+}
+
+/// Opens the window with `renderer`; `started` is set once the app is made.
+fn run(
+    renderer: eframe::Renderer,
+    started: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+) -> eframe::Result {
     let icon = image::load_from_memory(dialogs::ICON).ok().map(|image| {
         let image = image.to_rgba8();
         egui::IconData {
@@ -40,11 +56,16 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions {
         viewport,
+        renderer,
         ..Default::default()
     };
+    let started = std::sync::Arc::clone(started);
     eframe::run_native(
         "P12 Librarian",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+        Box::new(move |cc| {
+            started.store(true, std::sync::atomic::Ordering::Relaxed);
+            Ok(Box::new(app::App::new(cc)))
+        }),
     )
 }

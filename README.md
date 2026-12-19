@@ -107,6 +107,10 @@ Differences from the Tauri app: the menu bar is drawn in the window (also on mac
 Licences has no JavaScript tab (there is no JavaScript), and the font choice "System font"
 uses egui's own sans-serif font.
 
+It draws with OpenGL 2 or newer. On Windows, where that is missing (Remote Desktop, virtual
+machines, no graphics driver), it opens with Direct3D 12 through wgpu instead, which falls back
+to Windows' software renderer.
+
 ### Testing without the synth
 
 `p12-sim` pretends to be a Prophet 12 on virtual MIDI ports named "Prophet 12 Simulator"
