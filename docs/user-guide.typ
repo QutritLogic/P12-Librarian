@@ -176,6 +176,14 @@ newer version over an older one keeps your settings and backups.
 
 The command-line tool `p12` (@cli) is only included in the Linux `.deb` and Arch packages for now.
 
+On Omarchy, the dock and menus show app icons drawn in the theme's colours. The Arch package brings P12
+Librarian's icon drawn for Omarchy's Papercraft and Arcade icon sets; copy it to your icons folder once, and it
+changes with the theme from then on:
+```sh
+cp -r /usr/share/p12-librarian/omarchy/icons/. ~/.config/omarchy/icons/
+omarchy-theme-set-icons
+```
+
 == Settings on the synth <settings-on-the-synth>
 
 The Prophet 12 ignores SysEx until it's enabled. Press #ui[Global] and set:
