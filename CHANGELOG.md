@@ -14,29 +14,31 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
-### Added
+## [2.0.0] - 2026-12-19
 
-- A version of the app drawn with egui instead of a web view (`p12-librarian-egui`, built from
-  source with `cargo run --release -p p12-gui`), with the same layout, dialogs, themes and
-  shortcuts. It shares the settings, tags and themes with the current app. It isn't released yet.
-  On Omarchy, its System theme follows the desktop's theme, and the desktop's font can be chosen
-  in Appearance.
-- An Arch Linux package (`.pkg.tar.zst`) for Arch, Omarchy and other Arch-based
-  distributions, with the egui version of the app and the `p12` command-line tool. Built with
-  `packaging/arch/PKGBUILD`.
-- The app's icon drawn for Omarchy's Papercraft and Arcade icon sets, in the Arch package: copied
-  to `~/.config/omarchy/icons`, it is drawn in the desktop theme's colours and changes with it.
+The app is now drawn with egui instead of a web view. It looks and works as before, keeps your
+settings, tags, themes and backups, and no longer needs WebKitGTK or WebView2.
 
 ### Changed
 
-- The `.deb` package has the egui version of the app instead of the web-view one, and no longer
-  needs WebKitGTK and GTK. Built with `packaging/deb/build.sh`.
-- The AppImage has the egui version of the app instead of the web-view one, and is much
-  smaller (the 1.1.2 one was 88 MB), as it no longer carries WebKitGTK and GTK. Built with
-  `packaging/appimage/build.sh`.
-- The Windows installer has the egui version of the app instead of the web-view one, and no
-  longer needs WebView2. It installs over the earlier version and keeps settings and backups,
-  also when uninstalling. Built with `packaging/windows/build.sh`.
+- The app is drawn with egui instead of a web view (Tauri), with the same layout, dialogs, themes
+  and keyboard shortcuts, and uses the same settings, tags, themes and init template as earlier
+  versions. The menu bar is drawn in the window, Help → Licences has no JavaScript tab (there is
+  no JavaScript), and the font choice "System font" uses the app's built-in sans-serif font. On
+  Windows without OpenGL 2 (Remote Desktop, virtual machines) it draws with Direct3D 12.
+- The `.deb` package has the egui app and no longer needs WebKitGTK and GTK.
+- The Arch package (added to 1.1.2 on 13 December) has the egui app.
+- The AppImage has the egui app and is much smaller: 14 MB instead of 88 MB.
+- The Windows installer has the egui app and no longer needs WebView2. It installs over the
+  earlier version and keeps settings and backups, also when uninstalling. The app shows its icon
+  and name in Explorer and Task Manager.
+
+### Added
+
+- On Omarchy, the System theme follows the desktop's theme and changes with it, and View →
+  Appearance offers Omarchy's font (the desktop's monospace font).
+- The app's icon drawn for Omarchy's Papercraft and Arcade icon sets, in the Arch package: copied
+  to `~/.config/omarchy/icons`, it is drawn in the desktop theme's colours and changes with it.
 
 ## [1.1.2] - 2026-12-11
 

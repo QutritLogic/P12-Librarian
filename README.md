@@ -32,35 +32,28 @@ crates/
   p12-midi/   midir transport: port selection, request/reply with timeout, throttled writes
   p12-cli/    the `p12` command-line tool
   p12-sim/    a simulated Prophet 12 on virtual MIDI ports, for testing without the synth
-  p12-gui/    the app drawn with egui, without a web view (being tried out)
-app/
+  p12-gui/    the app, drawn with egui (released from 2.0.0)
+app/          the earlier web-view app, released up to 1.1.2 (no longer released)
   src-tauri/  Tauri 2 backend (Rust, uses p12-core + p12-midi)
   src/        Svelte 5 + TypeScript frontend
 ```
 
-## GUI
+## The app
 
-One-time setup (Linux Mint / Ubuntu):
-
-```bash
-sudo apt install libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libasound2-dev
-cd app && npm install
-```
-
-Run and build:
+The app (`crates/p12-gui`) is drawn with [egui](https://github.com/emilk/egui). One-time setup
+(Linux Mint / Ubuntu): `sudo apt install build-essential libasound2-dev`. Then:
 
 ```bash
-cd app
-npm run tauri dev      # development, with hot reload of the frontend
-APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=true npm run tauri build
-                       # release .deb and AppImage in target/release/bundle/
-npm run check          # type-check the frontend
+cargo run --release -p p12-gui      # the binary is target/release/p12-librarian-egui
 ```
 
-`APPIMAGE_EXTRACT_AND_RUN=1` lets the AppImage tools run without FUSE, and `NO_STRIP=true`
-stops them stripping the bundled libraries (the 0.7.0 AppImage was built this way). Building the
-AppImage downloads Tauri's AppImage tools from GitHub the first time. Both packages need
-glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40) when built on Linux Mint 22.
+It draws with OpenGL 2 or newer. On Windows, where that is missing (Remote Desktop, virtual
+machines, no graphics driver), it opens with Direct3D 12 through wgpu instead, which falls back
+to Windows' software renderer.
+
+On [Omarchy](https://omarchy.org), the System theme uses the desktop's current theme
+(`~/.local/state/omarchy/current/theme`) and changes with it, and View → Appearance offers
+Omarchy's font, the desktop's monospace font, which changes when it is changed in Omarchy's menu.
 
 ### .deb (Debian, Ubuntu, Linux Mint), built on Linux Mint
 
@@ -77,8 +70,7 @@ sudo apt install ./target/deb/p12-librarian_<version>_amd64.deb
 The binaries need the glibc of the system they're built on or newer, so build it on the oldest
 system it should install on: on Linux Mint 22 it needs glibc 2.39 (Ubuntu 24.04, Debian 13).
 The script writes that into the package's dependencies, along with the libraries the app loads
-when it starts (OpenGL, X11 and Wayland, xkbcommon). It replaces the web-view `.deb` that
-`npm run tauri build` makes.
+when it starts (OpenGL, X11 and Wayland, xkbcommon).
 
 ### AppImage, built on Linux Mint
 
@@ -93,7 +85,7 @@ packaging/appimage/build.sh
 The first run downloads appimagetool 1.9.1 and the AppImage runtime from GitHub into
 `target/appimage/tools/` and checks their SHA-256 checksums. No libraries are bundled: the app
 loads OpenGL, X11 or Wayland and xkbcommon from the system, and needs glibc 2.39 or newer when
-built on Linux Mint 22. It replaces the AppImage that `npm run tauri build` makes.
+built on Linux Mint 22.
 
 ### Arch package (Arch, Omarchy), built on Arch
 
@@ -152,29 +144,15 @@ testing with the simulator. I don't build or test for macOS. Anyone may build it
 their builds under the MIT License, and pull requests that improve it on macOS are welcome.
 Contributions are accepted under the same licence; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-### egui version (being tried out)
+### The earlier web-view app (Tauri)
 
-`crates/p12-gui` is the same app drawn with [egui](https://github.com/emilk/egui) instead of a
-web view, with the same layout, dialogs, themes and keyboard shortcuts. It needs no webkit2gtk
-or Node.js, and uses the same settings, tags, themes and init template as the Tauri app, so
-the two can be compared side by side. It isn't released yet; build and run it from source:
+`app/` holds the app as released up to 1.1.2: a Tauri 2 backend with a Svelte frontend. It uses
+the same settings, tags and themes. It's no longer released or packaged; to run it:
 
 ```bash
-cargo run --release -p p12-gui      # the binary is target/release/p12-librarian-egui
+sudo apt install libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libasound2-dev
+cd app && npm install && npm run tauri dev
 ```
-
-Differences from the Tauri app: the menu bar is drawn in the window (also on macOS), Help →
-Licences has no JavaScript tab (there is no JavaScript), and the font choice "System font"
-uses egui's own sans-serif font.
-
-It draws with OpenGL 2 or newer. On Windows, where that is missing (Remote Desktop, virtual
-machines, no graphics driver), it opens with Direct3D 12 through wgpu instead, which falls back
-to Windows' software renderer.
-
-On [Omarchy](https://omarchy.org), the egui version's System theme uses the desktop's current
-theme (`~/.local/state/omarchy/current/theme`) and changes with it, and View → Appearance
-offers Omarchy's font, the desktop's monospace font, which changes when it is changed in
-Omarchy's menu.
 
 ### Testing without the synth
 

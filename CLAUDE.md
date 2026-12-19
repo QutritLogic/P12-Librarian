@@ -36,7 +36,8 @@ MIT License, by **Qutrit** (qutritlogic@proton.me) at <https://qutrit.se>. Start
 
 ## Safety: the app writes to a real synth
 
-- Every change on the synth goes through `write_and_verify` in `app/src-tauri/src/commands.rs`:
+- Every change on the synth goes through `write_and_verify` in `crates/p12-gui/src/backend.rs`
+  (and `app/src-tauri/src/commands.rs` in the earlier app):
   it backs up the target slots first (a restore point), writes, then reads every slot back and
   compares. Don't add a write path that skips it.
 - The Factory banks (F1–F4) are never written; only U1–U4.
@@ -51,10 +52,10 @@ crates/p12-core/   protocol only, no I/O: 7-in-8 packing, Program, Message, .syx
 crates/p12-midi/   midir transport: ports, request/reply with timeout, throttled writes
 crates/p12-cli/    the `p12` command-line tool (Linux only in releases)
 crates/p12-sim/    simulated Prophet 12 on virtual MIDI ports (macOS, Linux)
-crates/p12-gui/    the app drawn with egui (being tried out): backend.rs mirrors commands.rs,
+crates/p12-gui/    the app, drawn with egui (released from 2.0.0): backend.rs mirrors commands.rs,
                    app.rs (state), view.rs (main window), dialogs.rs, table.rs
-app/src-tauri/     Tauri 2 backend: commands.rs (synth operations), settings.rs, tags.rs,
-                   menu.rs, sheet.rs (bank sheet PDF/CSV)
+app/src-tauri/     the earlier app (released up to 1.1.2, no longer released), Tauri 2 backend:
+                   commands.rs (synth operations), settings.rs, tags.rs, menu.rs, sheet.rs
 app/src/           Svelte 5 (runes) + TypeScript frontend: App.svelte, lib/*.svelte, lib/api.ts
 docs/              user guide (Typst), macOS build notes
 ```
