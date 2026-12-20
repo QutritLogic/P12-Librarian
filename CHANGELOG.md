@@ -14,11 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
-## [2.0.1] - 2026-12-20
+## [2.1.0] - 2026-12-20
 
 The QutritLogic logo in Help → About and the user guide is the new one, the app icon is drawn
-in Nord colours, the patch lists are easier to read, and Help → About is simpler. No other changes
-to features or behaviour.
+in Nord colours, the patch lists are easier to read, the MIDI connection moves into the menu bar
+once connected, and Help → About is simpler.
 
 ### Changed
 
@@ -299,8 +299,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v2.0.1...HEAD
-[2.0.1]: https://github.com/QutritLogic/P12-Librarian/compare/v2.0.0...v2.0.1
+[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/QutritLogic/P12-Librarian/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.2...v2.0.0
 [1.1.2]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.0...v1.1.1
