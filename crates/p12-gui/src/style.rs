@@ -309,6 +309,18 @@ pub fn add_button(ui: &mut Ui, enabled: bool, button: egui::Button<'_>, tip: &st
     }
 }
 
+/// The button for what to do next: in the accent colour while it can be used, and an ordinary
+/// greyed-out button while it can't, so the accent never marks something unavailable.
+pub fn add_primary(
+    ui: &mut Ui,
+    enabled: bool,
+    text: impl Into<String>,
+    p: &Palette,
+    tip: &str,
+) -> Response {
+    add_button(ui, enabled, button(text, enabled, p), tip)
+}
+
 /// Muted text, as `.muted` in the CSS.
 pub fn muted(text: impl Into<String>, p: &Palette) -> RichText {
     RichText::new(text).color(p.muted)

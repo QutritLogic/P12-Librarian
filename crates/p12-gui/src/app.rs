@@ -93,6 +93,8 @@ pub struct App {
     pub connected: bool,
     /// The synth's OS version while connected, e.g. "1.4.2".
     pub os_version: String,
+    /// The name of the patch last loaded into the edit buffer by Audition, shown in the menu bar.
+    pub auditioned: Option<String>,
     /// The port names connected to, to notice when they disappear.
     connected_ports: Option<(String, String)>,
     /// Connect by itself when a Prophet 12 appears; off after Disconnect, on after Connect.
@@ -175,6 +177,7 @@ impl App {
             input: None,
             output: None,
             connected: false,
+            auditioned: None,
             os_version: String::new(),
             connected_ports: None,
             auto_connect: true,
@@ -453,6 +456,7 @@ impl App {
             Ok(Box::new(move |app: &mut App| {
                 app.os_version = version;
                 app.connected = true;
+                app.auditioned = None;
                 app.auto_connect = true;
                 app.connected_ports = Some(names);
                 app.info(if quiet {
@@ -1535,6 +1539,7 @@ impl App {
                     "Loaded \"{}\" into the edit buffer{note}. Nothing was stored.",
                     patch.name
                 ));
+                app.auditioned = Some(patch.name);
             }))
         });
     }

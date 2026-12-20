@@ -16,7 +16,7 @@ use crate::plan::{
     self, ALL_BANKS, MAX_NAME_LENGTH, PROGRAMS_PER_BANK, Pairs, STARTER_TAGS, USER_BANKS,
 };
 use crate::settings::{Font, Rearrange};
-use crate::style::{self, add_button, button};
+use crate::style::{self, add_button, add_primary, button};
 use crate::tags::clean_tag;
 use crate::themes::{self, Palette};
 
@@ -775,7 +775,7 @@ fn disclaimer(ctx: &egui::Context, app: &mut App, accept: bool, agreed: &mut boo
             |ui| {
                 if accept {
                     let tip = if *agreed { "" } else { "Tick the box first" };
-                    if add_button(ui, *agreed, button("I agree", true, &p), tip).clicked() {
+                    if add_primary(ui, *agreed, "I agree", &p, tip).clicked() {
                         app.accept_disclaimer();
                         done = true;
                     }
@@ -1490,8 +1490,7 @@ fn write(ctx: &egui::Context, app: &mut App, state: &mut WriteState) -> bool {
                 let tip = problem
                     .as_deref()
                     .unwrap_or("Back up the target slots, write the patches and verify them");
-                confirm =
-                    add_button(ui, problem.is_none(), button("Write", true, &p), tip).clicked();
+                confirm = add_primary(ui, problem.is_none(), "Write", &p, tip).clicked();
                 cancel = ui
                     .button("Cancel")
                     .on_hover_text("Close without writing anything (Esc)")
@@ -1638,7 +1637,7 @@ fn rename(ctx: &egui::Context, app: &mut App, state: &mut RenameState) -> bool {
                 } else {
                     "Apply the new names (Enter)"
                 };
-                if add_button(ui, !invalid && changed > 0, button(label, true, &p), tip).clicked() {
+                if add_primary(ui, !invalid && changed > 0, label, &p, tip).clicked() {
                     confirm = true;
                 }
                 cancel = ui

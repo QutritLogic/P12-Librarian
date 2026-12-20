@@ -200,15 +200,16 @@ The Prophet 12 ignores SysEx until it's enabled. Press #ui[Global] and set:
 == Connecting
 
 Connect the Prophet 12 by USB and start the app. It looks for MIDI ports with “Prophet 12” in the name and
-connects automatically. The header then shows the model and OS version, e.g.
-#text(fill: rgb("#2e9e5b"))[● Prophet 12 Keyboard · OS 1.4.2] (the synth reports its OS version without the
-last part; the Global screen shows all of it).
+connects automatically. The row with the MIDI ports then goes away, and the right-hand end of the menu bar
+shows the model and OS version, e.g. #text(fill: rgb("#2e9e5b"))[● Prophet 12 Keyboard OS 1.4.2] (the synth
+reports its OS version without the last part; the Global screen shows all of it). Click it for the #ui[In]
+and #ui[Out] ports, #ui[Rescan MIDI ports] and #ui[Disconnect].
 
 If the synth is unplugged or switched off, the app notices within a few seconds and says so. When it comes
 back, the app connects again by itself, unless you clicked #ui[Disconnect]; #ui[Connect] turns this back on.
 
 If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click #ui[Connect], and use
-#ui[↻] to rescan. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
+#ui[↻] to rescan the ports. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
 
 #note[
   On *Windows*, only one program at a time can use a MIDI port. Close any DAW, editor or other MIDI software
@@ -236,7 +237,7 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
     #set text(8.5pt)
     #grid(
       columns: (1fr, auto),
-      [*P12 Librarian*], [In [Prophet 12 ▾] Out [Prophet 12 ▾] #text(fill: rgb("#2e9e5b"))[● Connected]],
+      align(left)[File View Help], [▶ Velvet Sweep #h(6pt) #text(fill: rgb("#2e9e5b"))[● Prophet 12 OS 1.4.2 ▾]],
     )
     #v(2pt)
     #grid(
@@ -268,7 +269,9 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
   caption: [The main window: the synth on the left, an opened file on the right.],
 )
 
-- *Header:* MIDI ports and connection status.
+- *Menu bar:* at the right, the patch last auditioned and the synth's connection, which you click for the
+  MIDI ports and #ui[Disconnect]. While no synth is connected, a row under the menu bar has the ports and
+  #ui[Connect] instead.
 - *Prophet 12 pane (left):* the programs on the synth, one bank at a time. Tabs #raw("U1")–#raw("U4") are the
   User banks; #raw("F1")–#raw("F4") (in dimmer italics, a little apart) are the read-only Factory banks. The small number on a tab is
   how many of its 99 slots have been read. Slots not read yet show “—”.
@@ -481,7 +484,7 @@ Patches from the Factory banks are always copied, since those banks can't be cha
 Double-click a patch, press #key("Space"), or select one and click #ui[Audition], to load it into the synth's
 *edit buffer*. The app then plays middle C (C3) for one second so you hear the patch straight away, and you can
 keep playing it from the keyboard. Nothing is stored: selecting a program on the synth loads its stored version
-again.
+again. The menu bar shows the name of the patch last auditioned, e.g. #ui[▶ Velvet Sweep].
 
 To step through a bank by ear, turn on #ui[Audition each patch as you move with the arrow keys] in
 #ui[File → Preferences…]: every #key("↑") or #key("↓") then loads and plays the next patch.
@@ -775,7 +778,8 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   problems with Native Instruments Maschine MIDI ports, Digidesign Mbox and CME U2MIDI interfaces. Connect the
   synth directly by USB.
 
-/ The app doesn't find the synth after plugging it in: Click #ui[↻] next to the port lists.
+/ The app doesn't find the synth after plugging it in: Click #ui[↻] next to the port lists (#ui[Rescan MIDI
+  ports] in the connection menu while connected).
 
 / Connecting fails on Windows although the synth is listed: Another program is using the Prophet 12's MIDI
   port; Windows allows only one at a time. Close DAWs, editors and other MIDI software, then click #ui[Connect].
@@ -822,7 +826,7 @@ For the curious, and for anyone building on this work.
 - *Global Parameters dump*: the manual describes 50 nibbles, but the synth (OS 1.4.2.3) sends one byte per
   parameter, 26 bytes in all. The MIDI channel is the third byte (0 = All, 1–16).
 - The *Device Inquiry* reply gives the OS version without its last part: OS 1.4.2.3 replies 1.4.2, which the
-  header shows after connecting. The Global screen shows the full version.
+  menu bar shows after connecting. The Global screen shows the full version.
 
 = About
 

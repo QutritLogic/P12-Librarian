@@ -32,6 +32,12 @@ to features or behaviour.
 - The Prophet 12 pane's buttons at the bottom are the same as the File pane's: Save as separate
   files is in the right-click menu, and the selection count is no longer shortened to "0 selec…"
   in a narrow window.
+- Once connected, the row with the MIDI ports goes away: the synth and its OS version sit at the
+  right of the menu bar, and clicking them shows the ports, Rescan MIDI ports and Disconnect.
+  The patch last auditioned is shown there too.
+- Buttons in the accent colour are kept for what you'll do next: Connect, Write to synth…,
+  Write and the like are drawn as ordinary buttons while they can't be used, and Back up all…
+  is an ordinary button.
 - Help → About is simpler: the studio photo with its caption on it, the app and its version,
   one sentence on the Prophet 12, who made it with links to email and the website, one line on
   the licence, and buttons for Licences and Disclaimer. The credits for themes and fonts are
