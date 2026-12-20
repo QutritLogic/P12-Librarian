@@ -17,7 +17,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 ## [2.0.1] - 2026-12-20
 
 The QutritLogic logo in Help → About and the user guide is the new one, the app icon is drawn
-in Nord colours, and Help → About is simpler. No other changes to features or behaviour.
+in Nord colours, the patch lists are easier to read, and Help → About is simpler. No other changes
+to features or behaviour.
 
 ### Changed
 
@@ -25,6 +26,12 @@ in Nord colours, and Help → About is simpler. No other changes to features or 
   Help → About shows its mark beside the credit, in light or dark colours to suit the theme.
 - The app icon keeps its piano keys and red bookmark, drawn flat in Nord colours: a dark
   slate tile, light keys and a softer red, like Qommander's icon.
+- In the patch lists, the slot column is dimmer so the names lead, and a Layer B with the same
+  name as the patch is shown faintly, so programs whose Layer B is another sound stand out.
+- The Factory bank tabs are dimmer and set a little apart from the User banks.
+- The Prophet 12 pane's buttons at the bottom are the same as the File pane's: Save as separate
+  files is in the right-click menu, and the selection count is no longer shortened to "0 selec…"
+  in a narrow window.
 - Help → About is simpler: the studio photo with its caption on it, the app and its version,
   one sentence on the Prophet 12, who made it with links to email and the website, one line on
   the licence, and buttons for Licences and Disclaimer. The credits for themes and fonts are

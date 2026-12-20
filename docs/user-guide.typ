@@ -270,7 +270,7 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
 
 - *Header:* MIDI ports and connection status.
 - *Prophet 12 pane (left):* the programs on the synth, one bank at a time. Tabs #raw("U1")–#raw("U4") are the
-  User banks; #raw("F1")–#raw("F4") (in italics) are the read-only Factory banks. The small number on a tab is
+  User banks; #raw("F1")–#raw("F4") (in dimmer italics, a little apart) are the read-only Factory banks. The small number on a tab is
   how many of its 99 slots have been read. Slots not read yet show “—”.
 - *File pane (right):* a list of patches, usually an opened `.syx` file. You can also build and edit lists
   here without a synth; see @file-lists.
@@ -288,7 +288,8 @@ program 5; #raw("F3:99") is Factory bank 3, program 99. The User banks #raw("U1"
 the Factory banks #raw("F1")–#raw("F4") are read-only on the synth, and the app never writes to them.
 
 Each program has two layers, A and B. The name in the #ui[Name] column is Layer A's, the one the synth shows;
-the #ui[Layer B] column shows the second layer's name (@layer-b).
+the #ui[Layer B] column shows the second layer's name (@layer-b). A Layer B with the same name as
+Layer A is shown faintly, so the programs whose Layer B is another sound stand out.
 
 == Selecting
 
@@ -349,8 +350,8 @@ and saves them to one `.syx` file.
 Select patches in either pane, then:
 
 - #ui[Save selected…] saves them into *one* `.syx` file;
-- #ui[Save as separate files…] saves *one file per patch* into a folder you choose, named after slot and
-  name, e.g. `U1-05 BOF Cascade 5th.syx`.
+- #ui[Save as separate files…] (right-click the selection in the Prophet 12 pane) saves *one file per
+  patch* into a folder you choose, named after slot and name, e.g. `U1-05 BOF Cascade 5th.syx`.
 
 The files are ordinary SysEx: other librarians and SysEx tools can read them, and each one remembers which
 slot it came from.

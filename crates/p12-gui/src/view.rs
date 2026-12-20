@@ -601,6 +601,9 @@ impl App {
                 if !right {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     for bank in ALL_BANKS {
+                        if !plan::is_user_slot(bank) && bank.ends_with('1') {
+                            ui.add_space(4.0);
+                        }
                         self.bank_tab(ui, l, &query, bank, searching);
                     }
                 } else {
@@ -618,15 +621,10 @@ impl App {
         egui::Panel::bottom("synth-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
             ui.add_space(8.0);
             let found = if searching { format!("{} found, ", rows.len()) } else { String::new() };
-            footer_row(ui, "synth-foot", |ui| {
-                ui.label(style::muted(format!("{found}{} selected", selected.len()), &p));
-            }, |ui| {
+            footer_row(ui, "synth-foot", format!("{found}{} selected", selected.len()), &p, |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let n = selected.len();
-                    if add_button(ui, !busy && n > 0, button("Save as separate files…", false, &p), &format!("Save each selected patch as its own .syx file in a folder you choose{}", need_some(n))).clicked() {
-                        self.save_separately(&selected);
-                    }
-                    if add_button(ui, !busy && n > 0, button("Save selected…", false, &p), &format!("Save the selected patches into one .syx file{}", need_some(n))).clicked() {
+                    if add_button(ui, !busy && n > 0, button("Save selected…", false, &p), &format!("Save the selected patches into one .syx file. Right-click for Save as separate files.{}", need_some(n))).clicked() {
                         self.save_selected(&selected);
                     }
                     let blocked = self.rename_blocked(Pane::Synth, &selected);
@@ -699,7 +697,12 @@ impl App {
         } else {
             read
         };
-        let colour = if active { p.on_accent } else { p.text };
+        // Factory banks are read-only: in italics, dimmer, and set a little apart.
+        let colour = match (active, user) {
+            (true, _) => p.on_accent,
+            (false, true) => p.text,
+            (false, false) => p.muted,
+        };
         let mut job = LayoutJob::default();
         let mut format = TextFormat::simple(style::mono(style::BODY), colour);
         format.italics = !user;
@@ -835,9 +838,7 @@ impl App {
         egui::Panel::bottom("file-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
             ui.add_space(8.0);
             let found = if filtering { format!("{} found, ", rows.len()) } else { String::new() };
-            footer_row(ui, "file-foot", |ui| {
-                ui.label(style::muted(format!("{found}{} selected", selected.len()), &p));
-            }, |ui| {
+            footer_row(ui, "file-foot", format!("{found}{} selected", selected.len()), &p, |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let n = selected.len();
                     let ready = self.connected && !busy;
@@ -1547,13 +1548,24 @@ fn two_sides(ui: &mut Ui, id: &str, left: impl FnOnce(&mut Ui), right: impl FnOn
 /// A pane's footer: the count at the left, which is cut short to leave room for the buttons
 /// at the right; when the buttons alone don't fit, they go on a line of their own, wrapping
 /// if needed.
-fn footer_row(ui: &mut Ui, id: &str, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
-    /// Room kept for the count, enough for "0 s…".
-    const COUNT: f32 = 50.0;
+fn footer_row(
+    ui: &mut Ui,
+    id: &str,
+    count: String,
+    p: &crate::themes::Palette,
+    right: impl FnOnce(&mut Ui),
+) {
+    // The count is never shortened: when it and the buttons don't fit, the buttons wrap.
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let count_width = ui.fonts_mut(|f| f.layout_no_wrap(count.clone(), font, p.muted).size().x)
+        + ui.spacing().item_spacing.x;
+    let left = |ui: &mut Ui| {
+        ui.label(style::muted(count, p));
+    };
     let key = Id::unique(("footer-row", id));
     let buttons: f32 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(0.0);
     let available = ui.available_width();
-    let measured = if buttons + COUNT <= available {
+    let measured = if buttons + count_width <= available {
         egui::Sides::new()
             .shrink_left()
             .truncate()
