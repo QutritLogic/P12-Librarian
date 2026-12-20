@@ -18,7 +18,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 The QutritLogic logo in Help → About and the user guide is the new one, the app icon is drawn
 in Nord colours, the patch lists are easier to read, the MIDI connection moves into the menu bar
-once connected, and Help → About is simpler.
+once connected, Help → About is simpler, and the user guide is in Nord colours.
 
 ### Changed
 
@@ -38,6 +38,8 @@ once connected, and Help → About is simpler.
 - Buttons in the accent colour are kept for what you'll do next: Connect, Write to synth…,
   Write and the like are drawn as ordinary buttons while they can't be used, and Back up all…
   is an ordinary button.
+- The user guide is in Nord colours, like Qommander's: Polar Night text, Frost headings and
+  links, Snow Storm key caps and code, and callouts with a coloured stripe.
 - The user guide's tested setup no longer lists Linux Mint.
 - Help → About is simpler: the studio photo with its caption on it, the app and its version,
   one sentence on the Prophet 12, who made it with links to email and the website, one line on
