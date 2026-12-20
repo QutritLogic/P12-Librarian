@@ -127,7 +127,7 @@ own backups. The app asks you to accept the disclaimer the first time it starts 
   [*Synthesizer*], [Prophet 12 Keyboard],
   [*Synth OS*], [1.4.2.3, the final release from DSI],
   [*Connection*], [USB, directly to the computer],
-  [*Computers*], [Linux Mint 22.3 (Cinnamon, X11) and Windows 11, both 64-bit],
+  [*Computer*], [Windows 11, 64-bit],
 )
 
 #note[
