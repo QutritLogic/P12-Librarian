@@ -14,6 +14,14 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+The QutritLogic logo in Help → About and the user guide is the new one. No other changes to
+features or behaviour.
+
+### Changed
+
+- The user guide's cover and About section show the new QutritLogic logo (Ternary Wave), and
+  Help → About shows its mark beside the credit, in light or dark colours to suit the theme.
+
 ## [2.0.0] - 2026-12-19
 
 The app is now drawn with egui instead of a web view. It looks and works as before, keeps your

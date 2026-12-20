@@ -529,6 +529,41 @@ fn texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Option<TextureHandl
 
 pub const ICON: &[u8] = include_bytes!("../../../app/src-tauri/icons/128x128@2x.png");
 const STUDIO_PHOTO: &[u8] = include_bytes!("../../../app/src/assets/prophet12-studio.webp");
+const MARK_ON_DARK: &[u8] = include_bytes!("../assets/brand/mark-dark@4x.png");
+const MARK_ON_LIGHT: &[u8] = include_bytes!("../assets/brand/mark-light@4x.png");
+
+/// Whether a background is dark, by its relative luminance (sRGB, WCAG).
+fn is_dark(c: Color32) -> bool {
+    let lin = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b()) < 0.18
+}
+
+/// The QutritLogic mark (Ternary Wave), `height` points high, in the colours for the
+/// palette's background: Snow Storm and Frost on dark, Polar Night and blue on light.
+fn qutrit_mark(ui: &mut Ui, p: &Palette, height: f32) {
+    let (name, bytes) = if is_dark(p.bg) {
+        ("mark-on-dark", MARK_ON_DARK)
+    } else {
+        ("mark-on-light", MARK_ON_LIGHT)
+    };
+    if let Some(mark) = texture(ui.ctx(), name, bytes) {
+        // The trace fills x 8–112 and y 26–94 of the mark's 120-unit square.
+        let uv = Rect::from_min_max(
+            Pos2::new(8.0 / 120.0, 26.0 / 120.0),
+            Pos2::new(112.0 / 120.0, 94.0 / 120.0),
+        );
+        let size = Vec2::new(height * 104.0 / 68.0, height);
+        ui.add(egui::Image::new((mark.id(), size)).uv(uv))
+            .on_hover_text("QutritLogic");
+    }
+}
 
 // ───────────────────────────── About and texts ─────────────────────────────
 
@@ -563,10 +598,20 @@ fn about(ctx: &egui::Context, app: &mut App) -> bool {
                     format!("Version {}", env!("CARGO_PKG_VERSION")),
                     &p,
                 ));
-                ui.label(style::muted(
-                    "Made by Daniel Sandberg (QutritLogic) and Claude (Anthropic)",
-                    &p,
-                ));
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.vertical(|ui| {
+                        ui.add_space(2.0);
+                        qutrit_mark(ui, &p, 14.0);
+                    });
+                    ui.add(
+                        egui::Label::new(style::muted(
+                            "Made by Daniel Sandberg (QutritLogic) and Claude (Anthropic)",
+                            &p,
+                        ))
+                        .wrap(),
+                    );
+                });
             });
         });
         ui.label(
@@ -2993,5 +3038,24 @@ fn preview_row(ui: &mut Ui, p: &Palette, width: f32, row: &PreviewRow) {
                 x = pill.right();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The mark's colours follow the background: every built-in theme agrees with its own
+    /// light or dark flag, and the Nord colours fall on the right sides.
+    #[test]
+    fn mark_follows_background() {
+        for (id, _) in themes::BUILT_IN {
+            for dark in [false, true] {
+                let p = Palette::built_in(id, dark).unwrap();
+                assert_eq!(is_dark(p.bg), p.dark, "{id}");
+            }
+        }
+        assert!(is_dark(Color32::from_rgb(0x2E, 0x34, 0x40)));
+        assert!(!is_dark(Color32::from_rgb(0xEC, 0xEF, 0xF4)));
     }
 }
