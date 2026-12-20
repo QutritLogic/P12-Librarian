@@ -15,7 +15,7 @@ use crate::backend::Patch;
 use crate::dialogs::{Dialog, MenuItem};
 use crate::plan::{self, ALL_BANKS};
 use crate::settings;
-use crate::style::{self, add_button, button};
+use crate::style::{self, add_button, add_primary, button};
 use crate::table::{self, DropTarget, DropZone, Move, Row, TableEvent, TableView};
 
 const SYNTH_SEARCH: &str = "synth-search";
@@ -64,13 +64,16 @@ impl eframe::App for App {
                     .inner_margin(Margin::symmetric(8, 2)),
             )
             .show(ui, |ui| self.menu_bar(ui));
-        egui::Panel::top("header")
-            .frame(
-                egui::Frame::new()
-                    .fill(p.surface)
-                    .inner_margin(Margin::symmetric(16, 10)),
-            )
-            .show(ui, |ui| self.header(ui));
+        // Setting up the connection has a row of its own; once connected, the menu bar shows it.
+        if !self.connected {
+            egui::Panel::top("header")
+                .frame(
+                    egui::Frame::new()
+                        .fill(p.surface)
+                        .inner_margin(Margin::symmetric(16, 10)),
+                )
+                .show(ui, |ui| self.header(ui));
+        }
         egui::Panel::bottom("status")
             .frame(
                 egui::Frame::new()
@@ -226,6 +229,9 @@ impl App {
                     ui.separator();
                     item(ui, "About P12 Librarian", "", MenuItem::About, &mut chosen);
                 });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.connection_status(ui);
+                });
             });
         });
         if let Some(action) = chosen {
@@ -235,113 +241,85 @@ impl App {
 
     // ───────────────────────────── Header ─────────────────────────────
 
+    /// The row for connecting, shown while no synth is connected: what's going on at the left,
+    /// the ports and Connect at the right.
     fn header(&mut self, ui: &mut Ui) {
         let p = self.palette;
         let busy = self.busy.is_some();
         split_row(ui, "header", |ui, right| {
             if !right {
-                ui.label(RichText::new("P12 Librarian").font(style::bold(16.0)));
+                ui.label(RichText::new("○ Not connected").color(p.muted)).on_hover_text(
+                    "Not talking to a synth. A Prophet 12 connects by itself when it is plugged in or switched on.",
+                );
                 return;
             }
-            {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                // The model where there's room; "Connected" where there isn't.
-                let wide = ui.ctx().content_rect().width() > 1500.0;
-                let (text, colour, tip) = if self.connected {
-                    let what = if wide { self.model() } else { "Connected" };
-                    (
-                        format!("● {what} · OS {}", self.os_version),
-                        p.ok,
-                        format!(
-                            "{}, OS {}, answered and is ready. The Global screen shows the full OS version.",
-                            self.model(),
-                            self.os_version
-                        ),
-                    )
-                } else {
-                    (
-                        "○ Not connected".into(),
-                        p.muted,
-                        "Not talking to a synth. A Prophet 12 connects by itself when it is plugged in or switched on.".into(),
-                    )
-                };
-                ui.label(RichText::new(text).color(colour))
-                    .on_hover_text(tip);
-                if self.connected {
-                    if add_button(
-                        ui,
-                        !busy,
-                        button("Disconnect", false, &p),
-                        "Close the MIDI connection. The app then won't connect by itself until you click Connect.",
-                    )
-                    .clicked()
-                    {
-                        self.disconnect();
-                    }
-                } else {
-                    let ready = self.input.is_some() && self.output.is_some();
-                    let tip = if ready {
-                        "Open the selected ports and check that a Prophet 12 answers"
-                    } else {
-                        "Choose an input and an output port first"
-                    };
-                    if add_button(ui, !busy && ready, button("Connect", true, &p), tip).clicked() {
-                        self.connect(false);
-                    }
-                }
-                if add_button(
-                    ui,
-                    !busy,
-                    button("↻", false, &p),
-                    "Rescan MIDI ports, e.g. after plugging in the synth",
-                )
-                .clicked()
-                {
-                    self.refresh_ports();
-                }
-                let port = |ui: &mut Ui,
-                            id: &str,
-                            names: &[String],
-                            chosen: &mut Option<usize>,
-                            tip: &str| {
-                    let text = chosen
-                        .and_then(|i| names.get(i))
-                        .map_or_else(|| "—".into(), |n| ellipsize(n, 24));
-                    ui.add_enabled_ui(!busy, |ui| {
-                        egui::ComboBox::from_id_salt(id)
-                            .selected_text(text)
-                            .width(220.0)
-                            .truncate()
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(chosen, None, "—");
-                                for (i, name) in names.iter().enumerate() {
-                                    ui.selectable_value(chosen, Some(i), name);
-                                }
-                            })
-                            .response
-                            .on_hover_text(tip);
-                    });
-                };
-                let outputs = self.ports.outputs.clone();
-                port(
-                    ui,
-                    "out",
-                    &outputs,
-                    &mut self.output,
-                    "MIDI port the app sends to (the synth's input)",
-                );
-                ui.label("Out");
-                let inputs = self.ports.inputs.clone();
-                port(
-                    ui,
-                    "in",
-                    &inputs,
-                    &mut self.input,
-                    "MIDI port the app receives from (the synth's output)",
-                );
-                ui.label("In");
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let ready = self.input.is_some() && self.output.is_some();
+            let tip = if ready {
+                "Open the selected ports and check that a Prophet 12 answers"
+            } else {
+                "Choose an input and an output port first"
+            };
+            if add_primary(ui, !busy && ready, "Connect", &p, tip).clicked() {
+                self.connect(false);
             }
+            if add_button(ui, !busy, button("↻", false, &p), RESCAN_TIP).clicked() {
+                self.refresh_ports();
+            }
+            let outputs = self.ports.outputs.clone();
+            port_combo(ui, "out", &outputs, &mut self.output, OUT_TIP, busy);
+            ui.label("Out");
+            let inputs = self.ports.inputs.clone();
+            port_combo(ui, "in", &inputs, &mut self.input, IN_TIP, busy);
+            ui.label("In");
         });
+    }
+
+    /// At the right of the menu bar while connected: the patch last auditioned, and the synth,
+    /// which opens the ports, Rescan and Disconnect.
+    fn connection_status(&mut self, ui: &mut Ui) {
+        if !self.connected {
+            return;
+        }
+        let p = self.palette;
+        let busy = self.busy.is_some();
+        ui.spacing_mut().item_spacing.x = 14.0;
+        let text =
+            RichText::new(format!("● {}  OS {}  ▾", self.model(), self.os_version)).color(p.ok);
+        let tip = format!(
+            "{}, OS {}, answered and is ready. The Global screen shows the full OS version. Click for the MIDI ports and Disconnect.",
+            self.model(),
+            self.os_version
+        );
+        ui.menu_button(text, |ui| {
+            ui.set_min_width(300.0);
+            let inputs = self.ports.inputs.clone();
+            port_menu(ui, "In", &inputs, &mut self.input, IN_TIP, busy);
+            let outputs = self.ports.outputs.clone();
+            port_menu(ui, "Out", &outputs, &mut self.output, OUT_TIP, busy);
+            ui.separator();
+            if add_button(ui, !busy, egui::Button::new("Rescan MIDI ports"), RESCAN_TIP).clicked() {
+                self.refresh_ports();
+            }
+            if add_button(
+                ui,
+                !busy,
+                egui::Button::new("Disconnect"),
+                "Close the MIDI connection. The app then won't connect by itself until you click Connect.",
+            )
+            .clicked()
+            {
+                self.disconnect();
+            }
+        })
+        .response
+        .on_hover_text(tip);
+        if let Some(name) = &self.auditioned {
+            ui.label(RichText::new(format!("▶ {name}")).color(p.text))
+                .on_hover_text(
+                    "In the synth's edit buffer, loaded by Audition. Nothing was stored.",
+                );
+        }
     }
 
     // ───────────────────────────── Status bar ─────────────────────────────
@@ -585,7 +563,7 @@ impl App {
                     ui.label(RichText::new("Prophet 12").font(style::bold(style::BODY)));
                 },
                 |ui| {
-                    if add_button(ui, ready, button("Back up all…", true, &p), &format!("Read all User banks and save them to one .syx file (Ctrl+B){offline}")).clicked() {
+                    if add_button(ui, ready, button("Back up all…", false, &p), &format!("Read all User banks and save them to one .syx file (Ctrl+B){offline}")).clicked() {
                         self.back_up_all();
                     }
                     if add_button(ui, ready, button("Read all User banks", false, &p), &format!("Read all 396 programs in User banks U1–U4{offline}")).clicked() {
@@ -601,6 +579,9 @@ impl App {
                 if !right {
                     ui.spacing_mut().item_spacing.x = 4.0;
                     for bank in ALL_BANKS {
+                        if !plan::is_user_slot(bank) && bank.ends_with('1') {
+                            ui.add_space(4.0);
+                        }
                         self.bank_tab(ui, l, &query, bank, searching);
                     }
                 } else {
@@ -618,15 +599,10 @@ impl App {
         egui::Panel::bottom("synth-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
             ui.add_space(8.0);
             let found = if searching { format!("{} found, ", rows.len()) } else { String::new() };
-            footer_row(ui, "synth-foot", |ui| {
-                ui.label(style::muted(format!("{found}{} selected", selected.len()), &p));
-            }, |ui| {
+            footer_row(ui, "synth-foot", format!("{found}{} selected", selected.len()), &p, |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let n = selected.len();
-                    if add_button(ui, !busy && n > 0, button("Save as separate files…", false, &p), &format!("Save each selected patch as its own .syx file in a folder you choose{}", need_some(n))).clicked() {
-                        self.save_separately(&selected);
-                    }
-                    if add_button(ui, !busy && n > 0, button("Save selected…", false, &p), &format!("Save the selected patches into one .syx file{}", need_some(n))).clicked() {
+                    if add_button(ui, !busy && n > 0, button("Save selected…", false, &p), &format!("Save the selected patches into one .syx file. Right-click for Save as separate files.{}", need_some(n))).clicked() {
                         self.save_selected(&selected);
                     }
                     let blocked = self.rename_blocked(Pane::Synth, &selected);
@@ -699,7 +675,12 @@ impl App {
         } else {
             read
         };
-        let colour = if active { p.on_accent } else { p.text };
+        // Factory banks are read-only: in italics, dimmer, and set a little apart.
+        let colour = match (active, user) {
+            (true, _) => p.on_accent,
+            (false, true) => p.text,
+            (false, false) => p.muted,
+        };
         let mut job = LayoutJob::default();
         let mut format = TextFormat::simple(style::mono(style::BODY), colour);
         format.italics = !user;
@@ -835,13 +816,11 @@ impl App {
         egui::Panel::bottom("file-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
             ui.add_space(8.0);
             let found = if filtering { format!("{} found, ", rows.len()) } else { String::new() };
-            footer_row(ui, "file-foot", |ui| {
-                ui.label(style::muted(format!("{found}{} selected", selected.len()), &p));
-            }, |ui| {
+            footer_row(ui, "file-foot", format!("{found}{} selected", selected.len()), &p, |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     let n = selected.len();
                     let ready = self.connected && !busy;
-                    if add_button(ui, ready && n > 0, button("Write to synth…", true, &p), &format!("Choose slots and write the selected patches to the synth. You confirm before anything is written.{offline}{}", need_some(n))).clicked() {
+                    if add_primary(ui, ready && n > 0, "Write to synth…", &p, &format!("Choose slots and write the selected patches to the synth. You confirm before anything is written.{offline}{}", need_some(n))).clicked() {
                         self.start_write(selected.clone(), None);
                     }
                     if add_button(ui, !busy && n > 0, button("Save selected…", false, &p), &format!("Save the selected patches into a new .syx file{}", need_some(n))).clicked() {
@@ -1547,13 +1526,80 @@ fn two_sides(ui: &mut Ui, id: &str, left: impl FnOnce(&mut Ui), right: impl FnOn
 /// A pane's footer: the count at the left, which is cut short to leave room for the buttons
 /// at the right; when the buttons alone don't fit, they go on a line of their own, wrapping
 /// if needed.
-fn footer_row(ui: &mut Ui, id: &str, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {
-    /// Room kept for the count, enough for "0 s…".
-    const COUNT: f32 = 50.0;
+const IN_TIP: &str = "MIDI port the app receives from (the synth's output)";
+const OUT_TIP: &str = "MIDI port the app sends to (the synth's input)";
+const RESCAN_TIP: &str = "Rescan MIDI ports, e.g. after plugging in the synth";
+
+/// A MIDI port menu: "—" or one of `names`.
+fn port_combo(
+    ui: &mut Ui,
+    id: &str,
+    names: &[String],
+    chosen: &mut Option<usize>,
+    tip: &str,
+    busy: bool,
+) {
+    let text = chosen
+        .and_then(|i| names.get(i))
+        .map_or_else(|| "—".into(), |n| ellipsize(n, 24));
+    ui.add_enabled_ui(!busy, |ui| {
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(text)
+            .width(220.0)
+            .truncate()
+            .show_ui(ui, |ui| {
+                ui.selectable_value(chosen, None, "—");
+                for (i, name) in names.iter().enumerate() {
+                    ui.selectable_value(chosen, Some(i), name);
+                }
+            })
+            .response
+            .on_hover_text(tip);
+    });
+}
+
+/// A MIDI port as a submenu of the connection menu: "In  name ▸", with the ports to choose from.
+fn port_menu(
+    ui: &mut Ui,
+    label: &str,
+    names: &[String],
+    chosen: &mut Option<usize>,
+    tip: &str,
+    busy: bool,
+) {
+    let current = chosen
+        .and_then(|i| names.get(i))
+        .map_or_else(|| "—".into(), |n| ellipsize(n, 28));
+    ui.add_enabled_ui(!busy, |ui| {
+        ui.menu_button(format!("{label:<3}  {current}"), |ui| {
+            ui.selectable_value(chosen, None, "—");
+            for (i, name) in names.iter().enumerate() {
+                ui.selectable_value(chosen, Some(i), name);
+            }
+        })
+        .response
+        .on_hover_text(tip);
+    });
+}
+
+fn footer_row(
+    ui: &mut Ui,
+    id: &str,
+    count: String,
+    p: &crate::themes::Palette,
+    right: impl FnOnce(&mut Ui),
+) {
+    // The count is never shortened: when it and the buttons don't fit, the buttons wrap.
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let count_width = ui.fonts_mut(|f| f.layout_no_wrap(count.clone(), font, p.muted).size().x)
+        + ui.spacing().item_spacing.x;
+    let left = |ui: &mut Ui| {
+        ui.label(style::muted(count, p));
+    };
     let key = Id::unique(("footer-row", id));
     let buttons: f32 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(0.0);
     let available = ui.available_width();
-    let measured = if buttons + COUNT <= available {
+    let measured = if buttons + count_width <= available {
         egui::Sides::new()
             .shrink_left()
             .truncate()

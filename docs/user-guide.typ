@@ -2,10 +2,25 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // app/src-tauri/resources/user-guide.pdf, which the app opens on F1.
 
-#let version = "2.0.0"
-#let accent = rgb("#2f6fd6")
-#let muted = rgb("#6b7380")
-#let soft = rgb("#eef2f8")
+#let version = "2.1.0"
+// Nord (nordtheme.com), as the icon and the QutritLogic mark use it on light backgrounds, and as
+// Qommander's guide does: Polar Night for text, Snow Storm for fills and rules, Frost #5E81AC for
+// accents (the mark's lit top run), and Aurora for the callouts' stripes. Frost's lighter blues
+// and Aurora green are too pale for text on paper, so they only ever colour bars and stripes.
+#let nord0 = rgb("#2E3440")   // Polar Night: text
+#let nord3 = rgb("#4C566A")   // Polar Night: muted text
+#let nord4 = rgb("#D8DEE9")   // Snow Storm: rules and frames
+#let nord5 = rgb("#E5E9F0")   // Snow Storm: key caps
+#let nord6 = rgb("#ECEFF4")   // Snow Storm: fills
+#let nord8 = rgb("#88C0D0")   // Frost: link underlines
+#let nord10 = rgb("#5E81AC")  // Frost: accent
+#let nord11 = rgb("#BF616A")  // Aurora red
+#let nord14 = rgb("#A3BE8C")  // Aurora green
+#let accent = nord10
+#let muted = nord3
+#let soft = nord6
+// The connection status as the app shows it: Aurora green, darkened enough to read on paper.
+#let ok = nord14.darken(45%)
 
 #set document(title: "P12 Librarian — User Guide", author: "Daniel Sandberg and Claude")
 #set page(
@@ -19,48 +34,81 @@
     ]
   },
 )
-#set text(font: ("Ubuntu", "DejaVu Sans"), size: 10.5pt, lang: "en")
+#set text(font: ("Ubuntu", "DejaVu Sans"), size: 10.5pt, lang: "en", fill: nord0)
 #set par(justify: false, leading: 0.65em, spacing: 1em)
 #show raw: set text(font: ("FiraCode Nerd Font Mono", "Fira Code", "DejaVu Sans Mono"), size: 9.5pt)
-#show raw.where(block: true): block.with(fill: soft, inset: 8pt, radius: 4pt, width: 100%)
+#set raw(theme: "nord-light.tmTheme")
+#show raw.where(block: true): block.with(fill: soft, stroke: (left: 2pt + nord4), inset: 8pt, radius: (right: 4pt), width: 100%)
 #set heading(numbering: "1.1")
+// A chapter opens as the mark does: a short Frost run above the title, the number in Frost, the
+// title in Polar Night.
 #show heading.where(level: 1): it => {
-  set text(16pt, fill: accent)
-  block(above: 2em, below: 1em, it)
+  set text(16pt, fill: nord0, weight: "bold")
+  block(above: 2.2em, below: 1em, sticky: true, {
+    box(width: 1.6cm, height: 3pt, fill: accent, radius: 1.5pt)
+    v(0.45em)
+    if it.numbering != none {
+      text(fill: accent, counter(heading).display(it.numbering))
+      h(0.6em)
+    }
+    it.body
+  })
 }
-#show heading.where(level: 2): set text(12.5pt)
-#show link: set text(fill: accent)
+#show heading.where(level: 2): it => {
+  set text(12.5pt, fill: nord0, weight: "bold")
+  block(above: 1.6em, below: 0.8em, sticky: true, {
+    if it.numbering != none {
+      text(fill: accent, counter(heading).display(it.numbering))
+      h(0.5em)
+    }
+    it.body
+  })
+}
+#show heading.where(level: 3): set text(11pt, fill: nord0)
+#show link: it => underline(stroke: 0.8pt + nord8, offset: 2pt, text(fill: accent, it))
+#show strong: set text(fill: nord0)
+#set table(stroke: 0.5pt + nord4)
+#show table.cell.where(y: 0): set text(fill: nord0)
+#set list(marker: text(fill: accent, sym.bullet))
+#set enum(numbering: n => text(fill: accent, str(n) + "."))
+#show outline.entry.where(level: 1): it => {
+  set text(fill: nord0, weight: "bold")
+  v(0.3em)
+  it
+}
 
-// A key or key combination.
+// A key or key combination: a Snow Storm cap with a Polar Night label.
 #let key(..keys) = {
   let cap(k) = box(
-    stroke: 0.6pt + muted,
+    fill: nord5,
+    stroke: 0.6pt + nord4,
     inset: (x: 3pt, y: 1.5pt),
     outset: (y: 1.5pt),
     radius: 2pt,
-    text(8.5pt, font: ("FiraCode Nerd Font Mono", "DejaVu Sans Mono"), k),
+    text(8.5pt, fill: nord0, font: ("FiraCode Nerd Font Mono", "DejaVu Sans Mono"), k),
   )
-  keys.pos().map(cap).join([+])
+  keys.pos().map(cap).join(text(fill: muted)[+])
 }
 
 // A button or menu item in the app.
-#let ui(label) = text(weight: "bold", label)
+#let ui(label) = text(weight: "bold", fill: nord0, label)
 
-// Highlighted boxes.
-#let callout(title, color, body) = block(
-  fill: color.lighten(88%),
+// Highlighted boxes: Snow Storm, with the colour in a stripe on the left. The titles stay in
+// Polar Night (Aurora green is too pale to read as text), except Important's red.
+#let callout(title, color, title-color, body) = block(
+  fill: soft,
   stroke: (left: 3pt + color),
   inset: (x: 10pt, y: 8pt),
   width: 100%,
   radius: (right: 4pt),
-)[#text(weight: "bold", fill: color, title) \ #body]
-#let tip(body) = callout("Tip", rgb("#2e9e5b"), body)
-#let note(body) = callout("Note", accent, body)
-#let warning(body) = callout("Important", rgb("#d0453a"), body)
+)[#text(weight: "bold", fill: title-color, title) \ #body]
+#let tip(body) = callout("Tip", nord14, nord0, body)
+#let note(body) = callout("Note", accent, nord0, body)
+#let warning(body) = callout("Important", nord11, nord11.darken(15%), body)
 
-// A worked example.
+// A worked example: framed in Snow Storm, the title in Frost.
 #let example(title, body) = block(
-  stroke: 0.6pt + accent.lighten(50%),
+  stroke: 0.6pt + nord4,
   inset: 10pt,
   radius: 4pt,
   width: 100%,
@@ -127,7 +175,7 @@ own backups. The app asks you to accept the disclaimer the first time it starts 
   [*Synthesizer*], [Prophet 12 Keyboard],
   [*Synth OS*], [1.4.2.3, the final release from DSI],
   [*Connection*], [USB, directly to the computer],
-  [*Computers*], [Linux Mint 22.3 (Cinnamon, X11) and Windows 11, both 64-bit],
+  [*Computer*], [Windows 11, 64-bit],
 )
 
 #note[
@@ -191,7 +239,7 @@ The Prophet 12 ignores SysEx until it's enabled. Press #ui[Global] and set:
 #table(
   columns: (auto, auto, 1fr),
   inset: 6pt,
-  stroke: 0.5pt + muted.lighten(50%),
+  stroke: 0.5pt + nord4,
   table.header([*Global setting*], [*Value*], [*Why*]),
   [10 MIDI SysEx Enable], [On], [Lets the synth receive and send SysEx.],
   [11 MIDI SysEx Cable], [USB], [Use #ui[MIDI Port] instead if you connect through a MIDI interface's DIN ports.],
@@ -200,15 +248,16 @@ The Prophet 12 ignores SysEx until it's enabled. Press #ui[Global] and set:
 == Connecting
 
 Connect the Prophet 12 by USB and start the app. It looks for MIDI ports with “Prophet 12” in the name and
-connects automatically. The header then shows the model and OS version, e.g.
-#text(fill: rgb("#2e9e5b"))[● Prophet 12 Keyboard · OS 1.4.2] (the synth reports its OS version without the
-last part; the Global screen shows all of it).
+connects automatically. The row with the MIDI ports then goes away, and the right-hand end of the menu bar
+shows the model and OS version, e.g. #text(fill: ok)[● Prophet 12 Keyboard OS 1.4.2] (the synth
+reports its OS version without the last part; the Global screen shows all of it). Click it for the #ui[In]
+and #ui[Out] ports, #ui[Rescan MIDI ports] and #ui[Disconnect].
 
 If the synth is unplugged or switched off, the app notices within a few seconds and says so. When it comes
 back, the app connects again by itself, unless you clicked #ui[Disconnect]; #ui[Connect] turns this back on.
 
 If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click #ui[Connect], and use
-#ui[↻] to rescan. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
+#ui[↻] to rescan the ports. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
 
 #note[
   On *Windows*, only one program at a time can use a MIDI port. Close any DAW, editor or other MIDI software
@@ -218,7 +267,7 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
 == The window
 
 #let pane(title, body) = block(
-  stroke: 0.6pt + muted,
+  stroke: 0.6pt + nord4,
   radius: 3pt,
   inset: 6pt,
   width: 100%,
@@ -232,18 +281,18 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
 )
 
 #figure(
-  block(stroke: 0.8pt + muted, radius: 4pt, inset: 8pt, width: 100%)[
+  block(stroke: 0.8pt + nord4, radius: 4pt, inset: 8pt, width: 100%)[
     #set text(8.5pt)
     #grid(
       columns: (1fr, auto),
-      [*P12 Librarian*], [In [Prophet 12 ▾] Out [Prophet 12 ▾] #text(fill: rgb("#2e9e5b"))[● Connected]],
+      align(left)[File View Help], [▶ Velvet Sweep #h(6pt) #text(fill: ok)[● Prophet 12 OS 1.4.2 ▾]],
     )
     #v(2pt)
     #grid(
       columns: (1fr, 1fr),
       gutter: 8pt,
-      pane[Prophet 12 #h(1fr) #box(stroke: 0.5pt, inset: 2pt)[Read U1] #box(stroke: 0.5pt, inset: 2pt)[Back up all…]][
-        #text(8pt, font: "DejaVu Sans Mono")[*U1* U2 U3 U4 _F1 F2 F3 F4_] #h(1fr) #box(stroke: 0.5pt, inset: 2pt, width: 2.4cm)[Search…]
+      pane[Prophet 12 #h(1fr) #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt)[Read U1] #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt)[Back up all…]][
+        #text(8pt, font: "DejaVu Sans Mono")[*U1* U2 U3 U4 _F1 F2 F3 F4_] #h(1fr) #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt, width: 2.4cm)[Search…]
         #v(2pt)
         #row("U1:01", "BOF Cascade 5th", b: "Basic Program B")
         #row("U1:02", "MAJOR 6 9", b: "Basic Program")
@@ -252,8 +301,8 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
         #v(1fr)
         #text(8pt, fill: muted)[1 selected #h(1fr) Audition · Rename… · Save selected…]
       ],
-      pane[File — my-backup.syx #h(1fr) #box(stroke: 0.5pt, inset: 2pt)[Open .syx…]][
-        #h(1fr) #box(stroke: 0.5pt, inset: 2pt, width: 2.4cm)[Search…]
+      pane[File — my-backup.syx #h(1fr) #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt)[Open .syx…]][
+        #h(1fr) #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt, width: 2.4cm)[Search…]
         #v(2pt)
         #row("U2:10", "Warm Strings", b: "Basic Program B")
         #row("U2:11", "Dist Pad", b: "Dist Pad B")
@@ -268,9 +317,11 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
   caption: [The main window: the synth on the left, an opened file on the right.],
 )
 
-- *Header:* MIDI ports and connection status.
+- *Menu bar:* at the right, the patch last auditioned and the synth's connection, which you click for the
+  MIDI ports and #ui[Disconnect]. While no synth is connected, a row under the menu bar has the ports and
+  #ui[Connect] instead.
 - *Prophet 12 pane (left):* the programs on the synth, one bank at a time. Tabs #raw("U1")–#raw("U4") are the
-  User banks; #raw("F1")–#raw("F4") (in italics) are the read-only Factory banks. The small number on a tab is
+  User banks; #raw("F1")–#raw("F4") (in dimmer italics, a little apart) are the read-only Factory banks. The small number on a tab is
   how many of its 99 slots have been read. Slots not read yet show “—”.
 - *File pane (right):* a list of patches, usually an opened `.syx` file. You can also build and edit lists
   here without a synth; see @file-lists.
@@ -288,7 +339,8 @@ program 5; #raw("F3:99") is Factory bank 3, program 99. The User banks #raw("U1"
 the Factory banks #raw("F1")–#raw("F4") are read-only on the synth, and the app never writes to them.
 
 Each program has two layers, A and B. The name in the #ui[Name] column is Layer A's, the one the synth shows;
-the #ui[Layer B] column shows the second layer's name (@layer-b).
+the #ui[Layer B] column shows the second layer's name (@layer-b). A Layer B with the same name as
+Layer A is shown faintly, so the programs whose Layer B is another sound stand out.
 
 == Selecting
 
@@ -349,8 +401,8 @@ and saves them to one `.syx` file.
 Select patches in either pane, then:
 
 - #ui[Save selected…] saves them into *one* `.syx` file;
-- #ui[Save as separate files…] saves *one file per patch* into a folder you choose, named after slot and
-  name, e.g. `U1-05 BOF Cascade 5th.syx`.
+- #ui[Save as separate files…] (right-click the selection in the Prophet 12 pane) saves *one file per
+  patch* into a folder you choose, named after slot and name, e.g. `U1-05 BOF Cascade 5th.syx`.
 
 The files are ordinary SysEx: other librarians and SysEx tools can read them, and each one remembers which
 slot it came from.
@@ -480,7 +532,7 @@ Patches from the Factory banks are always copied, since those banks can't be cha
 Double-click a patch, press #key("Space"), or select one and click #ui[Audition], to load it into the synth's
 *edit buffer*. The app then plays middle C (C3) for one second so you hear the patch straight away, and you can
 keep playing it from the keyboard. Nothing is stored: selecting a program on the synth loads its stored version
-again.
+again. The menu bar shows the name of the patch last auditioned, e.g. #ui[▶ Velvet Sweep].
 
 To step through a bank by ear, turn on #ui[Audition each patch as you move with the arrow keys] in
 #ui[File → Preferences…]: every #key("↑") or #key("↓") then loads and plays the next patch.
@@ -519,7 +571,7 @@ any of them before confirming. Names that wouldn't change aren't listed.
 #table(
   columns: (1fr, 1fr, 2fr),
   inset: 6pt,
-  stroke: 0.5pt + muted.lighten(50%),
+  stroke: 0.5pt + nord4,
   table.header([*Before*], [*Suggested*], [*Why*]),
   [`BOF COOL PAD`], [`Bof Cool Pad`], [Each word in capitals gets one capital letter.],
   [`DISTPAD`], [`DistPad`], [Run-together sound words are split.],
@@ -718,7 +770,7 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
 #table(
   columns: (auto, 1fr, 1fr),
   inset: 6pt,
-  stroke: 0.5pt + muted.lighten(50%),
+  stroke: 0.5pt + nord4,
   table.header([], [*Linux*], [*Windows*]),
   [Backups], [`~/Documents/Prophet 12 Backups/`], [`Documents\Prophet 12 Backups\`],
   [Settings], [`~/.config/app.p12librarian/settings.json`], [`%APPDATA%\app.p12librarian\settings.json`],
@@ -732,7 +784,7 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
 #table(
   columns: (auto, 1fr),
   inset: 6pt,
-  stroke: 0.5pt + muted.lighten(50%),
+  stroke: 0.5pt + nord4,
   table.header([*Keys*], [*Action*]),
   [#key("Ctrl", "N")], [New, empty list in the File pane],
   [#key("Ctrl", "O")], [Open a `.syx` file],
@@ -774,7 +826,8 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   problems with Native Instruments Maschine MIDI ports, Digidesign Mbox and CME U2MIDI interfaces. Connect the
   synth directly by USB.
 
-/ The app doesn't find the synth after plugging it in: Click #ui[↻] next to the port lists.
+/ The app doesn't find the synth after plugging it in: Click #ui[↻] next to the port lists (#ui[Rescan MIDI
+  ports] in the connection menu while connected).
 
 / Connecting fails on Windows although the synth is listed: Another program is using the Prophet 12's MIDI
   port; Windows allows only one at a time. Close DAWs, editors and other MIDI software, then click #ui[Connect].
@@ -821,7 +874,7 @@ For the curious, and for anyone building on this work.
 - *Global Parameters dump*: the manual describes 50 nibbles, but the synth (OS 1.4.2.3) sends one byte per
   parameter, 26 bytes in all. The MIDI channel is the third byte (0 = All, 1–16).
 - The *Device Inquiry* reply gives the OS version without its last part: OS 1.4.2.3 replies 1.4.2, which the
-  header shows after connecting. The Global screen shows the full version.
+  menu bar shows after connecting. The Global screen shows the full version.
 
 = About
 

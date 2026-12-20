@@ -338,6 +338,11 @@ pub struct TableOutput {
     pub drop_target: Option<DropTarget>,
 }
 
+/// Whether a Layer B has the patch's own name, ignoring case and surrounding spaces.
+fn layer_b_same(name: &str, layer_b: &str) -> bool {
+    !layer_b.trim().is_empty() && name.trim().eq_ignore_ascii_case(layer_b.trim())
+}
+
 /// Column widths: star, slot, name, Layer B, compare.
 fn columns(width: f32, compare: bool) -> [f32; 5] {
     let fav = 30.0;
@@ -573,13 +578,13 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
                 }
                 x += cols[0];
 
-                // Slot.
+                // Slot: muted, so the names lead.
                 painter.with_clip_rect(cell(x, cols[1])).text(
                     Pos2::new(x + PAD, y),
                     Align2::LEFT_CENTER,
                     &row.location,
                     style::mono(style::TABLE),
-                    text_colour,
+                    if selected { p.on_accent } else { p.muted },
                 );
                 x += cols[1];
 
@@ -705,11 +710,15 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
                 x += cols[2];
 
                 // Layer B.
+                // A Layer B named as the patch is shown faintly, so the patches whose Layer B
+                // is another sound stand out.
                 let layer_b = cell(x, cols[3]);
-                let colour = if selected {
-                    p.on_accent.gamma_multiply(0.8)
-                } else {
-                    p.muted
+                let same = layer_b_same(&row.name, &row.layer_b);
+                let colour = match (selected, same) {
+                    (true, false) => p.on_accent.gamma_multiply(0.8),
+                    (true, true) => p.on_accent.gamma_multiply(0.5),
+                    (false, false) => p.muted,
+                    (false, true) => p.muted.gamma_multiply(0.45),
                 };
                 painter.with_clip_rect(layer_b).text(
                     Pos2::new(x + PAD, y),
@@ -841,6 +850,14 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layer_b_named_as_the_patch() {
+        assert!(layer_b_same("Velvet Sweep", "Velvet Sweep"));
+        assert!(layer_b_same("Velvet Sweep ", " velvet sweep"));
+        assert!(!layer_b_same("Velvet Sweep", "Basic Program B"));
+        assert!(!layer_b_same("", ""));
+    }
 
     fn row(key: &str, name: &str, read: bool) -> Row {
         Row {

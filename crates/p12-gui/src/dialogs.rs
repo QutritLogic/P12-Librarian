@@ -16,7 +16,7 @@ use crate::plan::{
     self, ALL_BANKS, MAX_NAME_LENGTH, PROGRAMS_PER_BANK, Pairs, STARTER_TAGS, USER_BANKS,
 };
 use crate::settings::{Font, Rearrange};
-use crate::style::{self, add_button, button};
+use crate::style::{self, add_button, add_primary, button};
 use crate::tags::clean_tag;
 use crate::themes::{self, Palette};
 
@@ -529,6 +529,41 @@ fn texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Option<TextureHandl
 
 pub const ICON: &[u8] = include_bytes!("../../../app/src-tauri/icons/128x128@2x.png");
 const STUDIO_PHOTO: &[u8] = include_bytes!("../../../app/src/assets/prophet12-studio.webp");
+const MARK_ON_DARK: &[u8] = include_bytes!("../assets/brand/mark-dark@4x.png");
+const MARK_ON_LIGHT: &[u8] = include_bytes!("../assets/brand/mark-light@4x.png");
+
+/// Whether a background is dark, by its relative luminance (sRGB, WCAG).
+fn is_dark(c: Color32) -> bool {
+    let lin = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(c.r()) + 0.7152 * lin(c.g()) + 0.0722 * lin(c.b()) < 0.18
+}
+
+/// The QutritLogic mark (Ternary Wave), `height` points high, in the colours for the
+/// palette's background: Snow Storm and Frost on dark, Polar Night and blue on light.
+fn qutrit_mark(ui: &mut Ui, p: &Palette, height: f32) {
+    let (name, bytes) = if is_dark(p.bg) {
+        ("mark-on-dark", MARK_ON_DARK)
+    } else {
+        ("mark-on-light", MARK_ON_LIGHT)
+    };
+    if let Some(mark) = texture(ui.ctx(), name, bytes) {
+        // The trace fills x 8–112 and y 26–94 of the mark's 120-unit square.
+        let uv = Rect::from_min_max(
+            Pos2::new(8.0 / 120.0, 26.0 / 120.0),
+            Pos2::new(112.0 / 120.0, 94.0 / 120.0),
+        );
+        let size = Vec2::new(height * 104.0 / 68.0, height);
+        ui.add(egui::Image::new((mark.id(), size)).uv(uv))
+            .on_hover_text("QutritLogic");
+    }
+}
 
 // ───────────────────────────── About and texts ─────────────────────────────
 
@@ -546,75 +581,94 @@ fn about(ctx: &egui::Context, app: &mut App) -> bool {
     let p = app.palette;
     let mut close_clicked = false;
     let mut link = None;
+    let mut open = None;
     let (_, close) = modal(ctx, &p, "About", 480.0, |ui| {
+        ui.spacing_mut().item_spacing.y = 16.0;
+        studio_photo(ui);
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.spacing_mut().item_spacing.x = 14.0;
             if let Some(icon) = texture(ctx, "icon", ICON) {
-                ui.add(egui::Image::new((icon.id(), Vec2::splat(72.0))));
+                ui.add(egui::Image::new((icon.id(), Vec2::splat(52.0))));
             }
             ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new("P12 Librarian").font(style::bold(18.0)));
-                ui.label(style::muted(
-                    "Patch librarian for the Sequential Prophet 12",
-                    &p,
-                ));
-                ui.label(style::muted(
-                    format!("Version {}", env!("CARGO_PKG_VERSION")),
-                    &p,
-                ));
-                ui.label(style::muted(
-                    "Made by Daniel Sandberg (QutritLogic) and Claude (Anthropic)",
-                    &p,
-                ));
+                ui.spacing_mut().item_spacing.y = 3.0;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    ui.label(
+                        RichText::new("P12 Librarian")
+                            .font(style::bold(18.0))
+                            .color(p.text),
+                    );
+                    ui.label(style::muted(env!("CARGO_PKG_VERSION"), &p));
+                });
+                ui.add(
+                    egui::Label::new(style::muted("Patch librarian for the Prophet 12", &p)).wrap(),
+                );
             });
         });
-        ui.label(
-            "Back up, browse and restore programs on a Sequential Prophet 12 over MIDI SysEx.",
-        );
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 4.0;
-            if let Some(photo) = texture(ctx, "studio", STUDIO_PHOTO) {
-                let width = ui.available_width();
-                let size = Vec2::new(width, width / 3.0);
-                ui.add(egui::Image::new((photo.id(), size)).corner_radius(6));
-            }
-            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                ui.label(style::muted("Prophet 12 in Daniel Sandberg's studio", &p).size(style::TINY));
-            });
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
             paragraph(
                 ui,
-                "The **Prophet 12** was designed by **Dave Smith Instruments (DSI)**, founded by Dave Smith, and released in 2013. The company is now called Sequential.",
+                "The **Prophet 12** was designed by **Dave Smith Instruments** and released in 2013. The company is now called Sequential: ",
                 style::BODY,
                 p.text,
             );
-            if ui.link("Prophet 12 on sequential.com ↗").on_hover_text(PRODUCT_PAGE).clicked() {
+            if ui
+                .link(RichText::new("sequential.com").size(style::BODY))
+                .on_hover_text(PRODUCT_PAGE)
+                .clicked()
+            {
                 link = Some(PRODUCT_PAGE.to_string());
             }
         });
-        ui.horizontal(|ui| {
-            ui.label(style::muted("Contact:", &p).size(style::SMALL));
-            if ui
-                .link(RichText::new(EMAIL).size(style::SMALL))
-                .on_hover_text(format!("Email {EMAIL}"))
-                .clicked()
-            {
-                link = Some(format!("mailto:{EMAIL}"));
-            }
+        ui.separator();
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.vertical(|ui| {
+                ui.add_space(3.0);
+                qutrit_mark(ui, &p, 14.0);
+            });
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(
+                            "Made by Daniel Sandberg (QutritLogic) and Claude (Anthropic)",
+                        )
+                        .color(p.text),
+                    )
+                    .wrap(),
+                );
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 16.0;
+                    if ui
+                        .link(EMAIL)
+                        .on_hover_text(format!("Email {EMAIL}"))
+                        .clicked()
+                    {
+                        link = Some(format!("mailto:{EMAIL}"));
+                    }
+                    if ui.link("qutrit.se").on_hover_text(WEBSITE).clicked() {
+                        link = Some(WEBSITE.to_string());
+                    }
+                });
+            });
         });
-        for text in [
-            "Built with Rust, egui and midir.",
-            "Themes after Dracula, Catppuccin, Tokyo Night, Gruvbox, One Dark Pro, Rosé Pine, Kanagawa, Everforest and Solarized, and 30 from kitty-themes (MIT). Fonts: Fira Code, JetBrains Mono and Hack Nerd Fonts (OFL / MIT). See Help → Licences.",
-            "Not affiliated with Sequential or Dave Smith Instruments. Prophet 12 is a trademark of its owner.",
-            "Free and open source under the MIT License; the source code is on GitHub. Provided as is, without warranty; use at your own risk. See Help → Licences and Help → Disclaimer.",
-        ] {
-            style::note(ui, text, &p);
-        }
+        style::note(
+            ui,
+            "MIT License, without warranty. Not affiliated with Sequential or Dave Smith Instruments; Prophet 12 is a trademark of its owner.",
+            &p,
+        );
         buttons(
             ui,
             |ui| {
-                if ui.link("Website").on_hover_text(WEBSITE).clicked() {
-                    link = Some(WEBSITE.to_string());
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if ui.add(button("Licences", false, &p)).clicked() {
+                    open = Some(Dialog::licences());
+                }
+                if ui.add(button("Disclaimer", false, &p)).clicked() {
+                    open = Some(Dialog::disclaimer(false));
                 }
             },
             |ui| {
@@ -628,7 +682,39 @@ fn about(ctx: &egui::Context, app: &mut App) -> bool {
     if let Some(target) = link {
         open_link(app, &target);
     }
+    if let Some(dialog) = open {
+        app.dialog = Some(dialog);
+        return false;
+    }
     !(close || close_clicked)
+}
+
+/// The Prophet 12 in Daniel Sandberg's studio, across the dialog, with its caption on the photo.
+fn studio_photo(ui: &mut Ui) {
+    let Some(photo) = texture(ui.ctx(), "studio", STUDIO_PHOTO) else {
+        return;
+    };
+    let width = ui.available_width();
+    let response =
+        ui.add(egui::Image::new((photo.id(), Vec2::new(width, width / 3.0))).corner_radius(6));
+    let caption = "Prophet 12 in my studio";
+    let at = response.rect.right_bottom() + Vec2::new(-10.0, -8.0);
+    let font = style::body(style::TINY);
+    let painter = ui.painter();
+    painter.text(
+        at + Vec2::new(0.0, 1.0),
+        Align2::RIGHT_BOTTOM,
+        caption,
+        font.clone(),
+        Color32::from_black_alpha(200),
+    );
+    painter.text(
+        at,
+        Align2::RIGHT_BOTTOM,
+        caption,
+        font,
+        Color32::from_white_alpha(225),
+    );
 }
 
 const DISCLAIMER: &str = include_str!("../../../DISCLAIMER.md");
@@ -689,7 +775,7 @@ fn disclaimer(ctx: &egui::Context, app: &mut App, accept: bool, agreed: &mut boo
             |ui| {
                 if accept {
                     let tip = if *agreed { "" } else { "Tick the box first" };
-                    if add_button(ui, *agreed, button("I agree", true, &p), tip).clicked() {
+                    if add_primary(ui, *agreed, "I agree", &p, tip).clicked() {
                         app.accept_disclaimer();
                         done = true;
                     }
@@ -1404,8 +1490,7 @@ fn write(ctx: &egui::Context, app: &mut App, state: &mut WriteState) -> bool {
                 let tip = problem
                     .as_deref()
                     .unwrap_or("Back up the target slots, write the patches and verify them");
-                confirm =
-                    add_button(ui, problem.is_none(), button("Write", true, &p), tip).clicked();
+                confirm = add_primary(ui, problem.is_none(), "Write", &p, tip).clicked();
                 cancel = ui
                     .button("Cancel")
                     .on_hover_text("Close without writing anything (Esc)")
@@ -1552,7 +1637,7 @@ fn rename(ctx: &egui::Context, app: &mut App, state: &mut RenameState) -> bool {
                 } else {
                     "Apply the new names (Enter)"
                 };
-                if add_button(ui, !invalid && changed > 0, button(label, true, &p), tip).clicked() {
+                if add_primary(ui, !invalid && changed > 0, label, &p, tip).clicked() {
                     confirm = true;
                 }
                 cancel = ui
@@ -2993,5 +3078,24 @@ fn preview_row(ui: &mut Ui, p: &Palette, width: f32, row: &PreviewRow) {
                 x = pill.right();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The mark's colours follow the background: every built-in theme agrees with its own
+    /// light or dark flag, and the Nord colours fall on the right sides.
+    #[test]
+    fn mark_follows_background() {
+        for (id, _) in themes::BUILT_IN {
+            for dark in [false, true] {
+                let p = Palette::built_in(id, dark).unwrap();
+                assert_eq!(is_dark(p.bg), p.dark, "{id}");
+            }
+        }
+        assert!(is_dark(Color32::from_rgb(0x2E, 0x34, 0x40)));
+        assert!(!is_dark(Color32::from_rgb(0xEC, 0xEF, 0xF4)));
     }
 }

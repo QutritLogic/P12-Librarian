@@ -14,6 +14,38 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-20
+
+The QutritLogic logo in Help → About and the user guide is the new one, the app icon is drawn
+in Nord colours, the patch lists are easier to read, the MIDI connection moves into the menu bar
+once connected, Help → About is simpler, and the user guide is in Nord colours.
+
+### Changed
+
+- The user guide's cover and About section show the new QutritLogic logo (Ternary Wave), and
+  Help → About shows its mark beside the credit, in light or dark colours to suit the theme.
+- The app icon keeps its piano keys and red bookmark, drawn flat in Nord colours: a dark
+  slate tile, light keys and a softer red, like Qommander's icon.
+- In the patch lists, the slot column is dimmer so the names lead, and a Layer B with the same
+  name as the patch is shown faintly, so programs whose Layer B is another sound stand out.
+- The Factory bank tabs are dimmer and set a little apart from the User banks.
+- The Prophet 12 pane's buttons at the bottom are the same as the File pane's: Save as separate
+  files is in the right-click menu, and the selection count is no longer shortened to "0 selec…"
+  in a narrow window.
+- Once connected, the row with the MIDI ports goes away: the synth and its OS version sit at the
+  right of the menu bar, and clicking them shows the ports, Rescan MIDI ports and Disconnect.
+  The patch last auditioned is shown there too.
+- Buttons in the accent colour are kept for what you'll do next: Connect, Write to synth…,
+  Write and the like are drawn as ordinary buttons while they can't be used, and Back up all…
+  is an ordinary button.
+- The user guide is in Nord colours, like Qommander's: Polar Night text, Frost headings and
+  links, Snow Storm key caps and code, and callouts with a coloured stripe.
+- The user guide's tested setup no longer lists Linux Mint.
+- Help → About is simpler: the studio photo with its caption on it, the app and its version,
+  one sentence on the Prophet 12, who made it with links to email and the website, one line on
+  the licence, and buttons for Licences and Disclaimer. The credits for themes and fonts are
+  in Help → Licences.
+
 ## [2.0.0] - 2026-12-19
 
 The app is now drawn with egui instead of a web view. It looks and works as before, keeps your
@@ -270,7 +302,9 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/QutritLogic/P12-Librarian/compare/v2.0.0...v2.1.0
+[2.0.0]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.2...v2.0.0
 [1.1.2]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/QutritLogic/P12-Librarian/compare/v1.0.1...v1.1.0
