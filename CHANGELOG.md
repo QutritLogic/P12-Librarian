@@ -16,13 +16,17 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [2.0.1] - 2026-12-20
 
-The QutritLogic logo in Help → About and the user guide is the new one. No other changes to
-features or behaviour.
+The QutritLogic logo in Help → About and the user guide is the new one, and Help → About is
+simpler. No other changes to features or behaviour.
 
 ### Changed
 
 - The user guide's cover and About section show the new QutritLogic logo (Ternary Wave), and
   Help → About shows its mark beside the credit, in light or dark colours to suit the theme.
+- Help → About is simpler: the studio photo with its caption on it, the app and its version,
+  one sentence on the Prophet 12, who made it with links to email and the website, one line on
+  the licence, and buttons for Licences and Disclaimer. The credits for themes and fonts are
+  in Help → Licences.
 
 ## [2.0.0] - 2026-12-19
 
