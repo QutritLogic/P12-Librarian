@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # Rebuilds the app icons in app/src-tauri/icons/ from icon.svg (48 px and up) and
 # icon-16.svg, icon-24.svg and icon-32.svg (drawn on the pixel grid so they stay sharp).
-# Needs inkscape, ImageMagick (convert) and the app's npm dependencies.
+# Needs inkscape or rsvg-convert (librsvg), ImageMagick (convert) and the app's npm dependencies.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 icons=$(dirname "$here")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-render() { inkscape "$here/$1" -w "$2" -h "$2" -o "$3" 2>/dev/null; }
+if command -v inkscape >/dev/null; then
+  render() { inkscape "$here/$1" -w "$2" -h "$2" -o "$3" 2>/dev/null; }
+else
+  render() { rsvg-convert -w "$2" -h "$2" "$here/$1" -o "$3"; }
+fi
 
 render icon.svg 1024 "$tmp/icon-1024.png"
 (cd "$icons/../.." && npx tauri icon "$tmp/icon-1024.png" -o "$tmp/out" >/dev/null 2>&1)
