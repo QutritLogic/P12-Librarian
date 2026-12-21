@@ -13,7 +13,7 @@ macOS release, but it builds on macOS from source ([docs/macos.md](docs/macos.md
 
 - **Download:** <https://qutrit.se/p12-librarian/> (Linux `.deb`, Arch package and AppImage, Windows
   installer)
-- **User guide:** [PDF](app/src-tauri/resources/user-guide.pdf), also in the app (F1)
+- **User guide:** [PDF](docs/user-guide.pdf), also in the app (F1)
 - **Changes:** [CHANGELOG.md](CHANGELOG.md)
 - **Contact:** qutritlogic@proton.me
 
@@ -33,9 +33,8 @@ crates/
   p12-cli/    the `p12` command-line tool
   p12-sim/    a simulated Prophet 12 on virtual MIDI ports, for testing without the synth
   p12-gui/    the app, drawn with egui (released from 2.0.0)
-app/          the earlier web-view app, released up to 1.1.2 (no longer released)
-  src-tauri/  Tauri 2 backend (Rust, uses p12-core + p12-midi)
-  src/        Svelte 5 + TypeScript frontend
+assets/       icons, fonts, brand images and colour themes built into the app
+docs/         user guide (Typst), macOS build notes
 ```
 
 ## The app
@@ -134,25 +133,12 @@ Redistributable. The NSIS script is `packaging/windows/installer.nsi`.
 
 The installer is unsigned, so Windows SmartScreen warns before running it.
 
-`cargo build` / `cargo test` at the workspace root build only the libraries and the
-CLI, so they work without the webkit packages.
-
 ### macOS (built from source, not released)
 
 See [docs/macos.md](docs/macos.md): prerequisites for macOS 11 Big Sur and newer, building, and
 testing with the simulator. I don't build or test for macOS. Anyone may build it and share
 their builds under the MIT License, and pull requests that improve it on macOS are welcome.
 Contributions are accepted under the same licence; see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-### The earlier web-view app (Tauri)
-
-`app/` holds the app as released up to 1.1.2: a Tauri 2 backend with a Svelte frontend. It uses
-the same settings, tags and themes. It's no longer released or packaged; to run it:
-
-```bash
-sudo apt install libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev libasound2-dev
-cd app && npm install && npm run tauri dev
-```
 
 ### Testing without the synth
 
@@ -215,7 +201,7 @@ The PDF user guide (opened with F1 in the app) is written in [Typst](https://typ
 
 ```bash
 cargo install --locked typst-cli   # once
-docs/build.sh                      # writes app/src-tauri/resources/user-guide.pdf
+docs/build.sh                      # writes docs/user-guide.pdf
 ```
 
 `build.sh` gives typst only a fixed set of fonts, so the PDF is the same on every system: the

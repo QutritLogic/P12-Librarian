@@ -1,6 +1,6 @@
 //! The look: fonts, the theme's colours on egui's widgets, and the few
 //! widgets drawn the same way in many places (primary and toggle buttons,
-//! tag pills, muted text). Sizes follow the Tauri app's CSS in pixels.
+//! tag pills, muted text). Sizes are in pixels.
 
 use std::sync::Arc;
 
@@ -100,14 +100,12 @@ pub fn body(size: f32) -> FontId {
 
 const FIRA: &[u8] = include_bytes!("../assets/fonts/fira-code/FiraCode-Regular.ttf");
 const FIRA_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/fira-code/FiraCode-SemiBold.ttf");
-const JETBRAINS: &[u8] = include_bytes!(
-    "../../../app/src/assets/fonts/jetbrains-mono/JetBrainsMonoNerdFont-Regular.ttf"
-);
-const JETBRAINS_SEMIBOLD: &[u8] = include_bytes!(
-    "../../../app/src/assets/fonts/jetbrains-mono/JetBrainsMonoNerdFont-SemiBold.ttf"
-);
-const HACK: &[u8] = include_bytes!("../../../app/src/assets/fonts/hack/HackNerdFont-Regular.ttf");
-const HACK_BOLD: &[u8] = include_bytes!("../../../app/src/assets/fonts/hack/HackNerdFont-Bold.ttf");
+const JETBRAINS: &[u8] =
+    include_bytes!("../../../assets/fonts/jetbrains-mono/JetBrainsMonoNerdFont-Regular.ttf");
+const JETBRAINS_SEMIBOLD: &[u8] =
+    include_bytes!("../../../assets/fonts/jetbrains-mono/JetBrainsMonoNerdFont-SemiBold.ttf");
+const HACK: &[u8] = include_bytes!("../../../assets/fonts/hack/HackNerdFont-Regular.ttf");
+const HACK_BOLD: &[u8] = include_bytes!("../../../assets/fonts/hack/HackNerdFont-Bold.ttf");
 
 /// The fonts for `font`, or for the desktop's font when `use_desktop` and it is given: it first
 /// in every family, then Hack and egui's own fonts for characters it lacks (★, ⇄ and the like).
@@ -360,7 +358,7 @@ pub fn list_frame(p: &Palette) -> egui::Frame {
         .inner_margin(Margin::same(1))
 }
 
-/// Outlines a focused text field in the accent colour, as the Tauri app does;
+/// Outlines a focused text field in the accent colour;
 /// egui would use the selection's text colour.
 pub fn focus_ring(ui: &Ui, response: &egui::Response, p: &Palette) {
     if response.has_focus() {

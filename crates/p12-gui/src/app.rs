@@ -1894,7 +1894,7 @@ impl App {
     /// Opens the user guide in the desktop's PDF viewer: the copy in the binary,
     /// written to the cache folder first.
     pub fn open_user_guide(&mut self) {
-        const GUIDE: &[u8] = include_bytes!("../../../app/src-tauri/resources/user-guide.pdf");
+        const GUIDE: &[u8] = include_bytes!("../../../docs/user-guide.pdf");
         let result = dirs::cache_dir()
             .map(|d| d.join("app.p12librarian"))
             .ok_or_else(|| "No cache folder for the user guide".to_string())

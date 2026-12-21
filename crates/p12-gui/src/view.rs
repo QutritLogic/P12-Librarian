@@ -1472,7 +1472,7 @@ fn ellipsize(text: &str, max: usize) -> String {
 /// A row with `part(ui, false)` at the left and `part(ui, true)` at the right edge. When the
 /// two don't fit side by side (as measured the frame before), the right part goes on a line of
 /// its own below, still at the right, and wraps itself if it is still too wide, as the rows
-/// of the Tauri app wrap.
+/// of earlier versions wrap.
 fn split_row(ui: &mut Ui, id: &str, mut part: impl FnMut(&mut Ui, bool)) {
     let key = Id::unique(("split-row", id));
     let needed: f32 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(0.0);

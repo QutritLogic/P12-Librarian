@@ -21,7 +21,7 @@ install -Dm755 target/linux/release/p12 "$root/usr/bin/p12"
 strip --strip-unneeded "$root/usr/bin/p12-librarian" "$root/usr/bin/p12"
 install -Dm644 packaging/linux/p12-librarian.desktop "$root/usr/share/applications/P12 Librarian.desktop"
 
-icons=app/src-tauri/icons
+icons=assets/icons
 for size in 32 64 128; do
   install -Dm644 "$icons/${size}x${size}.png" "$root/usr/share/icons/hicolor/${size}x${size}/apps/p12-librarian.png"
 done
@@ -32,8 +32,8 @@ doc=$root/usr/share/doc/p12-librarian
 install -Dm644 -t "$doc" LICENSE DISCLAIMER.md THIRD-PARTY-NOTICES.md
 install -Dm644 licenses/rust.md "$doc/licenses/rust.md"
 install -Dm644 crates/p12-gui/assets/fonts/fira-code/OFL.txt "$doc/fonts/FiraCode-OFL.txt"
-install -Dm644 app/src/assets/fonts/jetbrains-mono/OFL.txt "$doc/fonts/JetBrainsMono-OFL.txt"
-install -Dm644 app/src/assets/fonts/hack/LICENSE.md "$doc/fonts/Hack-LICENSE.md"
+install -Dm644 assets/fonts/jetbrains-mono/OFL.txt "$doc/fonts/JetBrainsMono-OFL.txt"
+install -Dm644 assets/fonts/hack/LICENSE.md "$doc/fonts/Hack-LICENSE.md"
 
 # The newest glibc symbol version the binaries use.
 glibc=$(objdump -T "$root/usr/bin/p12-librarian" "$root/usr/bin/p12" |

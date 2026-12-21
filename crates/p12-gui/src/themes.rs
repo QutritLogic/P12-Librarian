@@ -1,5 +1,4 @@
-//! Colour themes: the built-in ones (`BUILT_IN_COLOURS`, the same as in the Tauri app's
-//! `app.css`), kitty terminal themes that come with the app (`themes/*.conf`), and the user's own
+//! Colour themes: the built-in ones (`BUILT_IN_COLOURS`, as in versions up to 1.1.2), kitty terminal themes that come with the app (`themes/*.conf`), and the user's own
 //! from the `themes` folder in the app's config directory:
 //!
 //! - `*.toml`: the app's format (`docs/user-guide.typ`, "Your own themes"). Only `text`,
@@ -7,7 +6,7 @@
 //!   theme files use the same format and work as they are.
 //! - `*.conf`: a kitty terminal theme as it is (background, foreground, color0–15).
 //!
-//! Each theme is a `Palette` of twelve colours, named after the CSS variables of the Tauri app,
+//! Each theme is a `Palette` of twelve colours, named as in versions up to 1.1.2,
 //! which theme files are also saved with. Colours a theme leaves out are mixed by the rules the built-in kitty themes were
 //! made by, and lifted until text on them is readable; colours it sets are kept as they are,
 //! with a note when text in them is hard to read. The folder is watched, so a saved file shows
@@ -39,7 +38,7 @@ pub const BUILT_IN: [(&str, &str); 11] = [
     ("solarized-dark", "Solarized Dark"),
 ];
 
-/// The colours of the built-in themes, as in the Tauri app's app.css, in `KEYS` order: bg,
+/// The colours of the built-in themes, as in versions up to 1.1.2, in `KEYS` order: bg,
 /// surface, surface-2, hover, border, text, muted, accent, on-accent, ok, danger, highlight.
 /// "system" is light or dark, following the desktop.
 const BUILT_IN_COLOURS: [(&str, bool, [u32; 12]); 12] = [
@@ -157,7 +156,7 @@ const BUILT_IN_COLOURS: [(&str, bool, [u32; 12]); 12] = [
     ),
 ];
 
-/// The colours of a theme: the twelve the Tauri app sets as CSS variables.
+/// The colours of a theme: the twelve that make up a theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub dark: bool,
@@ -392,152 +391,152 @@ const BUNDLED: &[(&str, &str, &str)] = &[
     (
         "adwaita_light",
         "Adwaita Light",
-        include_str!("../../../app/src-tauri/themes/adwaita_light.conf"),
+        include_str!("../../../assets/themes/adwaita_light.conf"),
     ),
     (
         "Alabaster",
         "Alabaster",
-        include_str!("../../../app/src-tauri/themes/Alabaster.conf"),
+        include_str!("../../../assets/themes/Alabaster.conf"),
     ),
     (
         "Carbonfox",
         "Carbonfox",
-        include_str!("../../../app/src-tauri/themes/Carbonfox.conf"),
+        include_str!("../../../assets/themes/Carbonfox.conf"),
     ),
     (
         "Catppuccin-Frappe",
         "Catppuccin Frappé",
-        include_str!("../../../app/src-tauri/themes/Catppuccin-Frappe.conf"),
+        include_str!("../../../assets/themes/Catppuccin-Frappe.conf"),
     ),
     (
         "Catppuccin-Macchiato",
         "Catppuccin Macchiato",
-        include_str!("../../../app/src-tauri/themes/Catppuccin-Macchiato.conf"),
+        include_str!("../../../assets/themes/Catppuccin-Macchiato.conf"),
     ),
     (
         "Cobalt2",
         "Cobalt2",
-        include_str!("../../../app/src-tauri/themes/Cobalt2.conf"),
+        include_str!("../../../assets/themes/Cobalt2.conf"),
     ),
     (
         "Dawnfox",
         "Dawnfox",
-        include_str!("../../../app/src-tauri/themes/Dawnfox.conf"),
+        include_str!("../../../assets/themes/Dawnfox.conf"),
     ),
     (
         "Dayfox",
         "Dayfox",
-        include_str!("../../../app/src-tauri/themes/Dayfox.conf"),
+        include_str!("../../../assets/themes/Dayfox.conf"),
     ),
     (
         "Doom_One",
         "Doom One",
-        include_str!("../../../app/src-tauri/themes/Doom_One.conf"),
+        include_str!("../../../assets/themes/Doom_One.conf"),
     ),
     (
         "everforest_light_medium",
         "Everforest Light",
-        include_str!("../../../app/src-tauri/themes/everforest_light_medium.conf"),
+        include_str!("../../../assets/themes/everforest_light_medium.conf"),
     ),
     (
         "flexoki_dark",
         "Flexoki Dark",
-        include_str!("../../../app/src-tauri/themes/flexoki_dark.conf"),
+        include_str!("../../../assets/themes/flexoki_dark.conf"),
     ),
     (
         "flexoki_light",
         "Flexoki Light",
-        include_str!("../../../app/src-tauri/themes/flexoki_light.conf"),
+        include_str!("../../../assets/themes/flexoki_light.conf"),
     ),
     (
         "GitHub_Dark",
         "GitHub Dark",
-        include_str!("../../../app/src-tauri/themes/GitHub_Dark.conf"),
+        include_str!("../../../assets/themes/GitHub_Dark.conf"),
     ),
     (
         "GitHub_Dark_Dimmed",
         "GitHub Dark Dimmed",
-        include_str!("../../../app/src-tauri/themes/GitHub_Dark_Dimmed.conf"),
+        include_str!("../../../assets/themes/GitHub_Dark_Dimmed.conf"),
     ),
     (
         "GitHub_Light",
         "GitHub Light",
-        include_str!("../../../app/src-tauri/themes/GitHub_Light.conf"),
+        include_str!("../../../assets/themes/GitHub_Light.conf"),
     ),
     (
         "gruvbox-dark-hard",
         "Gruvbox Dark Hard",
-        include_str!("../../../app/src-tauri/themes/gruvbox-dark-hard.conf"),
+        include_str!("../../../assets/themes/gruvbox-dark-hard.conf"),
     ),
     (
         "gruvbox-light",
         "Gruvbox Light",
-        include_str!("../../../app/src-tauri/themes/gruvbox-light.conf"),
+        include_str!("../../../assets/themes/gruvbox-light.conf"),
     ),
     (
         "GruvboxMaterialDarkMedium",
         "Gruvbox Material Dark",
-        include_str!("../../../app/src-tauri/themes/GruvboxMaterialDarkMedium.conf"),
+        include_str!("../../../assets/themes/GruvboxMaterialDarkMedium.conf"),
     ),
     (
         "GruvboxMaterialLightMedium",
         "Gruvbox Material Light",
-        include_str!("../../../app/src-tauri/themes/GruvboxMaterialLightMedium.conf"),
+        include_str!("../../../assets/themes/GruvboxMaterialLightMedium.conf"),
     ),
     (
         "kanagawa_dragon",
         "Kanagawa Dragon",
-        include_str!("../../../app/src-tauri/themes/kanagawa_dragon.conf"),
+        include_str!("../../../assets/themes/kanagawa_dragon.conf"),
     ),
     (
         "kanagawa_light",
         "Kanagawa Lotus",
-        include_str!("../../../app/src-tauri/themes/kanagawa_light.conf"),
+        include_str!("../../../assets/themes/kanagawa_light.conf"),
     ),
     (
         "night_owl",
         "Night Owl",
-        include_str!("../../../app/src-tauri/themes/night_owl.conf"),
+        include_str!("../../../assets/themes/night_owl.conf"),
     ),
     (
         "Nightfox",
         "Nightfox",
-        include_str!("../../../app/src-tauri/themes/Nightfox.conf"),
+        include_str!("../../../assets/themes/Nightfox.conf"),
     ),
     (
         "OneHalfLight",
         "One Half Light",
-        include_str!("../../../app/src-tauri/themes/OneHalfLight.conf"),
+        include_str!("../../../assets/themes/OneHalfLight.conf"),
     ),
     (
         "PaperColor_light",
         "PaperColor Light",
-        include_str!("../../../app/src-tauri/themes/PaperColor_light.conf"),
+        include_str!("../../../assets/themes/PaperColor_light.conf"),
     ),
     (
         "Solarized_Light",
         "Solarized Light",
-        include_str!("../../../app/src-tauri/themes/Solarized_Light.conf"),
+        include_str!("../../../assets/themes/Solarized_Light.conf"),
     ),
     (
         "tokyo_night_day",
         "Tokyo Night Day",
-        include_str!("../../../app/src-tauri/themes/tokyo_night_day.conf"),
+        include_str!("../../../assets/themes/tokyo_night_day.conf"),
     ),
     (
         "tokyo_night_moon",
         "Tokyo Night Moon",
-        include_str!("../../../app/src-tauri/themes/tokyo_night_moon.conf"),
+        include_str!("../../../assets/themes/tokyo_night_moon.conf"),
     ),
     (
         "tokyo_night_storm",
         "Tokyo Night Storm",
-        include_str!("../../../app/src-tauri/themes/tokyo_night_storm.conf"),
+        include_str!("../../../assets/themes/tokyo_night_storm.conf"),
     ),
     (
         "VSCode_Dark",
         "VS Code Dark",
-        include_str!("../../../app/src-tauri/themes/VSCode_Dark.conf"),
+        include_str!("../../../assets/themes/VSCode_Dark.conf"),
     ),
 ];
 

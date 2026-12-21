@@ -29,15 +29,14 @@ MIT License, by **Qutrit** (qutritlogic@proton.me) at <https://qutrit.se>. Start
   `## [Unreleased]` in `CHANGELOG.md`, in the same commit, under Added / Changed / Fixed /
   Removed. Developer-only changes (simulator, build scripts, refactoring) don't.
 - **User guide.** When behaviour changes, update `docs/user-guide.typ` too. `docs/build.sh`
-  rebuilds `app/src-tauri/resources/user-guide.pdf` (needs the `typst` CLI); if you can't run it,
+  rebuilds `docs/user-guide.pdf` (needs the `typst` CLI); if you can't run it,
   say so in the pull request.
 - **Wording.** Plain, factual, British spelling (favourite, colour, licence), as in the existing
   UI and guide. No marketing language.
 
 ## Safety: the app writes to a real synth
 
-- Every change on the synth goes through `write_and_verify` in `crates/p12-gui/src/backend.rs`
-  (and `app/src-tauri/src/commands.rs` in the earlier app):
+- Every change on the synth goes through `write_and_verify` in `crates/p12-gui/src/backend.rs`:
   it backs up the target slots first (a restore point), writes, then reads every slot back and
   compares. Don't add a write path that skips it.
 - The Factory banks (F1–F4) are never written; only U1–U4.
@@ -52,12 +51,10 @@ crates/p12-core/   protocol only, no I/O: 7-in-8 packing, Program, Message, .syx
 crates/p12-midi/   midir transport: ports, request/reply with timeout, throttled writes
 crates/p12-cli/    the `p12` command-line tool (Linux only in releases)
 crates/p12-sim/    simulated Prophet 12 on virtual MIDI ports (macOS, Linux)
-crates/p12-gui/    the app, drawn with egui (released from 2.0.0): backend.rs mirrors commands.rs,
+crates/p12-gui/    the app, drawn with egui (released from 2.0.0): backend.rs (synth operations),
                    app.rs (state), view.rs (main window), dialogs.rs, table.rs
-app/src-tauri/     the earlier app (released up to 1.1.2, no longer released), Tauri 2 backend:
-                   commands.rs (synth operations), settings.rs, tags.rs, menu.rs, sheet.rs
-app/src/           Svelte 5 (runes) + TypeScript frontend: App.svelte, lib/*.svelte, lib/api.ts
-docs/              user guide (Typst), macOS build notes
+assets/            icons, fonts, brand images and colour themes built into the app
+docs/              user guide (Typst; user-guide.pdf is built from it), macOS build notes
 ```
 
 SysEx details found by testing a real synth are in comments in `crates/p12-core/src/sysex.rs` and
@@ -67,10 +64,9 @@ differ.
 ## Checking a change
 
 ```bash
-cargo test --workspace          # libraries, CLI, simulator and app backend
+cargo test --workspace          # libraries, CLI, simulator and the app
 cargo clippy --workspace --all-targets
 cargo run --release -p p12-gui  # run the app (with p12-sim running in another terminal)
-cd app && npm run check         # earlier app only: Svelte / TypeScript type check
 ```
 
 Rust code uses edition 2024 (let-chains), so it needs Rust 1.88 or newer. Match the style of
@@ -80,7 +76,4 @@ neighbouring code.
 ## macOS
 
 The app isn't released for macOS; it's being built and tested there from source (see
-`docs/macos.md`). Expected differences, listed in that file, include shortcuts using Control
-instead of Command and the File menu appearing under the app's name. Fixes for these should
-keep Linux and Windows working as they do now (check `navigator.platform` or Tauri's OS info
-rather than changing the shortcuts everywhere).
+`docs/macos.md`). Fixes for macOS should keep Linux and Windows working as they do now.

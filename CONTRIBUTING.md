@@ -29,7 +29,6 @@ Before opening a pull request, run the same checks that run on GitHub for every 
 ```bash
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
-cd app && npm run check
 ```
 
 ## Pull requests
@@ -45,7 +44,7 @@ The maintainer may ask for changes, and decides what is merged and when it is re
 ### Rules for the code
 
 - **The synth comes first.** Every change on the synth goes through `write_and_verify` in
-  `app/src-tauri/src/commands.rs`: it backs up the target slots, writes, then reads every slot
+  `crates/p12-gui/src/backend.rs`: it backs up the target slots, writes, then reads every slot
   back and compares. Don't add a write path that skips it. The Factory banks (F1–F4) are never
   written.
 - **No network connections.** The app works offline: no update checks, telemetry, crash

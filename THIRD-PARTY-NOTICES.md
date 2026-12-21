@@ -6,13 +6,11 @@ nothing in its licence limits the rights these licences give you.
 
 ## Libraries
 
-The licences of the Rust and JavaScript libraries built into the app and the
-`p12` tool are listed in full in `licenses/rust.md` and
-`licenses/javascript.md` (in the app: Help → Licences; the Debian package
-installs them in `/usr/share/doc/p12-librarian/licenses/`). The five libraries
-under the Mozilla Public License 2.0 (cssparser, cssparser-macros, dtoa-short,
-option-ext and selectors) are used unmodified; their source code is available
-from crates.io.
+The licences of the Rust libraries built into the app and the
+`p12` tool are listed in full in `licenses/rust.md` (in the app: Help → Licences; the Debian package
+installs them in `/usr/share/doc/p12-librarian/licenses/`). The library
+under the Mozilla Public License 2.0 (option-ext) is used unmodified; its source code is
+available from crates.io.
 
 ## AppImage runtime
 
@@ -39,7 +37,7 @@ code, with its licences, is at the address above.
 
 The colours of these themes are taken from the theme files in
 [kitty-themes](https://github.com/kovidgoyal/kitty-themes) and their upstream projects,
-and adapted to the app (see `app/src/app.css`). Every theme listed here is licensed under the
+and adapted to the app (see `crates/p12-gui/src/themes.rs`). Every theme listed here is licensed under the
 MIT License, reproduced below.
 
 | Theme | Author | Upstream |
@@ -57,7 +55,7 @@ MIT License, reproduced below.
 ### Themes included as files
 
 These kitty theme files from [kitty-themes](https://github.com/kovidgoyal/kitty-themes) are included
-unchanged in `app/src-tauri/themes/` and built into the app, with their headers naming the author, licence
+unchanged in `assets/themes/` and built into the app, with their headers naming the author, licence
 and upstream; the app derives its colours from them when you choose them. All are under the MIT License
 (MIT/X11 included) and come under the licence text below.
 
@@ -125,8 +123,8 @@ are next to the font files, and the Debian package installs them in
 
 | Font | Copyright | Licence | Files |
 |---|---|---|---|
-| JetBrains Mono Nerd Font | Copyright 2020 The JetBrains Mono Project Authors | SIL Open Font License 1.1 | `app/src/assets/fonts/jetbrains-mono/` (`OFL.txt`) |
-| Hack Nerd Font | Copyright 2018 Source Foundry Authors; Bitstream Vera Sans Mono Copyright 2003 Bitstream Inc.; DejaVu changes in the public domain | MIT License and Bitstream Vera License | `app/src/assets/fonts/hack/` (`LICENSE.md`) |
+| JetBrains Mono Nerd Font | Copyright 2020 The JetBrains Mono Project Authors | SIL Open Font License 1.1 | `assets/fonts/jetbrains-mono/` (`OFL.txt`) |
+| Hack Nerd Font | Copyright 2018 Source Foundry Authors; Bitstream Vera Sans Mono Copyright 2003 Bitstream Inc.; DejaVu changes in the public domain | MIT License and Bitstream Vera License | `assets/fonts/hack/` (`LICENSE.md`) |
 | Fira Code | Copyright 2014-2020 The Fira Code Project Authors | SIL Open Font License 1.1 | via the `@fontsource/fira-code` package; the egui version uses the TrueType files in `crates/p12-gui/assets/fonts/fira-code/` (`OFL.txt`) |
 
 The egui version of the app (`crates/p12-gui`) also has egui's own fonts built in, unmodified,

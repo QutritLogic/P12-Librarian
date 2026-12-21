@@ -1,7 +1,6 @@
 #!/bin/sh
 # Regenerates licenses/rust.md, the licences of the Rust libraries built into
-# P12 Librarian and the p12 tool. Run by `npm run tauri build` before the
-# frontend is built; licenses/javascript.md is written by the frontend build.
+# P12 Librarian and the p12 tool.
 # Needs cargo-about: cargo install --locked cargo-about --features cli
 set -e
 cd "$(dirname "$0")/.."

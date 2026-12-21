@@ -40,15 +40,15 @@ install -Dm755 target/linux/release/p12-librarian-egui "$appdir/usr/bin/p12-libr
 strip --strip-unneeded "$appdir/usr/bin/p12-librarian"
 ln -s usr/bin/p12-librarian "$appdir/AppRun"
 install -Dm644 packaging/linux/p12-librarian.desktop "$appdir/p12-librarian.desktop"
-install -Dm644 app/src-tauri/icons/128x128@2x.png "$appdir/p12-librarian.png"
+install -Dm644 assets/icons/128x128@2x.png "$appdir/p12-librarian.png"
 ln -s p12-librarian.png "$appdir/.DirIcon"
 
 doc=$appdir/usr/share/doc/p12-librarian
 install -Dm644 -t "$doc" LICENSE DISCLAIMER.md THIRD-PARTY-NOTICES.md
 install -Dm644 licenses/rust.md "$doc/licenses/rust.md"
 install -Dm644 crates/p12-gui/assets/fonts/fira-code/OFL.txt "$doc/fonts/FiraCode-OFL.txt"
-install -Dm644 app/src/assets/fonts/jetbrains-mono/OFL.txt "$doc/fonts/JetBrainsMono-OFL.txt"
-install -Dm644 app/src/assets/fonts/hack/LICENSE.md "$doc/fonts/Hack-LICENSE.md"
+install -Dm644 assets/fonts/jetbrains-mono/OFL.txt "$doc/fonts/JetBrainsMono-OFL.txt"
+install -Dm644 assets/fonts/hack/LICENSE.md "$doc/fonts/Hack-LICENSE.md"
 
 # Extract-and-run, so appimagetool works without FUSE.
 appimage=$out/P12-Librarian_${version}_x86_64.AppImage
