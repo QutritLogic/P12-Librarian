@@ -1,5 +1,4 @@
-//! P12 Librarian, the egui version: a patch librarian for the Sequential
-//! Prophet 12, with the same design as the Tauri app.
+//! P12 Librarian: a patch librarian for the Sequential Prophet 12, drawn with egui.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

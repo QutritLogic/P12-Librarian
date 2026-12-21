@@ -1,5 +1,5 @@
 //! Settings: zoom, font, theme, audition and the rest. Saved as JSON in the app's config
-//! directory, in the same file and format as the Tauri app's.
+//! directory, in the same file and format as versions up to 1.1.2.
 
 use std::fs;
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ const ZOOM_STEPS: [f64; 9] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5];
 /// How many files File → Open recent lists.
 const MAX_RECENT_FILES: usize = 8;
 
-/// UI font. The serialized names are those of the Tauri app's settings.
+/// UI font. The serialized names are those of versions up to 1.1.2.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Font {
@@ -92,7 +92,7 @@ pub struct Settings {
     pub zoom: f64,
     pub font: Font,
     /// On Omarchy, use the desktop's monospace font instead of `font`. A field of its own, as
-    /// the Tauri app reads this file and doesn't know that font.
+    /// versions up to 1.1.2 read this file and don't know that font.
     pub omarchy_font: bool,
     /// A built-in theme's `data-theme` name, or a file theme's id (see `themes`).
     pub theme: String,

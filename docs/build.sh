@@ -28,5 +28,5 @@ for pattern in "Ubuntu:italic" \
   esac
 done
 
-typst compile --ignore-system-fonts --font-path "$fonts" --root .. user-guide.typ ../app/src-tauri/resources/user-guide.pdf
-echo "Wrote app/src-tauri/resources/user-guide.pdf"
+typst compile --ignore-system-fonts --font-path "$fonts" --root .. user-guide.typ user-guide.pdf
+echo "Wrote docs/user-guide.pdf"

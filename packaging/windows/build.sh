@@ -24,8 +24,8 @@ install -Dm644 "$out/$target/release/p12-librarian-egui.exe" "$stage/p12-librari
 install -Dm644 -t "$stage" LICENSE DISCLAIMER.md THIRD-PARTY-NOTICES.md
 install -Dm644 licenses/rust.md "$stage/licenses/rust.md"
 install -Dm644 crates/p12-gui/assets/fonts/fira-code/OFL.txt "$stage/fonts/FiraCode-OFL.txt"
-install -Dm644 app/src/assets/fonts/jetbrains-mono/OFL.txt "$stage/fonts/JetBrainsMono-OFL.txt"
-install -Dm644 app/src/assets/fonts/hack/LICENSE.md "$stage/fonts/Hack-LICENSE.md"
+install -Dm644 assets/fonts/jetbrains-mono/OFL.txt "$stage/fonts/JetBrainsMono-OFL.txt"
+install -Dm644 assets/fonts/hack/LICENSE.md "$stage/fonts/Hack-LICENSE.md"
 
 makensis -V2 -INPUTCHARSET UTF8 \
   "-DVERSION=$version" \

@@ -1,6 +1,5 @@
-//! The dialogs, each drawn as a modal window over the app like the Tauri
-//! app's: a title, the content, and buttons at the bottom right. Esc or a
-//! click outside closes them, except the disclaimer at first start.
+//! The dialogs, each drawn as a modal window over the app: a title, the content,
+//! and buttons at the bottom right. Esc or a click outside closes them, except the disclaimer at first start.
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
@@ -527,8 +526,8 @@ fn texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Option<TextureHandl
     Some(handle)
 }
 
-pub const ICON: &[u8] = include_bytes!("../../../app/src-tauri/icons/128x128@2x.png");
-const STUDIO_PHOTO: &[u8] = include_bytes!("../../../app/src/assets/prophet12-studio.webp");
+pub const ICON: &[u8] = include_bytes!("../../../assets/icons/128x128@2x.png");
+const STUDIO_PHOTO: &[u8] = include_bytes!("../../../assets/prophet12-studio.webp");
 const MARK_ON_DARK: &[u8] = include_bytes!("../assets/brand/mark-dark@4x.png");
 const MARK_ON_LIGHT: &[u8] = include_bytes!("../assets/brand/mark-light@4x.png");
 

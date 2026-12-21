@@ -1,6 +1,6 @@
 // P12 Librarian — User Guide
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
-// app/src-tauri/resources/user-guide.pdf, which the app opens on F1.
+// docs/user-guide.pdf, which the app opens on F1.
 
 #let version = "2.1.0"
 // Nord (nordtheme.com), as the icon and the QutritLogic mark use it on light backgrounds, and as
@@ -119,7 +119,7 @@
 #page(numbering: none)[
   #v(5cm)
   #align(center)[
-    #image("../app/src-tauri/icons/icon.png", width: 3.2cm)
+    #image("../assets/icons/icon.png", width: 3.2cm)
     #v(0.8cm)
     #text(26pt, weight: "bold")[P12 Librarian]
     #v(0.2cm)
@@ -127,7 +127,7 @@
     #v(1.2cm)
     #text(11pt)[Back up, browse, rename and restore the programs \ of a Prophet 12 over MIDI SysEx]
     #v(1fr)
-    #image("../app/src/assets/brand/lockup-on-light.svg", width: 4.2cm)
+    #image("../assets/brand/lockup-on-light.svg", width: 4.2cm)
     #v(0.5cm)
     #text(9.5pt, fill: muted)[
       Version #version · December 2026 \
@@ -878,7 +878,7 @@ For the curious, and for anyone building on this work.
 
 = About
 
-#image("../app/src/assets/brand/lockup-on-light.svg", width: 5cm)
+#image("../assets/brand/lockup-on-light.svg", width: 5cm)
 
 P12 Librarian is made by *Daniel Sandberg* (QutritLogic) and *Claude* (Opus 5.5), an AI model made by Anthropic.
 Contact: #link("mailto:qutritlogic@proton.me")[qutritlogic\@proton.me]. Website, with new versions:

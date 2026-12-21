@@ -1,6 +1,6 @@
-//! Where the app keeps its files. The folders are the same as the Tauri app's
-//! (identifier `app.p12librarian`), so settings, tags, themes and the init
-//! template carry over between the two.
+//! Where the app keeps its files. The folders are the same as in versions up to
+//! 1.1.2 (identifier `app.p12librarian`), so settings, tags, themes and the init
+//! template carry over when updating.
 
 use std::path::PathBuf;
 

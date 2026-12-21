@@ -14,6 +14,12 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Removed
+
+- The earlier web-view app (Tauri), released up to 1.1.2, is no longer kept up. Its source is
+  removed from the repository; the app released from 2.0.0 uses the same settings, tags and
+  themes.
+
 ## [2.1.0] - 2026-12-20
 
 The QutritLogic logo in Help → About and the user guide is the new one, the app icon is drawn
