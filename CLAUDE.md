@@ -12,8 +12,14 @@ MIT License, by **Qutrit** (qutritlogic@proton.me) at <https://qutrit.se>. Start
   don't merge pull requests yourself.
 - In the pull request, say what changed, how it was tested (simulator, real synth, which OS) and
   what wasn't tested.
-- **Releases are the maintainer's job.** Don't change version numbers, create tags or GitHub
-  releases, or touch the website, the download server or anything about deployment.
+- **GitHub releases.** When there are changes a user would notice, you may make a release on
+  GitHub without asking first. Bump the version and move the `## [Unreleased]` entries under the
+  new version in `CHANGELOG.md` on a branch and open a pull request, as for any other change;
+  the maintainer merges it. Then tag the merge, build the packages from the tag, not from
+  `main`, and publish them with `SHA256SUMS` and the user guide PDF, as for earlier releases.
+  Say in your reply what was published.
+- **The website and the download server are the maintainer's.** Don't touch them, or anything
+  about deployment, without being asked.
 - Commit messages: a short summary line, then what and why. Keep each commit to one change.
 
 ## Rules for the project
