@@ -60,8 +60,7 @@ pub enum Dialog {
     About,
     Disclaimer { accept: bool, agreed: bool },
     Licences { tab: usize },
-    Appearance(Box<AppearanceState>),
-    Preferences,
+    Preferences(Box<PreferencesState>),
     Restore(RestoreState),
     BankSheet(SheetState),
     Write(WriteState),
@@ -145,7 +144,13 @@ pub struct SheetState {
     pdf: bool,
 }
 
-pub struct AppearanceState {
+pub struct PreferencesState {
+    /// The section to show, on the frame the dialog opens; None for the one shown last.
+    open_at: Option<usize>,
+    appearance: AppearanceState,
+}
+
+struct AppearanceState {
     /// The theme picked in the list; differs from the one shown when its file can't be used.
     at: String,
     /// The name typed for "Save current theme as…", while that is open.
@@ -166,12 +171,25 @@ impl Dialog {
         Self::Licences { tab: 0 }
     }
 
+    /// Preferences, at the section shown last. `theme` is the one in use.
+    pub fn preferences(theme: &str) -> Self {
+        Self::preferences_at(theme, None)
+    }
+
+    /// Preferences at its Appearance section.
     pub fn appearance(theme: &str) -> Self {
-        Self::Appearance(Box::new(AppearanceState {
-            at: theme.to_string(),
-            save_name: None,
-            status: None,
-            scroll_to_pick: true,
+        Self::preferences_at(theme, SECTIONS.iter().position(|s| *s == "Appearance"))
+    }
+
+    fn preferences_at(theme: &str, open_at: Option<usize>) -> Self {
+        Self::Preferences(Box::new(PreferencesState {
+            open_at,
+            appearance: AppearanceState {
+                at: theme.to_string(),
+                save_name: None,
+                status: None,
+                scroll_to_pick: true,
+            },
         }))
     }
 
@@ -324,8 +342,7 @@ impl Dialog {
             Self::About => about(ctx, app),
             Self::Disclaimer { accept, agreed } => disclaimer(ctx, app, *accept, agreed),
             Self::Licences { tab } => licences(ctx, app, tab),
-            Self::Appearance(state) => appearance(ctx, app, state),
-            Self::Preferences => preferences(ctx, app),
+            Self::Preferences(state) => preferences(ctx, app, state),
             Self::Restore(state) => restore(ctx, app, state),
             Self::BankSheet(state) => bank_sheet(ctx, app, state),
             Self::Write(state) => write(ctx, app, state),
@@ -1028,30 +1045,45 @@ fn confirm_discard(ctx: &egui::Context, app: &mut App, then: &Pending) -> bool {
 // ───────────────────────────── Preferences ─────────────────────────────
 
 /// Preferences' sections, listed down its left side.
-const SECTIONS: [&str; 2] = ["Audition", "Controls"];
-/// The height kept for a section, so the dialog keeps its size between them.
-const SECTION_HEIGHT: f32 = 240.0;
+const SECTIONS: [&str; 3] = ["Audition", "Controls", "Appearance"];
+/// The height kept for a section, so the dialog keeps its size between them. Less in a
+/// window too low for it, where Appearance scrolls.
+const SECTION_HEIGHT: f32 = 610.0;
 
-fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
+fn preferences(ctx: &egui::Context, app: &mut App, state: &mut PreferencesState) -> bool {
     let p = app.palette;
     let mut audition = app.settings.audition;
     let mut smooth_knobs = app.settings.smooth_knobs;
     let mut thickness = app.settings.cable_thickness;
     // The one shown last is shown again.
     let id = Id::unique("preferences section");
-    let mut section: usize = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
+    let mut section: usize = state
+        .open_at
+        .take()
+        .or_else(|| ctx.data(|d| d.get_temp(id)))
+        .unwrap_or_default();
+    // What the dialog needs around a section: its title, buttons and margins.
+    let height = (ctx.content_rect().height() - 170.0).clamp(240.0, SECTION_HEIGHT);
     let mut done = false;
-    let (_, close) = modal(ctx, &p, "Preferences", 660.0, |ui| {
+    let (_, close) = modal(ctx, &p, "Preferences", 1016.0, |ui| {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            section_list(ui, &mut section, &p);
+            section_list(ui, &mut section, height, &p);
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
-                ui.set_min_height(SECTION_HEIGHT);
+                ui.set_min_height(height);
                 ui.spacing_mut().item_spacing.x = 8.0;
                 match SECTIONS.get(section) {
                     Some(&"Controls") => {
                         controls_preferences(ui, &mut smooth_knobs, &mut thickness)
+                    }
+                    Some(&"Appearance") => {
+                        egui::ScrollArea::vertical()
+                            .id_salt("appearance")
+                            .max_height(height)
+                            .show(ui, |ui| {
+                                appearance_preferences(ui, app, &mut state.appearance)
+                            });
                     }
                     _ => audition_preferences(ui, &mut audition, &p),
                 }
@@ -1069,6 +1101,12 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
         );
     });
     ctx.data_mut(|d| d.insert_temp(id, section));
+    // A name being typed for a theme is dropped with its section.
+    if SECTIONS.get(section) != Some(&"Appearance") {
+        state.appearance.save_name = None;
+    }
+    // Esc then closes that name first, not the dialog.
+    let naming = state.appearance.save_name.is_some();
     // Saved at once, as each choice is made.
     if audition != app.settings.audition {
         app.update_settings(|s| s.audition = audition);
@@ -1079,12 +1117,12 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
     if thickness != app.settings.cable_thickness {
         app.update_settings(|s| s.cable_thickness = thickness);
     }
-    !(done || close)
+    !(done || (close && !naming))
 }
 
 /// The sections' names, the one shown marked, with a line to their right.
-fn section_list(ui: &mut Ui, section: &mut usize, p: &Palette) {
-    let (column, _) = ui.allocate_exact_size(Vec2::new(140.0, SECTION_HEIGHT), Sense::hover());
+fn section_list(ui: &mut Ui, section: &mut usize, height: f32, p: &Palette) {
+    let (column, _) = ui.allocate_exact_size(Vec2::new(140.0, height), Sense::hover());
     ui.painter().vline(
         column.right() - 0.5,
         column.y_range(),
@@ -2629,19 +2667,18 @@ fn entries(app: &App) -> Vec<Entry> {
     favourite
 }
 
-fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -> bool {
+fn appearance_preferences(ui: &mut Ui, app: &mut App, state: &mut AppearanceState) {
     let p = app.palette;
     let list = entries(app);
     let save_open = state.save_name.is_some();
     let mut pick: Option<String> = None;
     let mut toggle_fav: Option<String> = None;
-    let mut done = false;
 
     // ↑ ↓ or a click changes the theme at once; F or * makes it a favourite.
     if !save_open {
         let i = list.iter().position(|t| t.id == state.at);
         let page = 11isize;
-        let to = ctx.input_mut(|input| {
+        let to = ui.input_mut(|input| {
             let mut take = |key| input.consume_key(egui::Modifiers::NONE, key);
             if take(Key::ArrowDown) {
                 Some(i.map_or(0, |i| i as isize + 1))
@@ -2666,346 +2703,332 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
                     .clone(),
             );
         }
-        if i.is_some() && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::F)) {
+        if i.is_some() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::F)) {
             toggle_fav = Some(state.at.clone());
         }
     }
 
-    let (_, close) = modal(ctx, &p, "Appearance", 860.0, |ui| {
-        ui.label(RichText::new("Theme").font(style::bold(style::TABLE)));
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 14.0;
-            // The list of themes.
-            ui.allocate_ui_with_layout(
-                Vec2::new(250.0, 330.0),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    egui::Frame::new()
-                        .fill(p.bg)
-                        .stroke(Stroke::new(1.0, p.accent))
-                        .corner_radius(6)
-                        .inner_margin(4)
-                        .show(ui, |ui| {
-                            ui.set_min_size(Vec2::new(240.0, 320.0));
-                            egui::ScrollArea::vertical()
-                                .id_salt("themes")
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    let mut previous: Option<&str> = None;
-                                    for t in &list {
-                                        let shows_group = previous != Some(t.group)
-                                            && (t.group != "Themes" || list[0].fav);
-                                        if shows_group {
-                                            ui.add_space(8.0);
-                                            ui.horizontal(|ui| {
-                                                ui.add_space(8.0);
-                                                ui.label(
-                                                    style::muted(t.group.to_uppercase(), &p)
-                                                        .size(style::TINY),
-                                                );
-                                            });
-                                            ui.add_space(2.0);
-                                        }
-                                        previous = Some(t.group);
-                                        let file = t.file.map(|i| &app.file_themes[i]);
-                                        let bad = file.is_some_and(|f| f.error.is_some());
-                                        let picked = t.id == state.at;
-                                        let (rect, response) = ui.allocate_exact_size(
-                                            Vec2::new(ui.available_width(), 26.0),
-                                            Sense::click(),
-                                        );
-                                        let (fill, colour) = if picked {
-                                            (p.accent, p.on_accent)
-                                        } else if response.hovered() {
-                                            (p.hover, if bad { p.muted } else { p.text })
-                                        } else {
-                                            (
-                                                Color32::TRANSPARENT,
-                                                if bad { p.muted } else { p.text },
-                                            )
-                                        };
-                                        ui.painter().rect_filled(rect, 4.0, fill);
-                                        let label = if bad {
-                                            format!("{} (can’t be used)", t.name)
-                                        } else {
-                                            t.name.clone()
-                                        };
-                                        ui.painter()
-                                            .with_clip_rect(
-                                                rect.shrink2(Vec2::new(24.0, 0.0))
-                                                    .translate(Vec2::new(-16.0, 0.0)),
-                                            )
-                                            .text(
-                                                rect.left_center() + Vec2::new(8.0, 0.0),
-                                                Align2::LEFT_CENTER,
-                                                label,
-                                                style::body(style::BODY),
-                                                colour,
-                                            );
-                                        // The favourite star: hidden until hovered, solid on favourites.
-                                        let star_rect = Rect::from_center_size(
-                                            rect.right_center() - Vec2::new(14.0, 0.0),
-                                            Vec2::splat(20.0),
-                                        );
-                                        let star = ui
-                                            .interact(
-                                                star_rect,
-                                                ui.scope_id().with(("theme-star", &t.id, t.fav)),
-                                                Sense::click(),
-                                            )
-                                            .on_hover_text(if t.fav {
-                                                "Remove from favourites (F)"
-                                            } else {
-                                                "Add to favourites (F)"
-                                            })
-                                            .on_hover_cursor(CursorIcon::PointingHand);
-                                        let alpha = if t.fav || star.hovered() {
-                                            1.0
-                                        } else if response.hovered() || picked || star.hovered() {
-                                            0.55
-                                        } else {
-                                            0.0
-                                        };
-                                        let star_colour =
-                                            if t.fav && !picked { p.accent } else { colour };
-                                        if alpha > 0.0 {
-                                            ui.painter().text(
-                                                star_rect.center(),
-                                                Align2::CENTER_CENTER,
-                                                if t.fav { "★" } else { "☆" },
-                                                style::body(style::BODY),
-                                                star_colour.gamma_multiply(alpha),
-                                            );
-                                        }
-                                        if star.clicked() {
-                                            toggle_fav = Some(t.id.clone());
-                                        } else if response.clicked() {
-                                            pick = Some(t.id.clone());
-                                        }
-                                        if picked && state.scroll_to_pick {
-                                            ui.scroll_to_rect(
-                                                rect.expand2(Vec2::new(0.0, 24.0)),
-                                                None,
-                                            );
-                                            state.scroll_to_pick = false;
-                                        }
-                                    }
-                                });
-                        });
-                },
-            );
-            // The preview and what the theme's file says.
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 10.0;
-                preview(ui, &p);
-                let omarchy = app.omarchy_theme.as_ref().filter(|_| state.at == "system");
-                if let Some(file) = list
-                    .iter()
-                    .find(|t| t.id == state.at)
-                    .and_then(|t| t.file)
-                    .map(|i| &app.file_themes[i])
-                    .or(omarchy)
-                {
-                    let source = file
-                        .credit
-                        .clone()
-                        .filter(|c| !c.is_empty())
-                        .unwrap_or_else(|| file.file.clone());
-                    ui.add(egui::Label::new(style::muted(source, &p).size(style::SMALL)).wrap());
-                    match &file.error {
-                        Some(e) if file.id == "system" => style::problem(
-                            ui,
-                            format!("Can’t follow Omarchy’s theme: {e}. System is light or dark instead."),
-                            &p,
-                        ),
-                        Some(e) => style::problem(ui, e, &p),
-                        None => {
-                            for note in &file.notes {
-                                ui.add(
-                                    egui::Label::new(RichText::new(note).size(style::SMALL)).wrap(),
-                                );
-                            }
-                        }
-                    }
-                }
-                if let Some((text, error)) = &state.status {
-                    let text = RichText::new(text).size(style::SMALL);
-                    ui.add(
-                        egui::Label::new(if *error { text.color(p.danger) } else { text }).wrap(),
-                    );
-                }
-            });
-        });
-
-        match &mut state.save_name {
-            None => {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if ui.button("Save current theme as…").clicked() {
-                        let name = list.iter().find(|t| t.id == app.settings.theme).map_or(
-                            "My theme".to_string(),
-                            |t| match &app.omarchy_theme {
-                                Some(o) if t.id == "system" && !o.name.is_empty() => o.name.clone(),
-                                _ => t.name.trim_end_matches(" (light or dark)").to_string(),
-                            },
-                        );
-                        state.save_name = Some(format!("{name} (mine)"));
-                        state.status = None;
-                    }
-                    if ui.button("Open themes folder").clicked()
-                        && let Err(e) = themes::open_themes_folder()
-                    {
-                        state.status = Some((e, true));
-                    }
-                });
-            }
-            Some(name) => {
-                let mut save = false;
-                let mut cancel = false;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    ui.label("Name");
-                    let response = ui.add(egui::TextEdit::singleline(name).desired_width(300.0));
-                    style::focus_ring(ui, &response, &p);
-                    if !response.has_focus()
-                        && !response.lost_focus()
-                        && ui.memory(|m| m.focused().is_none())
-                    {
-                        response.request_focus();
-                    }
-                    if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        save = true;
-                    }
-                    if response.has_focus()
-                        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
-                    {
-                        cancel = true;
-                    }
-                    if ui
-                        .add_enabled(!name.trim().is_empty(), button("Save", true, &p))
-                        .clicked()
-                    {
-                        save = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        cancel = true;
-                    }
-                });
-                if save && !name.trim().is_empty() {
-                    match themes::save_theme(name, &p) {
-                        Ok((id, path)) => {
-                            app.reload_themes();
-                            app.set_theme(&id);
-                            state.at = id;
-                            state.scroll_to_pick = true;
-                            state.status = Some((
-                                format!(
-                                    "Saved as {}. Edit it, and the colours change as you save.",
-                                    path.display()
-                                ),
-                                false,
-                            ));
-                            state.save_name = None;
-                        }
-                        Err(e) => state.status = Some((e, true)),
-                    }
-                } else if cancel {
-                    state.save_name = None;
-                }
-            }
-        }
-        style::note(
-            ui,
-            "↑ ↓ or a click changes the theme at once; F or ☆ makes it a favourite, at the top of the list. Your own themes are TOML files, or kitty terminal themes (.conf), in the themes folder; a saved change shows at once. The user guide (F1) describes the format.",
-            &p,
-        );
-
-        ui.label(RichText::new("Font").font(style::bold(style::TABLE)));
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            let desktop = app.uses_desktop_font();
-            // On Omarchy, the desktop's font is one more choice, after the others.
-            let omarchy = app.desktop_font.as_ref().map(|f| match f {
-                Ok(f) => Ok(f.name.clone()),
-                Err(e) => Err(e.clone()),
-            });
-            let choices = Font::ALL
-                .map(|(font, name)| (Some(font), name))
-                .into_iter()
-                .chain(omarchy.is_some().then_some((None, "Omarchy’s font")));
-            for (font, name) in choices {
-                let active = match font {
-                    Some(font) => font == app.settings.font && !desktop,
-                    None => desktop,
-                };
-                let problem = match (font, &omarchy) {
-                    (None, Some(Err(e))) => Some(e.clone()),
-                    _ => None,
-                };
-                let family = match font {
-                    Some(font) => style::sample_family(font),
-                    None if problem.is_none() => style::desktop_sample_family(),
-                    None => egui::FontFamily::Proportional,
-                };
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
-                let fill = if response.hovered() {
-                    p.hover
-                } else {
-                    p.surface
-                };
-                let stroke = Stroke::new(2.0, if active { p.accent } else { p.border });
-                ui.painter()
-                    .rect(rect, 5.0, fill, stroke, StrokeKind::Inside);
-                ui.painter().text(
-                    rect.left_center() + Vec2::new(12.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    name,
-                    egui::FontId::new(style::BODY, family.clone()),
-                    p.text,
-                );
-                let (sample, sample_font) = match &problem {
-                    Some(e) => (e.as_str(), style::body(style::SMALL)),
-                    None => (
-                        "U1:05 InstantCuemaker · 0O 1lI {} => 0123456789",
-                        egui::FontId::new(style::BODY, family),
-                    ),
-                };
-                ui.painter().with_clip_rect(rect.shrink(4.0)).text(
-                    rect.left_center() + Vec2::new(12.0 + 150.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    sample,
-                    sample_font,
-                    p.muted,
-                );
-                let response = match (font, &omarchy) {
-                    (None, Some(Ok(family))) => response.on_hover_text(format!(
-                        "{family}, the desktop’s monospace font. It changes when you change the font in Omarchy’s menu."
-                    )),
-                    _ => response,
-                };
-                if response.clicked() && !active && problem.is_none() {
-                    app.update_settings(|s| match font {
-                        Some(font) => {
-                            s.font = font;
-                            s.omarchy_font = false;
-                        }
-                        None => s.omarchy_font = true,
-                    });
-                }
-            }
-        });
-        buttons(
-            ui,
-            |_| {},
+    ui.label(RichText::new("Theme").font(style::bold(style::TABLE)));
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        // The list of themes.
+        ui.allocate_ui_with_layout(
+            Vec2::new(250.0, 280.0),
+            Layout::top_down(Align::Min),
             |ui| {
-                done = ui
-                    .add(button("Close", true, &p))
-                    .on_hover_text("Close (Esc)")
-                    .clicked();
+                egui::Frame::new()
+                    .fill(p.bg)
+                    .stroke(Stroke::new(1.0, p.accent))
+                    .corner_radius(6)
+                    .inner_margin(4)
+                    .show(ui, |ui| {
+                        ui.set_min_size(Vec2::new(240.0, 270.0));
+                        egui::ScrollArea::vertical()
+                            .id_salt("themes")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                let mut previous: Option<&str> = None;
+                                for t in &list {
+                                    let shows_group = previous != Some(t.group)
+                                        && (t.group != "Themes" || list[0].fav);
+                                    if shows_group {
+                                        ui.add_space(8.0);
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(8.0);
+                                            ui.label(
+                                                style::muted(t.group.to_uppercase(), &p)
+                                                    .size(style::TINY),
+                                            );
+                                        });
+                                        ui.add_space(2.0);
+                                    }
+                                    previous = Some(t.group);
+                                    let file = t.file.map(|i| &app.file_themes[i]);
+                                    let bad = file.is_some_and(|f| f.error.is_some());
+                                    let picked = t.id == state.at;
+                                    let (rect, response) = ui.allocate_exact_size(
+                                        Vec2::new(ui.available_width(), 26.0),
+                                        Sense::click(),
+                                    );
+                                    let (fill, colour) = if picked {
+                                        (p.accent, p.on_accent)
+                                    } else if response.hovered() {
+                                        (p.hover, if bad { p.muted } else { p.text })
+                                    } else {
+                                        (Color32::TRANSPARENT, if bad { p.muted } else { p.text })
+                                    };
+                                    ui.painter().rect_filled(rect, 4.0, fill);
+                                    let label = if bad {
+                                        format!("{} (can’t be used)", t.name)
+                                    } else {
+                                        t.name.clone()
+                                    };
+                                    ui.painter()
+                                        .with_clip_rect(
+                                            rect.shrink2(Vec2::new(24.0, 0.0))
+                                                .translate(Vec2::new(-16.0, 0.0)),
+                                        )
+                                        .text(
+                                            rect.left_center() + Vec2::new(8.0, 0.0),
+                                            Align2::LEFT_CENTER,
+                                            label,
+                                            style::body(style::BODY),
+                                            colour,
+                                        );
+                                    // The favourite star: hidden until hovered, solid on favourites.
+                                    let star_rect = Rect::from_center_size(
+                                        rect.right_center() - Vec2::new(14.0, 0.0),
+                                        Vec2::splat(20.0),
+                                    );
+                                    let star = ui
+                                        .interact(
+                                            star_rect,
+                                            ui.scope_id().with(("theme-star", &t.id, t.fav)),
+                                            Sense::click(),
+                                        )
+                                        .on_hover_text(if t.fav {
+                                            "Remove from favourites (F)"
+                                        } else {
+                                            "Add to favourites (F)"
+                                        })
+                                        .on_hover_cursor(CursorIcon::PointingHand);
+                                    let alpha = if t.fav || star.hovered() {
+                                        1.0
+                                    } else if response.hovered() || picked || star.hovered() {
+                                        0.55
+                                    } else {
+                                        0.0
+                                    };
+                                    let star_colour =
+                                        if t.fav && !picked { p.accent } else { colour };
+                                    if alpha > 0.0 {
+                                        ui.painter().text(
+                                            star_rect.center(),
+                                            Align2::CENTER_CENTER,
+                                            if t.fav { "★" } else { "☆" },
+                                            style::body(style::BODY),
+                                            star_colour.gamma_multiply(alpha),
+                                        );
+                                    }
+                                    if star.clicked() {
+                                        toggle_fav = Some(t.id.clone());
+                                    } else if response.clicked() {
+                                        pick = Some(t.id.clone());
+                                    }
+                                    if picked && state.scroll_to_pick {
+                                        ui.scroll_to_rect(rect.expand2(Vec2::new(0.0, 24.0)), None);
+                                        state.scroll_to_pick = false;
+                                    }
+                                }
+                            });
+                    });
             },
         );
+        // The preview and what the theme's file says.
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            preview(ui, &p);
+            let omarchy = app.omarchy_theme.as_ref().filter(|_| state.at == "system");
+            if let Some(file) = list
+                .iter()
+                .find(|t| t.id == state.at)
+                .and_then(|t| t.file)
+                .map(|i| &app.file_themes[i])
+                .or(omarchy)
+            {
+                let source = file
+                    .credit
+                    .clone()
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or_else(|| file.file.clone());
+                ui.add(egui::Label::new(style::muted(source, &p).size(style::SMALL)).wrap());
+                match &file.error {
+                    Some(e) if file.id == "system" => style::problem(
+                        ui,
+                        format!(
+                            "Can’t follow Omarchy’s theme: {e}. System is light or dark instead."
+                        ),
+                        &p,
+                    ),
+                    Some(e) => style::problem(ui, e, &p),
+                    None => {
+                        for note in &file.notes {
+                            ui.add(egui::Label::new(RichText::new(note).size(style::SMALL)).wrap());
+                        }
+                    }
+                }
+            }
+            if let Some((text, error)) = &state.status {
+                let text = RichText::new(text).size(style::SMALL);
+                ui.add(egui::Label::new(if *error { text.color(p.danger) } else { text }).wrap());
+            }
+        });
+    });
+
+    match &mut state.save_name {
+        None => {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if ui.button("Save current theme as…").clicked() {
+                    let name = list.iter().find(|t| t.id == app.settings.theme).map_or(
+                        "My theme".to_string(),
+                        |t| match &app.omarchy_theme {
+                            Some(o) if t.id == "system" && !o.name.is_empty() => o.name.clone(),
+                            _ => t.name.trim_end_matches(" (light or dark)").to_string(),
+                        },
+                    );
+                    state.save_name = Some(format!("{name} (mine)"));
+                    state.status = None;
+                }
+                if ui
+                    .button("Open themes folder")
+                    .on_hover_text(
+                        "Your own themes go here: TOML files, or kitty terminal themes (.conf). A saved change shows at once. The user guide (F1) describes the format.",
+                    )
+                    .clicked()
+                    && let Err(e) = themes::open_themes_folder()
+                {
+                    state.status = Some((e, true));
+                }
+            });
+        }
+        Some(name) => {
+            let mut save = false;
+            let mut cancel = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label("Name");
+                let response = ui.add(egui::TextEdit::singleline(name).desired_width(300.0));
+                style::focus_ring(ui, &response, &p);
+                if !response.has_focus()
+                    && !response.lost_focus()
+                    && ui.memory(|m| m.focused().is_none())
+                {
+                    response.request_focus();
+                }
+                if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    save = true;
+                }
+                // Esc has already taken the focus from the field when this is reached.
+                if (response.has_focus() || response.lost_focus())
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+                {
+                    cancel = true;
+                }
+                if ui
+                    .add_enabled(!name.trim().is_empty(), button("Save", true, &p))
+                    .clicked()
+                {
+                    save = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+            if save && !name.trim().is_empty() {
+                match themes::save_theme(name, &p) {
+                    Ok((id, path)) => {
+                        app.reload_themes();
+                        app.set_theme(&id);
+                        state.at = id;
+                        state.scroll_to_pick = true;
+                        state.status = Some((
+                            format!(
+                                "Saved as {}. Edit it, and the colours change as you save.",
+                                path.display()
+                            ),
+                            false,
+                        ));
+                        state.save_name = None;
+                    }
+                    Err(e) => state.status = Some((e, true)),
+                }
+            } else if cancel {
+                state.save_name = None;
+            }
+        }
+    }
+    style::note(
+        ui,
+        "↑ ↓ or a click changes the theme at once; F or ☆ makes it a favourite, at the top of the list.",
+        &p,
+    );
+
+    ui.label(RichText::new("Font").font(style::bold(style::TABLE)));
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let desktop = app.uses_desktop_font();
+        // On Omarchy, the desktop's font is one more choice, after the others.
+        let omarchy = app.desktop_font.as_ref().map(|f| match f {
+            Ok(f) => Ok(f.name.clone()),
+            Err(e) => Err(e.clone()),
+        });
+        let choices = Font::ALL
+            .map(|(font, name)| (Some(font), name))
+            .into_iter()
+            .chain(omarchy.is_some().then_some((None, "Omarchy’s font")));
+        for (font, name) in choices {
+            let active = match font {
+                Some(font) => font == app.settings.font && !desktop,
+                None => desktop,
+            };
+            let problem = match (font, &omarchy) {
+                (None, Some(Err(e))) => Some(e.clone()),
+                _ => None,
+            };
+            let family = match font {
+                Some(font) => style::sample_family(font),
+                None if problem.is_none() => style::desktop_sample_family(),
+                None => egui::FontFamily::Proportional,
+            };
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+            let fill = if response.hovered() {
+                p.hover
+            } else {
+                p.surface
+            };
+            let stroke = Stroke::new(2.0, if active { p.accent } else { p.border });
+            ui.painter()
+                .rect(rect, 5.0, fill, stroke, StrokeKind::Inside);
+            ui.painter().text(
+                rect.left_center() + Vec2::new(12.0, 0.0),
+                Align2::LEFT_CENTER,
+                name,
+                egui::FontId::new(style::BODY, family.clone()),
+                p.text,
+            );
+            let (sample, sample_font) = match &problem {
+                Some(e) => (e.as_str(), style::body(style::SMALL)),
+                None => (
+                    "U1:05 InstantCuemaker · 0O 1lI {} => 0123456789",
+                    egui::FontId::new(style::BODY, family),
+                ),
+            };
+            ui.painter().with_clip_rect(rect.shrink(4.0)).text(
+                rect.left_center() + Vec2::new(12.0 + 150.0, 0.0),
+                Align2::LEFT_CENTER,
+                sample,
+                sample_font,
+                p.muted,
+            );
+            let response = match (font, &omarchy) {
+                (None, Some(Ok(family))) => response.on_hover_text(format!(
+                    "{family}, the desktop’s monospace font. It changes when you change the font in Omarchy’s menu."
+                )),
+                _ => response,
+            };
+            if response.clicked() && !active && problem.is_none() {
+                app.update_settings(|s| match font {
+                    Some(font) => {
+                        s.font = font;
+                        s.omarchy_font = false;
+                    }
+                    None => s.omarchy_font = true,
+                });
+            }
+        }
     });
     if let Some(id) = pick {
         state.at = id.clone();
@@ -3018,7 +3041,6 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
         app.set_theme_favourite(&id, favourite);
         state.scroll_to_pick = true;
     }
-    !(done || (close && !save_open))
 }
 
 /// A piece of a row's name in the preview.

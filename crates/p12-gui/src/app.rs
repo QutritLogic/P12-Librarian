@@ -2016,7 +2016,7 @@ impl App {
             M::Disclaimer => self.dialog = Some(Dialog::disclaimer(false)),
             M::Licences => self.dialog = Some(Dialog::licences()),
             M::Appearance => self.dialog = Some(Dialog::appearance(&self.settings.theme)),
-            M::Preferences => self.dialog = Some(Dialog::Preferences),
+            M::Preferences => self.dialog = Some(Dialog::preferences(&self.settings.theme)),
             M::RestorePoints => self.dialog = Some(Dialog::restore()),
             M::UserGuide => self.open_user_guide(),
             M::ZoomIn => self.zoom(1),

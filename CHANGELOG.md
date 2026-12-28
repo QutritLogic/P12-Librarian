@@ -51,7 +51,12 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Changed
 
-- Preferences is in two sections, Audition and Controls, listed on the left.
+- Preferences is in three sections, Audition, Controls and Appearance, listed on the left. View →
+  Appearance… (Ctrl+Shift+A) opens it at Appearance.
+
+### Fixed
+
+- Esc closes the name field of Save current theme as…; it did nothing before.
 
 ## [2.2.0] - 2026-12-28
 

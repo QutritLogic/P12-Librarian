@@ -37,7 +37,7 @@ pub fn sample_family(font: Font) -> FontFamily {
     FontFamily::Name(name.into())
 }
 
-/// The family that shows the Omarchy desktop's font, for its sample in the Appearance dialog.
+/// The family that shows the Omarchy desktop's font, for its sample in the Appearance preferences.
 pub fn desktop_sample_family() -> FontFamily {
     FontFamily::Name("sample-desktop".into())
 }
@@ -135,7 +135,7 @@ pub fn fonts(font: Font, desktop: Option<&DesktopFont>, use_desktop: bool) -> Fo
             .chain(rest.iter().cloned())
             .collect::<Vec<_>>()
     };
-    // Each font under its own name too, for the samples in the Appearance dialog.
+    // Each font under its own name too, for the samples in the Appearance preferences.
     for (f, first) in [
         (Font::Fira, "fira"),
         (Font::JetbrainsMono, "jetbrains"),

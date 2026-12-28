@@ -546,7 +546,8 @@ again. The menu bar shows the name of the patch last auditioned, e.g. #ui[▶ Ve
 To step through a bank by ear, turn on #ui[Audition each patch as you move with the arrow keys] in
 #ui[File → Preferences…]: every #key("↑") or #key("↓") then loads and plays the next patch.
 
-Preferences has its sections listed on the left: #ui[Audition] and #ui[Controls]. It opens at the one shown last.
+Preferences has its sections listed on the left: #ui[Audition], #ui[Controls] and #ui[Appearance] (@appearance).
+It opens at the one shown last.
 
 #ui[File → Preferences…] (#key("Ctrl", ",")) also sets the note, its length (0.25–4 s) and the MIDI channel, or turns
 the note off. The channel is normally *automatic*: the app asks the synth which channel it receives on, and uses
@@ -717,7 +718,7 @@ the synth now. From there you can:
 
 = Settings
 
-== Zoom, font and theme
+== Zoom, font and theme <appearance>
 
 #table(
   columns: (auto, 1fr),
@@ -731,9 +732,9 @@ the synth now. From there you can:
 
 The #ui[View] menu has the same commands.
 
-#ui[View → Appearance…] (#key("Ctrl", "Shift", "A")) lists the themes by name, with a preview beside the list of
-the one chosen, and every font with a sample line. #key("↑") and #key("↓") or a click in the list change the
-theme at once; a click on a font uses it.
+#ui[View → Appearance…] (#key("Ctrl", "Shift", "A")) opens Preferences at #ui[Appearance], which lists
+the themes by name, with a preview beside the list of the one chosen, and every font with a sample line.
+#key("↑") and #key("↓") or a click in the list change the theme at once; a click on a font uses it.
 
 - *Themes:* System (light or dark, following the desktop; on Omarchy, the desktop's current theme, which
   changes with it), Dracula, Catppuccin Mocha, Catppuccin Latte (light),
@@ -750,7 +751,7 @@ Zoom (80–250%), font and theme are remembered.
 == Your own themes <own-themes>
 
 A theme is a small text file in the themes folder (`~/.config/app.p12librarian/themes` on Linux,
-`%APPDATA%\app.p12librarian\themes` on Windows); #ui[Open themes folder] in the Appearance dialog opens it.
+`%APPDATA%\app.p12librarian\themes` on Windows); #ui[Open themes folder] under #ui[Appearance] in Preferences opens it.
 The app reads two kinds:
 
 - *Theme files* (`.toml`). The quickest start is #ui[Save current theme as…]: it writes the theme you see as a
@@ -772,7 +773,7 @@ highlight  = "#6b6555"   # search matches
 
 The other colours are `alt_row` (table headers, tags), `hover`, `border`, `muted`, `on_accent` (text on the
 accent), `ok` and `danger`. Colours are written `#rrggbb` or `#rgb`. Save the file and the app shows the change
-at once. Colours it mixes are made readable; colours you set are kept as they are, and the Appearance dialog
+at once. Colours it mixes are made readable; colours you set are kept as they are, and #ui[Appearance]
 notes the ones that are hard to read (text needs a contrast of about 4.5:1). A file with a mistake is listed
 with what is wrong, and isn't used; while the theme you chose can't be used, the app shows System.
 
@@ -820,8 +821,8 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   [#key("↓") in a search box], [Jump to the first result],
   [#key("Ctrl", "Z")], [Undo the last change on the synth],
   [#key("Ctrl") + drag], [Copy patches instead of moving them],
-  [#key("Ctrl", ",")], [Preferences (audition note, knobs, cables)],
-  [#key("Ctrl", "Shift", "A")], [Appearance (theme and font)],
+  [#key("Ctrl", ",")], [Preferences (audition, controls, appearance)],
+  [#key("Ctrl", "Shift", "A")], [Preferences at Appearance (theme and font)],
   [#key("F1")], [Open this guide],
   [#key("Ctrl", "+") #key("Ctrl", "−") #key("Ctrl", "0")], [Zoom in, out, actual size],
   [#key("Esc")], [Close a dialog or menu; clear a search; clear the selection],
