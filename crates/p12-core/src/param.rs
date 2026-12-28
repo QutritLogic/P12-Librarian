@@ -1,8 +1,14 @@
 //! The parameters of a program that can be set over NRPN, from the MIDI
 //! implementation in the Prophet 12 operation manual (module manual v1.2).
 //!
-//! Not here yet: BPM (the manual gives it the A/B mode's number), the
-//! arpeggiator's steps, names, what OS 1.4 added and the Global parameters.
+//! A real synth (OS 1.4.2.3) differs from the manual: BPM is 296 (the manual
+//! gives it the A/B mode's 288), the delay pans are 429-432, the mod
+//! destinations and unison modes go further, and the arpeggiator's pattern is
+//! 301-332 (notes) and 333-364 (velocities).
+//!
+//! Not here yet: the arpeggiator's pattern, names, three switches it has at
+//! 77, 102 and 297 whose purpose isn't known, and the Global parameters.
+//! NRPN 500 and 501 rewrite large parts of the sound; never send them.
 
 use std::sync::LazyLock;
 
@@ -94,7 +100,22 @@ const DELAY_RATES: &[&str] = &[
 ];
 const GLIDE_MODES: &[&str] = &["fix-rate", "fix-rate-a", "fix-time", "fix-time-a"];
 const POLES: &[&str] = &["2-pole", "4-pole"];
-const UNISON_MODES: &[&str] = &["1-voice", "all-voices"];
+/// A real synth takes these 12 values; the manual has only two. The names are
+/// assumed, not yet checked against its screen.
+const UNISON_MODES: &[&str] = &[
+    "1-voice",
+    "2-voices",
+    "3-voices",
+    "4-voices",
+    "5-voices",
+    "6-voices",
+    "7-voices",
+    "8-voices",
+    "9-voices",
+    "10-voices",
+    "11-voices",
+    "12-voices",
+];
 const KEY_ASSIGNS: &[&str] = &[
     "low-note",
     "low-retrig",
@@ -157,6 +178,8 @@ const SOURCES: &[&str] = &[
 ];
 /// Modulation destinations in NRPN order (manual, "Mod Destination"; its
 /// repeated numbers 59 and 88 are taken as the typos for 60 and 89 they are).
+/// A real synth takes six more than the manual's, added by OS 1.4; which is
+/// which isn't known yet.
 const DESTINATIONS: &[&str] = &[
     "Off",
     "Osc 1 Freq",
@@ -257,6 +280,12 @@ const DESTINATIONS: &[&str] = &[
     "Mod 14 Amount",
     "Mod 15 Amount",
     "Mod 16 Amount",
+    "Destination 99",
+    "Destination 100",
+    "Destination 101",
+    "Destination 102",
+    "Destination 103",
+    "Destination 104",
 ];
 
 #[derive(Default)]
@@ -303,6 +332,14 @@ impl Table {
     fn shared(&mut self) {
         if let Some(parameter) = self.0.last_mut() {
             parameter.shared = true;
+        }
+    }
+
+    /// A parameter from `min`, above 0, to `max`.
+    fn between(&mut self, name: impl Into<String>, number: u16, min: i16, max: i16) {
+        self.add(name, number, max);
+        if let Some(parameter) = self.0.last_mut() {
+            parameter.min = min;
         }
     }
 
@@ -432,6 +469,7 @@ fn table() -> Vec<Parameter> {
     t.add("arp.repeats", 293, 3);
     t.named("arp.latch", 294, OFF_ON);
     t.named("arp.lock", 295, OFF_ON);
+    t.between("arp.bpm", 296, 30, 250);
 
     t.0
 }
@@ -521,15 +559,18 @@ impl Parameter {
         }
     }
 
-    /// The NRPN value that stands for `value`, which counts from `min`.
+    /// The NRPN value that stands for `value`: the value itself, or counted
+    /// from `min` when that is negative.
     pub fn to_wire(&self, value: i16) -> u16 {
-        (value.clamp(self.min, self.max) - self.min) as u16
+        (value.clamp(self.min, self.max) - self.min.min(0)) as u16
     }
 
     /// The value an NRPN value stands for, if it is in range.
     pub fn from_wire(&self, wire: u16) -> Option<i16> {
-        let value = i32::from(wire) + i32::from(self.min);
-        i16::try_from(value).ok().filter(|v| *v <= self.max)
+        let value = i32::from(wire) + i32::from(self.min.min(0));
+        i16::try_from(value)
+            .ok()
+            .filter(|v| (self.min..=self.max).contains(v))
     }
 }
 
@@ -587,7 +628,7 @@ mod tests {
         let destination = find("mod1.destination").unwrap();
         assert_eq!(destination.parse("lpf cutoff").unwrap(), 31);
         assert_eq!(destination.describe(36), "Pan");
-        assert_eq!(destination.max, 98);
+        assert_eq!(destination.max, 104);
         assert_eq!(find("mod1.source").unwrap().parse("velocity").unwrap(), 23);
     }
 
@@ -600,6 +641,16 @@ mod tests {
         }
         assert!(amount.parse("-128").is_err());
         assert_eq!(amount.from_wire(255), None);
+    }
+
+    #[test]
+    fn bpm_is_sent_as_it_is() {
+        let bpm = find("arp.bpm").unwrap();
+        assert_eq!((bpm.to_wire(120), bpm.from_wire(120)), (120, Some(120)));
+        assert_eq!(bpm.from_wire(29), None);
+        assert_eq!(bpm.to_wire(0), 30);
+        assert!(bpm.parse("29").is_err());
+        assert_eq!(bpm.range(), "30 to 250");
     }
 
     #[test]

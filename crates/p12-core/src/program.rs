@@ -205,6 +205,7 @@ mod tests {
             ("delay1.time", 96, 200, 200),
             ("delay4.pan", 167, 64, 64),
             ("feedback.amount", 94, -20, 107),
+            ("arp.bpm", 256, 125, 125),
         ] {
             program.set_value(number(name), value);
             assert_eq!(program.as_bytes()[offset], byte, "{name}");

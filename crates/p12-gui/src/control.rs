@@ -195,7 +195,7 @@ pub type Sent = (u16, u16);
 fn label(parameter: &Parameter) -> String {
     let last = parameter.name.rsplit('.').next().unwrap_or(&parameter.name);
     match last {
-        "fm" | "am" | "lpf" | "hpf" => last.to_uppercase(),
+        "fm" | "am" | "lpf" | "hpf" | "bpm" => last.to_uppercase(),
         _ => shown(last),
     }
 }

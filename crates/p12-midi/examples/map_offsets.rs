@@ -9,6 +9,10 @@
 //!
 //! Program NRPN numbers given after that (below 1024, so no Global parameter)
 //! are probed with 127 and 0 instead of the parameters in the table.
+//!
+//! `--sweep` there instead tries every number below 1024 that isn't in the
+//! table, and finds how far each list of named values goes. Some of those
+//! numbers (500, 501 and their Layer B's) rewrite large parts of the sound.
 
 use std::error::Error;
 use std::path::Path;
@@ -56,6 +60,105 @@ fn probe(synth: &mut Synth, channel: u8, numbers: &[u16]) -> Result<(), Box<dyn 
         let low = after(synth, channel, number, 0, LONG_SETTLE)?;
         println!("{number}: {:?}", differences(&high, &low));
     }
+    Ok(())
+}
+
+/// How far past the table's last value a list is tried.
+const PAST_END: u16 = 40;
+/// The NRPN numbers of the program names, which are known.
+const NAMES: [std::ops::Range<u16>; 2] = [480..500, 992..1012];
+
+/// Puts the sound back, and checks that it is.
+fn restore(synth: &mut Synth, original: &Program) -> Result<(), Box<dyn Error>> {
+    synth.send_edit_buffer(original)?;
+    thread::sleep(Duration::from_millis(150));
+    if synth.fetch_edit_buffer()? != *original {
+        return Err("the edit buffer couldn't be restored".into());
+    }
+    Ok(())
+}
+
+/// The bytes that are no longer the original's, as "offset:now".
+fn changed(now: &Program, original: &Program) -> String {
+    let found = differences(now, original);
+    let shown = found.iter().take(12);
+    let mut text: Vec<String> = shown.map(|(o, now, _)| format!("{o}:{now}")).collect();
+    if found.len() > 12 {
+        text.push(format!("and {} more", found.len() - 12));
+    }
+    text.join(" ")
+}
+
+/// Tries the numbers that aren't in the table, then the ends of the lists.
+fn sweep(
+    synth: &mut Synth,
+    channel: u8,
+    original: &Program,
+    result: &Path,
+) -> Result<(), Box<dyn Error>> {
+    let globals = synth.fetch_globals()?;
+    let mut lines = Vec::new();
+    let settle = Duration::from_millis(40);
+    let unknown: Vec<u16> = (0..1024)
+        .filter(|&n| param::by_number(n).is_none() && !NAMES.iter().any(|r| r.contains(&n)))
+        .collect();
+    for (i, &number) in unknown.iter().enumerate() {
+        let mut seen = Vec::new();
+        for value in [1, 127] {
+            let now = after(synth, channel, number, value, settle)
+                .map_err(|e| format!("at NRPN {number} = {value}: {e}"))?;
+            if now != *original {
+                seen.push(format!("{value}=>[{}]", changed(&now, original)));
+            }
+        }
+        if !seen.is_empty() {
+            for value in [255, 0] {
+                let now = after(synth, channel, number, value, settle)?;
+                seen.push(format!("{value}=>[{}]", changed(&now, original)));
+            }
+            lines.push(format!("nrpn\t{number}\t{}", seen.join(" ")));
+            std::fs::write(result, lines.join("\n") + "\n")?;
+            restore(synth, original)?;
+        }
+        if (i + 1) % 64 == 0 {
+            eprintln!("{} of {} numbers", i + 1, unknown.len());
+            if synth.fetch_globals()? != globals {
+                return Err(format!("a Global setting changed by NRPN {number}").into());
+            }
+        }
+    }
+    if synth.fetch_globals()? != globals {
+        return Err("a Global setting changed during the numbers".into());
+    }
+    eprintln!("Global settings unchanged.");
+
+    let lists = param::parameters()
+        .iter()
+        .filter(|p| !p.values.is_empty() && p.values != ["off", "on"]);
+    for parameter in lists {
+        let top = parameter.to_wire(parameter.max);
+        let at_top = after(synth, channel, parameter.number, top, settle)?;
+        let at_zero = after(synth, channel, parameter.number, 0, settle)?;
+        let [(offset, _, _)] = differences(&at_top, &at_zero)[..] else {
+            lines.push(format!("list\t{}\t{top}\tnot one byte", parameter.name));
+            continue;
+        };
+        let mut last = top;
+        while last < top + PAST_END {
+            let now = after(synth, channel, parameter.number, last + 1, settle)?;
+            if u16::from(now.as_bytes()[offset]) != last + 1 {
+                break;
+            }
+            last += 1;
+        }
+        lines.push(format!("list\t{}\t{top}\t{last}", parameter.name));
+        std::fs::write(result, lines.join("\n") + "\n")?;
+        restore(synth, original)?;
+    }
+    if synth.fetch_globals()? != globals {
+        return Err("a Global setting changed during the lists".into());
+    }
+    std::fs::write(result, lines.join("\n") + "\n")?;
     Ok(())
 }
 
@@ -107,8 +210,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let [port, backup, result, numbers @ ..] = args.as_slice() else {
         return Err("usage: map_offsets PORT BACKUP.syx RESULT.tsv [NRPN...]".into());
     };
+    let sweeping = numbers == ["--sweep"];
     let numbers: Vec<u16> = numbers
         .iter()
+        .filter(|_| !sweeping)
         .map(|n| n.parse())
         .collect::<Result<_, _>>()?;
     if numbers.iter().any(|&n| n >= 1024) {
@@ -133,7 +238,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     eprintln!("Saved the edit buffer {:?} to {backup}", original.name());
 
-    let mapped = if numbers.is_empty() {
+    let mapped = if sweeping {
+        sweep(&mut synth, channel, &original, Path::new(result))
+    } else if numbers.is_empty() {
         map(&mut synth, channel, Path::new(result))
     } else {
         probe(&mut synth, channel, &numbers)
