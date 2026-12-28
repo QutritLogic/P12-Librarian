@@ -2,7 +2,8 @@
 //! opens virtual MIDI ports named "Prophet 12 Simulator" and answers the
 //! app's SysEx like the real synth: Device Inquiry, program and edit buffer
 //! requests, the Global parameters, and program dumps written to the User
-//! banks. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
+//! banks. Type a slot such as `U2:38`, or `+` or `-`, and Enter to select a
+//! program as from the synth's panel. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
 //! Windows.
 
 // On Windows `run` only reports that, so the simulator itself goes unused.
@@ -151,6 +152,33 @@ fn save(programs: &BTreeMap<Location, Program>, path: &Path) -> Result<()> {
         .with_context(|| format!("writing {}", path.display()))
 }
 
+// ───────────────────────────── Selecting on the panel ─────────────────────────
+
+/// Something for the simulated synth to act on.
+enum Event {
+    Sysex(Vec<u8>),
+    /// A line typed to the simulator.
+    Typed(String),
+}
+
+/// The slot a typed line selects: a location, or `+` or `-` for the next or
+/// previous program in the bank.
+fn typed_location(current: Location, line: &str) -> Option<Location> {
+    let step = |program: Option<u8>| Location::new(current.bank(), program?).ok();
+    match line.trim() {
+        "+" => step(current.program().checked_add(1)),
+        "-" => step(current.program().checked_sub(1)),
+        other => other.parse().ok(),
+    }
+}
+
+/// Loads `location` into the edit buffer and returns the MIDI the synth sends
+/// when it is selected on its panel: Bank Select, then Program Change.
+fn select(synth: &mut Synth, location: Location) -> ([u8; 3], [u8; 2]) {
+    synth.edit_buffer = synth.programs[&location].clone();
+    ([0xB0, 32, location.bank()], [0xC0, location.program()])
+}
+
 // ───────────────────────────── Answering the app ─────────────────────────────
 
 /// One byte per Global parameter, as OS 1.4.2.3 sends them (26 bytes). Only
@@ -255,10 +283,11 @@ fn run(cli: Cli) -> Result<()> {
     let mut output = MidiOutput::new(&cli.name)?
         .create_virtual(&cli.name)
         .map_err(|e| anyhow::anyhow!("creating the virtual output port: {e}"))?;
-    let (tx, incoming) = mpsc::channel();
+    let (tx, incoming) = mpsc::channel::<Event>();
     let mut assembler = p12_midi::SysexAssembler::new();
     let mut input = MidiInput::new(&cli.name)?;
     input.ignore(Ignore::None);
+    let typed = tx.clone();
     let _input = input
         .create_virtual(
             &cli.name,
@@ -271,7 +300,7 @@ fn run(cli: Cli) -> Result<()> {
                     _ => {}
                 }
                 assembler.feed(bytes, |message| {
-                    let _ = tx.send(message);
+                    let _ = tx.send(Event::Sysex(message));
                 })
             },
             (),
@@ -284,10 +313,31 @@ fn run(cli: Cli) -> Result<()> {
         cli.name,
         banks.join(" ")
     );
-    for bytes in incoming {
-        if let Some(reply) = answer(&mut synth, &cli, &bytes) {
-            std::thread::sleep(Duration::from_millis(cli.delay_ms));
-            output.send(&reply.to_bytes())?;
+    println!("Type a slot such as U2:38, or + or -, to select it as on the synth.");
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            let _ = typed.send(Event::Typed(line));
+        }
+    });
+    let mut current = Location::new(0, 0).expect("valid");
+    for event in incoming {
+        match event {
+            Event::Sysex(bytes) => {
+                if let Some(reply) = answer(&mut synth, &cli, &bytes) {
+                    std::thread::sleep(Duration::from_millis(cli.delay_ms));
+                    output.send(&reply.to_bytes())?;
+                }
+            }
+            Event::Typed(line) => match typed_location(current, &line) {
+                Some(location) => {
+                    current = location;
+                    let (bank, program) = select(&mut synth, location);
+                    output.send(&bank)?;
+                    output.send(&program)?;
+                    println!("Selected {location} {}", synth.edit_buffer.name());
+                }
+                None => println!("Not a slot: {line}"),
+            },
         }
     }
     Ok(())
@@ -331,6 +381,17 @@ mod tests {
             generated_banks()[&Location::new(2, 50).unwrap()],
             programs[&Location::new(2, 50).unwrap()]
         );
+    }
+
+    #[test]
+    fn typed_lines_select_slots() {
+        let at = |s: &str| s.parse::<Location>().unwrap();
+        assert_eq!(typed_location(at("U1:01"), " u2:38 "), Some(at("U2:38")));
+        assert_eq!(typed_location(at("U2:38"), "+"), Some(at("U2:39")));
+        assert_eq!(typed_location(at("U2:38"), "-"), Some(at("U2:37")));
+        // As on the synth, there's no stepping past either end of a bank.
+        assert_eq!(typed_location(at("U2:99"), "+"), None);
+        assert_eq!(typed_location(at("U2:01"), "-"), None);
     }
 
     #[test]

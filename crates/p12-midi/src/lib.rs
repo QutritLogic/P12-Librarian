@@ -139,6 +139,42 @@ impl SysexAssembler {
     }
 }
 
+/// Follows which program is selected on the synth. With MIDI Program Change on
+/// (a Global parameter), selecting a program on the panel sends Bank Select
+/// (CC 32) and then Program Change, verified on a real synth.
+#[derive(Default)]
+pub struct ProgramFollower {
+    status: u8,
+    controller: Option<u8>,
+    bank: Option<u8>,
+}
+
+impl ProgramFollower {
+    /// Takes in MIDI input and reports each program selected.
+    pub fn feed(&mut self, bytes: &[u8], mut emit: impl FnMut(Location)) {
+        for &b in bytes {
+            match b {
+                0xF8..=0xFF => {} // realtime bytes may appear anywhere
+                0x80..=0xF7 => {
+                    self.status = b & 0xF0;
+                    self.controller = None;
+                }
+                _ if self.status == 0xB0 => match self.controller.take() {
+                    None => self.controller = Some(b),
+                    Some(32) => self.bank = Some(b),
+                    Some(_) => {}
+                },
+                _ if self.status == 0xC0 => {
+                    if let Some(location) = self.bank.and_then(|bank| Location::new(bank, b).ok()) {
+                        emit(location);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 pub struct Synth {
     _input: MidiInputConnection<()>,
     output: MidiOutputConnection,
@@ -149,6 +185,16 @@ pub struct Synth {
 
 impl Synth {
     pub fn connect(input_pattern: &str, output_pattern: &str) -> Result<Self> {
+        Self::connect_following(input_pattern, output_pattern, |_| {})
+    }
+
+    /// As `connect`, also calling `selected` (on the MIDI input thread) each
+    /// time a program is selected on the synth.
+    pub fn connect_following(
+        input_pattern: &str,
+        output_pattern: &str,
+        mut selected: impl FnMut(Location) + Send + 'static,
+    ) -> Result<Self> {
         let mut input = MidiInput::new(CLIENT_NAME)?;
         input.ignore(Ignore::None); // midir drops SysEx by default
         let in_ports = input.ports();
@@ -168,11 +214,13 @@ impl Synth {
 
         let (tx, incoming) = mpsc::channel();
         let mut assembler = SysexAssembler::new();
+        let mut follower = ProgramFollower::default();
         let input = input
             .connect(
                 in_port,
                 "p12-in",
                 move |_timestamp, bytes, _| {
+                    follower.feed(bytes, &mut selected);
                     assembler.feed(bytes, |msg| {
                         let _ = tx.send(msg);
                     })
@@ -335,6 +383,27 @@ mod tests {
     fn drops_sysex_aborted_by_status_byte() {
         let out = collect(&[&[0xF0, 0x01, 0x90, 0x40, 0xF7], &[0xF0, 0x02, 0xF7]]);
         assert_eq!(out, vec![vec![0xF0, 0x02, 0xF7]]);
+    }
+
+    #[test]
+    fn follows_the_selected_program() {
+        let mut follower = ProgramFollower::default();
+        let mut feed = |bytes: &[u8]| {
+            let mut out = Vec::new();
+            follower.feed(bytes, |l| out.push(l.to_string()));
+            out
+        };
+        // Without a Bank Select the slot isn't known.
+        assert!(feed(&[0xC0, 4]).is_empty());
+        assert_eq!(feed(&[0xB0, 32, 1, 0xC0, 97]), ["U2:98"]);
+        // Separate deliveries, other channels, realtime bytes in between.
+        assert!(feed(&[0xB5, 32]).is_empty());
+        assert!(feed(&[0xF8, 4]).is_empty());
+        assert_eq!(feed(&[0xC5, 0xF8, 0]), ["F1:01"]);
+        // Other controllers, notes and SysEx aren't selections.
+        assert!(feed(&[0xB0, 99, 8, 98, 24, 0x90, 32, 3]).is_empty());
+        assert!(feed(&[0xF0, 0x01, 0x2A, 0xF7]).is_empty());
+        assert!(feed(&[0xC0, 99]).is_empty());
     }
 
     #[test]

@@ -282,6 +282,17 @@ impl TableState {
         true
     }
 
+    /// Selects only the row `key`, read or not, and scrolls to show it. A row
+    /// that isn't listed is selected too, for when the list shows it again.
+    pub fn go_to(&mut self, rows: &[Row], key: &str) {
+        let order = self.order(rows);
+        let position = order.iter().position(|&i| rows[i].key == key);
+        self.selected = vec![key.to_string()];
+        self.cursor = Some(key.to_string());
+        self.anchor = position;
+        self.scroll_to = position;
+    }
+
     /// Selection after a click on the row at `position` in the order shown.
     fn click(
         &mut self,
@@ -473,8 +484,10 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
             .auto_shrink([false, false]);
         if first != state.first_key {
             state.first_key = first;
+            state.offset = 0.0;
             scroll = scroll.vertical_scroll_offset(0.0);
-        } else if let Some(target) = state.scroll_to.take() {
+        }
+        if let Some(target) = state.scroll_to.take() {
             let top = target as f32 * ROW_HEIGHT;
             let bottom = top + ROW_HEIGHT;
             if top < state.offset {
@@ -850,6 +863,28 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goes_to_a_slot_read_or_not() {
+        let rows = [
+            row("U1:01", "A", true),
+            row("U1:02", "", false),
+            row("U1:03", "C", true),
+        ];
+        let mut state = TableState::default();
+        state.select(vec!["U1:01".into(), "U1:03".into()]);
+        state.go_to(&rows, "U1:02");
+        assert_eq!(state.selected, ["U1:02"]);
+        assert_eq!(state.scroll_to, Some(1));
+        // The arrow keys carry on from there.
+        state.go_to(&rows, "U1:03");
+        assert!(state.move_cursor(&rows, Move::By(-1), false));
+        assert_eq!(state.selected, ["U1:01"]);
+        // A row a search hides: nothing to scroll to.
+        state.go_to(&rows, "U2:05");
+        assert_eq!(state.selected, ["U2:05"]);
+        assert_eq!(state.scroll_to, None);
+    }
 
     #[test]
     fn layer_b_named_as_the_patch() {
