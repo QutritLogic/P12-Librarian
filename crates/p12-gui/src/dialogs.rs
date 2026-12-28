@@ -440,7 +440,8 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
         && problem.is_none()
         && let Some(location) = location
     {
-        app.confirm_save_sound(location, state.name.clone(), state.was.clone());
+        let name = state.name.trim_end().to_string();
+        app.confirm_save_sound(location, name, state.was.clone());
         return false;
     }
     !(cancel || close)

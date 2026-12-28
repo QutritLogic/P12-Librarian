@@ -1611,6 +1611,7 @@ impl App {
             let report = b.save_sound(target, &name, (&was.0, was.1))?;
             Ok(Box::new(move |app: &mut App| {
                 app.absorb(&report.written);
+                app.controls.name = Some(name.clone());
                 app.changed(
                     &format!("Saved \"{name}\" to {target} and verified it."),
                     report.backup_path,

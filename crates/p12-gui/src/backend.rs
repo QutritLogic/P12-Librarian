@@ -923,12 +923,18 @@ impl Backend {
             if name != was {
                 sound.set_name(name).str_err()?;
             }
-            self.write_and_verify(
+            let report = self.write_and_verify(
                 synth,
                 &BTreeSet::from([target]),
                 ("Saving", "before-write"),
                 |_, _, _| Ok(sound.clone()),
-            )
+            )?;
+            // So that the sound being edited carries the name it was saved under.
+            // It is stored by now, so a failure here isn't one of saving.
+            if name != was {
+                let _ = synth.send_edit_buffer(&sound);
+            }
+            Ok(report)
         })
     }
 
