@@ -1042,6 +1042,11 @@ impl App {
         self.synth_table.clear_selection();
     }
 
+    /// The program last selected on the synth, if it has said.
+    pub fn synth_selected(&self) -> Option<Location> {
+        self.synth_selected
+    }
+
     /// Shows the program selected on the synth: opens its bank and selects its
     /// slot. Nothing is sent to the synth, so edits being made there are kept.
     fn follow_synth(&mut self, location: Location) {

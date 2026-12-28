@@ -423,6 +423,54 @@ impl App {
         self.page = page;
     }
 
+    /// The sound on the Controls page: its slot, names, how the layers are
+    /// played and the tags of what is stored there.
+    fn patch_info(&self, ui: &mut Ui) {
+        let p = self.palette;
+        let Some(name) = &self.controls.name else {
+            return;
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            // Audition leaves the synth on the program selected before it.
+            let slot = self.synth_selected().filter(|_| self.auditioned.is_none());
+            let slot = slot.map(|location| location.to_string());
+            if let Some(slot) = &slot {
+                ui.label(style::muted(slot, &p))
+                    .on_hover_text("The program selected on the synth");
+            } else if self.auditioned.is_some() {
+                ui.label(style::muted("Auditioned", &p))
+                    .on_hover_text("Loaded by Audition. Nothing was stored.");
+            }
+            let colour = if self.controls.is_stale() {
+                p.muted
+            } else {
+                p.text
+            };
+            ui.label(RichText::new(name).font(style::bold(20.0)).color(colour));
+            ui.label(style::muted(
+                format!("Layer B: {}", self.controls.name_b),
+                &p,
+            ));
+            if let Some(mode) = self.controls.split_mode() {
+                ui.label(RichText::new(mode).color(p.accent));
+            }
+            // Only while the slot still holds a sound of this name.
+            let stored = slot
+                .and_then(|slot| self.synth_patches.get(&slot))
+                .filter(|patch| &patch.name == name);
+            if let Some(patch) = stored {
+                if self.is_favourite(patch) {
+                    ui.label(RichText::new("★").color(p.accent));
+                }
+                let tags = self.tags_of(patch);
+                if !tags.is_empty() {
+                    ui.label(style::muted(tags.join(", "), &p));
+                }
+            }
+        });
+    }
+
     /// The synth's parameters, with what keeps them from working said above.
     fn controls_page(&mut self, ui: &mut Ui) {
         let p = self.palette;
@@ -445,6 +493,7 @@ impl App {
         } else {
             None
         };
+        self.patch_info(ui);
         if let Some((text, colour)) = note {
             ui.label(RichText::new(text).color(colour));
         }

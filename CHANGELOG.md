@@ -43,6 +43,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   backup and verification as other writes.
 - The synth's 26 Global settings on the Controls page. Those that could cut the connection are
   shown but can't be changed there.
+- The top of the Controls page says which sound it shows: the slot selected on the synth, both
+  layers' names, split or stack, and the stored patch's favourite mark and tags.
 
 ## [2.2.0] - 2026-12-28
 

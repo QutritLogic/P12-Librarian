@@ -172,6 +172,8 @@ pub struct Controls {
     asked: bool,
     /// The sound's name, once read.
     pub name: Option<String>,
+    /// Its Layer B's name.
+    pub name_b: String,
     pub pattern: pattern::State,
     /// Whether knobs move to a new sound's values rather than jump.
     pub smooth: bool,
@@ -225,6 +227,7 @@ impl Controls {
     fn drop_sound(&mut self) {
         self.values.retain(|&n, _| n >= global::NRPN);
         self.name = None;
+        self.name_b.clear();
         self.pattern.forget();
         self.stale = false;
         self.glide = None;
@@ -348,7 +351,18 @@ impl Controls {
             self.glide = glide;
         }
         self.name = Some(sound.name());
+        self.name_b = sound.layer_b_name();
         self.pattern.load(sound);
+    }
+
+    /// How the two layers share the keyboard, if not as usual.
+    pub fn split_mode(&self) -> Option<&'static str> {
+        let number = param::find("split.mode").ok()?.number;
+        match self.values.get(&number)? {
+            1 => Some("Split"),
+            2 => Some("Stack"),
+            _ => None,
+        }
     }
 
     /// Shows the synth's Global settings.
@@ -1448,8 +1462,13 @@ mod tests {
         change(&mut controls, cutoff, Some(90), &mut sent);
         controls.load(&sound);
         assert_eq!(value_of(&controls, cutoff), Some(90));
+        let split = param::find("split.mode").unwrap().number;
+        assert_eq!(controls.split_mode(), None);
+        controls.values.insert(split, 2);
+        assert_eq!(controls.split_mode(), Some("Stack"));
         controls.forget();
         assert_eq!(value_of(&controls, cutoff), None);
+        assert_eq!((&controls.name, controls.split_mode()), (&None, None));
         assert!(controls.wants_sound());
     }
 

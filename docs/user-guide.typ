@@ -853,6 +853,10 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
 and amplifier, envelopes, LFOs, delay, modulation matrix, and unison and arpeggiator, for Layer A or Layer B.
 #ui[Patches] (#key("Ctrl", "1")) goes back to the lists.
 
+The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B, and
+whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name
+that has them. The slot is only known once a program has been selected on the synth.
+
 Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways to 0.
 Each change is sent to the sound being edited on the synth as you make it. Nothing is stored until you save it:
 selecting a program on the synth undoes the changes.
