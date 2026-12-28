@@ -63,12 +63,12 @@ pub struct Drawn {
     pub view: Option<Rect>,
     hovered_source: Option<i16>,
     pub hovered_knob: Option<u16>,
-    /// The sources, where a click is theirs and not a cable's.
+    /// The bar's buttons, where a click is theirs and not a cable's.
     chip_rects: Vec<Rect>,
 }
 
 impl Drawn {
-    /// Whether a click here is on a knob or a source.
+    /// Whether a click here is on a knob or the bar's buttons.
     fn takes(&self, at: Pos2) -> bool {
         self.chip_rects.iter().any(|r| r.contains(at))
             || self
@@ -132,11 +132,12 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                     .color(if controls.cables { p.on_accent } else { p.text });
                 let tip =
                     "Show every cable, faintly. What you point at or click always shows its own.";
-                if ui
+                let switch = ui
                     .add(style::toggle(text, controls.cables, p))
-                    .on_hover_text(tip)
-                    .clicked()
-                {
+                    .on_hover_text(tip);
+                // A click here isn't one away from a cable.
+                controls.drawn.chip_rects.push(switch.rect);
+                if switch.clicked() {
                     controls.cables = !controls.cables;
                 }
                 let full = controls.notice.filter(|since| since.elapsed() < NOTICE);
