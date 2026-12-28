@@ -4,7 +4,7 @@
 
 /// Runs of Layer A parameters: the first NRPN number, its byte offset, the
 /// step from one offset to the next, and how many there are.
-const RUNS: [(u16, u16, i16, u16); 91] = [
+const RUNS: [(u16, u16, i16, u16); 92] = [
     (0, 0, 4, 4),
     (4, 28, -12, 2),
     (6, 24, 8, 2),
@@ -27,6 +27,7 @@ const RUNS: [(u16, u16, i16, u16); 91] = [
     (64, 51, 4, 4),
     (72, 40, 32, 2),
     (74, 73, 1, 3),
+    (77, 64, 1, 1),
     (80, 76, 1, 5),
     (90, 85, 1, 7),
     (97, 94, 1, 2),

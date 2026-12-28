@@ -80,8 +80,8 @@ impl Section {
             Self::Oscillators => {
                 let mut list = numbered("Oscillator", "osc");
                 list.extend(panels(&[(
-                    "Sub oscillator, glide and pitch bend",
-                    &["sub.", "glide.", "pitchbend."],
+                    "All oscillators, sub oscillator, glide and pitch bend",
+                    &["osc.", "sub.", "glide.", "pitchbend."],
                 )]));
                 list
             }
@@ -196,6 +196,7 @@ fn label(parameter: &Parameter) -> String {
     let last = parameter.name.rsplit('.').next().unwrap_or(&parameter.name);
     match last {
         "fm" | "am" | "lpf" | "hpf" | "bpm" => last.to_uppercase(),
+        "fm-mode" => "FM mode".into(),
         _ => shown(last),
     }
 }

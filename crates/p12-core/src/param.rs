@@ -6,8 +6,10 @@
 //! destinations and unison modes go further, and the arpeggiator's pattern is
 //! 301-332 (notes) and 333-364 (velocities).
 //!
-//! Not here yet: the arpeggiator's pattern, names, three switches it has at
-//! 77, 102 and 297 whose purpose isn't known, and the Global parameters.
+//! Number 77, not in the manual, is OS 1.4's choice of linear FM.
+//!
+//! Not here yet: the arpeggiator's pattern, names, two switches it has at
+//! 102 and 297 whose purpose isn't known, and the Global parameters.
 //! NRPN 500 and 501 rewrite large parts of the sound; never send them.
 
 use std::sync::LazyLock;
@@ -98,6 +100,8 @@ const DELAY_RATES: &[&str] = &[
     "dotted-half",
     "whole",
 ];
+/// All four oscillators' FM, which the synth's screen sets from any of them.
+const FM_MODES: &[&str] = &["exponential", "linear"];
 const GLIDE_MODES: &[&str] = &["fix-rate", "fix-rate-a", "fix-time", "fix-time-a"];
 const POLES: &[&str] = &["2-pole", "4-pole"];
 /// A real synth takes these 12 values and its screen lists "1 voice" to
@@ -455,6 +459,8 @@ fn table() -> Vec<Parameter> {
     t.add("unison.detune", 284, 127);
     t.named("unison.mode", 285, UNISON_MODES);
     t.named("unison.key-assign", 286, KEY_ASSIGNS);
+
+    t.named("osc.fm-mode", 77, FM_MODES);
 
     t.add("split.point", 287, 127);
     t.shared();
