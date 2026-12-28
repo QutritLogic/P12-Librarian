@@ -854,8 +854,12 @@ and amplifier, envelopes, LFOs, delay, modulation matrix, and unison and arpeggi
 #ui[Patches] (#key("Ctrl", "1")) goes back to the lists.
 
 Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways to 0.
-Each change is sent to the sound being edited on the synth as you make it. Nothing is stored: selecting a program
-on the synth undoes the changes, and #ui[Write] on the synth keeps them.
+Each change is sent to the sound being edited on the synth as you make it. Nothing is stored until you save it:
+selecting a program on the synth undoes the changes.
+
+#ui[Save to slot…] stores the sound being edited in a User slot, under a name you can change. It starts at the slot
+selected on the synth, when that is a User slot. As with other writes, the slot's contents are backed up first, the
+sound is read back and checked, and #ui[Undo] restores the slot.
 
 The page shows the values of the sound being edited, read from the synth when the page is opened and when a program
 is selected. A change the synth doesn't report, such as one made in its menus, shows after #ui[Read again].

@@ -457,6 +457,14 @@ impl App {
             if style::add_button(ui, self.connected, button, tip).clicked() {
                 self.controls.read_again();
             }
+            if self.controls.section != control::Section::Global {
+                let ready = self.connected && self.busy.is_none() && self.controls.name.is_some();
+                let tip = "Store the sound being edited in a User slot, after a backup";
+                let button = egui::Button::new("Save to slot…");
+                if style::add_button(ui, ready, button, tip).clicked() {
+                    self.start_save_sound();
+                }
+            }
             let note = if self.controls.section == control::Section::Global {
                 "These are the synth's own settings: they change at once and stay changed."
             } else {

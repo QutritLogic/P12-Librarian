@@ -81,6 +81,8 @@ pub enum Page {
 pub struct App {
     pub page: Page,
     pub controls: Controls,
+    /// The program last selected on the synth, if it has said.
+    synth_selected: Option<Location>,
     pub backend: Arc<Backend>,
     pub settings: Settings,
     /// Themes from files: those that come with the app, then the user's.
@@ -173,6 +175,7 @@ impl App {
         let mut app = Self {
             page: Page::default(),
             controls: Controls::default(),
+            synth_selected: None,
             backend: Arc::new(Backend::new(ctx.clone())),
             must_accept: settings.disclaimer_accepted < settings::DISCLAIMER_VERSION,
             settings,
@@ -1039,6 +1042,7 @@ impl App {
     /// Shows the program selected on the synth: opens its bank and selects its
     /// slot. Nothing is sent to the synth, so edits being made there are kept.
     fn follow_synth(&mut self, location: Location) {
+        self.synth_selected = Some(location);
         // Selecting a program replaced whatever Audition had loaded.
         self.auditioned = None;
         self.bank = ALL_BANKS[usize::from(location.bank())];
@@ -1589,6 +1593,28 @@ impl App {
                     patch.name
                 ));
                 app.auditioned = Some(patch.name);
+            }))
+        });
+    }
+
+    /// Asks where to store the sound being edited on the synth.
+    pub fn start_save_sound(&mut self) {
+        let Some(name) = self.controls.name.clone() else {
+            return;
+        };
+        let generation = self.backend.sound_generation();
+        self.dialog = Some(Dialog::save_sound(name, generation, self.synth_selected));
+    }
+
+    pub fn confirm_save_sound(&mut self, target: Location, name: String, was: (String, u64)) {
+        self.run("Saving", false, move |b| {
+            let report = b.save_sound(target, &name, (&was.0, was.1))?;
+            Ok(Box::new(move |app: &mut App| {
+                app.absorb(&report.written);
+                app.changed(
+                    &format!("Saved \"{name}\" to {target} and verified it."),
+                    report.backup_path,
+                );
             }))
         });
     }

@@ -141,6 +141,8 @@ pub struct Controls {
     touched: HashMap<u16, Instant>,
     /// The sound has been asked for.
     asked: bool,
+    /// The sound's name, once read.
+    pub name: Option<String>,
     pub pattern: pattern::State,
 }
 
@@ -155,6 +157,7 @@ impl Controls {
         self.values.retain(|&n, _| n >= global::NRPN);
         self.touched.retain(|&n, _| n >= global::NRPN);
         self.asked = false;
+        self.name = None;
         self.pattern.forget();
     }
 
@@ -188,6 +191,7 @@ impl Controls {
                 };
             }
         }
+        self.name = Some(sound.name());
         self.pattern.load(sound);
     }
 

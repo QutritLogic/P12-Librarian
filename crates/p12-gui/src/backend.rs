@@ -890,6 +890,48 @@ impl Backend {
         })
     }
 
+    /// How many times another program has taken over the edit buffer.
+    pub fn sound_generation(&self) -> u64 {
+        lock(&self.reports).generation
+    }
+
+    /// Stores the sound being edited on the synth in a User slot under `name`,
+    /// with backup and verification. `was` and `generation` are the sound's
+    /// name and `sound_generation` when saving was asked for; nothing is
+    /// written if another sound is on the synth by now.
+    pub fn save_sound(
+        &self,
+        target: Location,
+        name: &str,
+        (was, generation): (&str, u64),
+    ) -> CmdResult<WriteReport> {
+        if !target.is_user() {
+            return Err(read_only_error(target));
+        }
+        // Changes still on their way are part of the sound.
+        while lock(&self.outbox).sending {
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.with_synth(|synth| {
+            let mut sound = synth.fetch_edit_buffer().str_err()?;
+            if sound.name() != was || self.sound_generation() != generation {
+                return Err(
+                    "Another sound is on the synth than when you chose Save. Nothing was written."
+                        .into(),
+                );
+            }
+            if name != was {
+                sound.set_name(name).str_err()?;
+            }
+            self.write_and_verify(
+                synth,
+                &BTreeSet::from([target]),
+                ("Saving", "before-write"),
+                |_, _, _| Ok(sound.clone()),
+            )
+        })
+    }
+
     /// Renames patches: (id, new name) pairs. Patches read from the synth are
     /// renamed on the synth: each slot is read again and only the name in that
     /// fresh copy changes, so edits made on the synth since it was read aren't

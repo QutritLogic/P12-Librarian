@@ -9,6 +9,8 @@ use eframe::egui::{
     Stroke, StrokeKind, TextureHandle, Ui, Vec2,
 };
 
+use p12_core::Location;
+
 use crate::app::{App, Pane, SheetChoice};
 use crate::backend::{Backend, Patch, RestorePoint};
 use crate::plan::{
@@ -63,6 +65,7 @@ pub enum Dialog {
     Restore(RestoreState),
     BankSheet(SheetState),
     Write(WriteState),
+    SaveSound(SaveState),
     Rename(RenameState),
     Init(InitState),
     LayerB { source: Patch, target: String },
@@ -78,6 +81,15 @@ pub struct WriteState {
     can_keep: bool,
     bank: &'static str,
     program: u32,
+}
+
+pub struct SaveState {
+    name: String,
+    /// The sound's name and generation when the dialog was opened.
+    was: (String, u64),
+    bank: &'static str,
+    program: u32,
+    focused: bool,
 }
 
 pub struct RenameState {
@@ -210,6 +222,23 @@ impl Dialog {
         })
     }
 
+    /// Saving the sound on the synth, to its own slot if that is a User one.
+    pub fn save_sound(name: String, generation: u64, selected: Option<Location>) -> Self {
+        let slot = selected.filter(|l| l.is_user());
+        let (bank, program) = slot.map_or(("U1", 1), |l| {
+            let text = l.to_string();
+            let bank = USER_BANKS.iter().copied().find(|b| text.starts_with(b));
+            (bank.unwrap_or("U1"), u32::from(l.program()) + 1)
+        });
+        Self::SaveSound(SaveState {
+            was: (name.clone(), generation),
+            name,
+            bank,
+            program,
+            focused: false,
+        })
+    }
+
     pub fn rename(pane: Pane, title: String, patches: Vec<Patch>, names: Vec<String>) -> Self {
         Self::Rename(RenameState {
             pane,
@@ -300,6 +329,7 @@ impl Dialog {
             Self::Restore(state) => restore(ctx, app, state),
             Self::BankSheet(state) => bank_sheet(ctx, app, state),
             Self::Write(state) => write(ctx, app, state),
+            Self::SaveSound(state) => save_sound(ctx, app, state),
             Self::Rename(state) => rename(ctx, app, state),
             Self::Init(state) => init(ctx, app, state),
             Self::LayerB { source, target } => layer_b(ctx, app, source, target),
@@ -329,6 +359,93 @@ struct DialogTop {
 /// so buttons don't move under the pointer when an option changes the
 /// dialog's height. It only moves up if it would reach past the window's
 /// bottom edge.
+fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool {
+    let p = app.palette;
+    let target = plan::slot(state.bank, state.program as usize);
+    let location: Option<Location> = target.parse().ok();
+    let problem = if location.is_none() {
+        Some("Program must be 1–99.".to_string())
+    } else if app.backend.sound_generation() != state.was.1 {
+        Some("A program was selected on the synth. Close this and try again.".to_string())
+    } else {
+        p12_core::name::validate(&state.name)
+            .err()
+            .map(|e| e.to_string())
+    };
+    let mut confirm = false;
+    let mut cancel = false;
+    let (_, close) = modal(ctx, &p, "Save the sound to the Prophet 12", 480.0, |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Name");
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut state.name)
+                    .char_limit(MAX_NAME_LENGTH)
+                    .font(style::mono(style::TABLE))
+                    .desired_width(220.0),
+            );
+            style::focus_ring(ui, &response, &p);
+            if !std::mem::replace(&mut state.focused, true) {
+                response.request_focus();
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Slot");
+            egui::ComboBox::from_id_salt("save-bank")
+                .selected_text(state.bank)
+                .width(64.0)
+                .show_ui(ui, |ui| {
+                    for b in USER_BANKS {
+                        ui.selectable_value(&mut state.bank, b, b);
+                    }
+                });
+            ui.add(
+                egui::DragValue::new(&mut state.program)
+                    .range(1..=99)
+                    .speed(0.2),
+            )
+            .on_hover_text("Program number (1–99)");
+        });
+        let replaces = app
+            .synth_patches
+            .get(&target)
+            .map_or("not read yet".to_string(), |x| x.name.clone());
+        ui.label(style::muted(format!("Replaces: {replaces}"), &p));
+        style::note(
+            ui,
+            format!(
+                "The slot's current contents are read and saved to {} first. The sound is read back and checked.",
+                app.backup_dir
+            ),
+            &p,
+        );
+        if let Some(problem) = &problem {
+            style::problem(ui, problem, &p);
+        }
+        buttons(
+            ui,
+            |_| {},
+            |ui| {
+                let tip = problem
+                    .as_deref()
+                    .unwrap_or("Back up the slot, save the sound and verify it");
+                confirm = add_primary(ui, problem.is_none(), "Save", &p, tip).clicked();
+                cancel = ui
+                    .button("Cancel")
+                    .on_hover_text("Close without writing anything (Esc)")
+                    .clicked();
+            },
+        );
+    });
+    if confirm
+        && problem.is_none()
+        && let Some(location) = location
+    {
+        app.confirm_save_sound(location, state.name.clone(), state.was.clone());
+        return false;
+    }
+    !(cancel || close)
+}
+
 fn modal<R>(
     ctx: &egui::Context,
     p: &Palette,
