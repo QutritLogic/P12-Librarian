@@ -871,7 +871,9 @@ added. The ring shows the amount as set, not how far the sound will move.
 The bar along the bottom holds every source. Drag one onto a knob to assign it: the knobs that can take it light
 up, and holding the source over a tab opens that tab. Each source has its own colour, used for its rings, and the
 number beside its name says how many things it modulates on the layer shown. Click a source to have the rings show
-and set that source's amounts; click it again to let go. Shared destinations, such as _Osc All Shape Mod_, have no
+and set that source's amounts; click it again to let go. Clicking an LFO or envelope also shows its settings just
+above the bar, so that they can be changed without leaving the tab; close them with the × or by clicking the source
+again. Shared destinations, such as _Osc All Shape Mod_, have no
 knob of their own to drop on; choose them in a knob's right-click menu.
 
 Pointing at a source or a knob draws cables between it and what it is connected with, or to the tab where that is,

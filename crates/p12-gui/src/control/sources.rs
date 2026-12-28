@@ -61,6 +61,8 @@ pub struct Drawn {
     pub tabs: HashMap<Section, Rect>,
     /// The part of the page the knobs scroll in.
     pub view: Option<Rect>,
+    /// The settings above the bar, whose knobs don't scroll.
+    pub strip: Option<Rect>,
     hovered_source: Option<i16>,
     pub hovered_knob: Option<u16>,
     /// The bar's buttons, where a click is theirs and not a cable's.
@@ -75,6 +77,13 @@ impl Drawn {
                 .knobs
                 .iter()
                 .any(|j| (at - j.centre).length() <= j.radius)
+    }
+
+    /// The part of the page a knob scrolled out of sight has left, if it has.
+    fn left(&self, jack: &Jack) -> Option<Rect> {
+        let in_strip = self.strip.is_some_and(|strip| strip.contains(jack.centre));
+        self.view
+            .filter(|view| !in_strip && !view.contains(jack.centre))
     }
 }
 
@@ -208,7 +217,28 @@ fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Pale
     }
     if response.clicked() {
         controls.focus = (!focused).then_some(source);
+        controls.opened = controls.focus.filter(|&s| settings(s).is_some());
     }
+}
+
+/// An LFO's or envelope's own panel: the tab it is on, its title and the start
+/// of its parameters' names.
+pub fn settings(source: i16) -> Option<(Section, String, Vec<String>)> {
+    // In the order the tabs have them.
+    let tabs = [
+        (Section::Lfos, ["LFO 1", "LFO 2", "LFO 3", "LFO 4"]),
+        (
+            Section::Envelopes,
+            ["VCA Env", "Lowpass Env", "Env 3", "Env 4"],
+        ),
+    ];
+    tabs.into_iter().find_map(|(section, names)| {
+        let at = names
+            .iter()
+            .position(|name| paths::source(name) == source)?;
+        let (title, prefixes) = section.panels().into_iter().nth(at)?;
+        Some((section, title, prefixes))
+    })
 }
 
 /// Where a cable ends.
@@ -266,7 +296,7 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
                 continue;
             }
             // A knob scrolled out of view has its cable end at the edge.
-            let away = drawn.view.filter(|view| !view.contains(jack.centre));
+            let away = drawn.left(jack);
             let to = away.map_or(jack.at, |view| {
                 Pos2::new(jack.at.x, jack.at.y.clamp(view.top(), view.bottom()))
             });
@@ -286,6 +316,8 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
         for parameter in param::parameters() {
             if parameter.number == amount
                 || !paths::destinations(parameter).contains(&assignment.destination)
+                // Its cable goes to the knob itself.
+                || drawn.knobs.iter().any(|j| j.parameter.number == parameter.number)
             {
                 continue;
             }
@@ -577,7 +609,7 @@ pub fn cables(
             match cable.key.1 {
                 End::Knob(number) => {
                     for jack in drawn.knobs.iter().filter(|j| j.parameter.number == number) {
-                        if drawn.view.is_none_or(|view| view.contains(jack.centre)) {
+                        if drawn.left(jack).is_none() {
                             ui.painter().circle_stroke(jack.centre, jack.radius, stroke);
                         }
                     }
@@ -748,6 +780,71 @@ mod tests {
         frame(&ctx, &mut controls, typed(Key::Z, ctrl | Modifiers::SHIFT));
         frame(&ctx, &mut controls, typed(Key::Z, ctrl | Modifiers::SHIFT));
         assert!(modulation::assignments(&controls).is_empty());
+    }
+
+    #[test]
+    fn clicking_an_lfo_in_the_bar_shows_its_settings_where_they_are_not() {
+        let rate = param::find("lfo2.frequency").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::style::fonts(
+            crate::settings::Font::Fira,
+            None,
+            false,
+        ));
+        for _ in 0..3 {
+            frame(&ctx, &mut controls, Vec::new());
+        }
+        let at = controls.drawn.chips[&paths::source("LFO 2")] + Vec2::new(0.0, 8.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut controls, vec![button(true)]);
+        frame(&ctx, &mut controls, vec![button(false)]);
+        frame(&ctx, &mut controls, Vec::new());
+
+        let rates = |controls: &Controls| {
+            let knobs = controls.drawn.knobs.iter();
+            knobs.filter(|j| j.parameter.number == rate.number).count()
+        };
+        assert_eq!(controls.section, Section::Oscillators);
+        assert_eq!(rates(&controls), 1);
+        let jack = controls
+            .drawn
+            .knobs
+            .iter()
+            .find(|j| j.parameter.number == rate.number);
+        assert!(controls.drawn.left(jack.unwrap()).is_none());
+        // Not twice on the tab that has them.
+        controls.section = Section::Lfos;
+        frame(&ctx, &mut controls, Vec::new());
+        assert_eq!(rates(&controls), 1);
+        assert_eq!(controls.drawn.strip, None);
+    }
+
+    #[test]
+    fn the_lfos_and_envelopes_have_settings() {
+        let found: Vec<String> = GROUPS
+            .iter()
+            .flat_map(|g| g.iter())
+            .filter_map(|name| settings(paths::source(name)))
+            .map(|(section, _, prefixes)| {
+                assert_eq!(
+                    section_of(param::find(&format!("{}amount", prefixes[0])).unwrap()),
+                    Some(section)
+                );
+                prefixes[0].clone()
+            })
+            .collect();
+        let expected = [
+            "lfo1.", "lfo2.", "lfo3.", "lfo4.", "lpf-env.", "vca.", "env3.", "env4.",
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]

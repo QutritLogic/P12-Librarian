@@ -183,6 +183,8 @@ pub struct Controls {
     typing: Option<(u16, String)>,
     /// The source clicked in the bar, whose amounts the rings set.
     focus: Option<i16>,
+    /// The LFO or envelope clicked there, whose settings are above the bar.
+    opened: Option<i16>,
     /// Whether cables are drawn from the sources to what they modulate.
     pub cables: bool,
     /// When a source was last dropped with every slot in use.
@@ -492,6 +494,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             .frame(egui::Frame::NONE)
             .show_separator_line(false)
             .show(ui, |ui| sources::bar(ui, controls, p, ready));
+        settings(ui, controls, p, ready, &mut sent);
     }
     egui::ScrollArea::vertical()
         .id_salt(("controls", controls.section.title()))
@@ -552,6 +555,45 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
     }
     sent
+}
+
+/// The settings of the LFO or envelope clicked in the bar, above it, unless
+/// the tab shown has them already.
+fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent: &mut Vec<Sent>) {
+    let Some((section, title, prefixes)) = controls.opened.and_then(sources::settings) else {
+        return;
+    };
+    if section == controls.section {
+        return;
+    }
+    let above = egui::Margin {
+        bottom: 8,
+        ..Default::default()
+    };
+    let shown = egui::Panel::bottom("opened")
+        .frame(egui::Frame::NONE.inner_margin(above))
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            panel(ui, p, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&title).font(style::bold(style::BODY)));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.small_button("×").on_hover_text("Close").clicked() {
+                            controls.opened = None;
+                        }
+                    });
+                });
+                ui.add_enabled_ui(ready, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
+                        for parameter in in_panel(&prefixes) {
+                            cell(ui, controls, parameter, p, sent);
+                        }
+                    });
+                });
+            });
+        });
+    controls.drawn.strip = Some(shown.response.rect);
 }
 
 /// A framed box across the page.
