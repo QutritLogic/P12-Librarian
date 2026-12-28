@@ -69,8 +69,15 @@ pub fn dragged(ctx: &egui::Context) -> Option<i16> {
 
 /// A source's colour, the same wherever it is shown.
 pub fn colour(source: i16, p: &Palette) -> Color32 {
-    // Steps of the golden ratio keep neighbours in the list far apart.
-    let hue = (f32::from(source) * 0.618_034).fract();
+    // As many hues as sources, dealt out along the bar so that neighbours, and
+    // the four of a kind, are far apart.
+    let sources = GROUPS.iter().copied().flatten();
+    let count = sources.clone().count();
+    let at = sources
+        .map(|name| paths::source(name))
+        .position(|s| s == source)
+        .unwrap_or(0);
+    let hue = ((at * 8) % count) as f32 / count as f32;
     let value = if p.dark { 0.8 } else { 0.38 };
     Hsva::new(hue, 0.75, value, 1.0).into()
 }
@@ -119,10 +126,10 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                 let (text, colour) = match full {
                     Some(since) => {
                         ui.ctx().request_repaint_after(NOTICE - since.elapsed());
-                        let text = format!("All {} matrix slots are in use.", paths::SLOTS);
+                        let text = format!("All {} slots are in use.", paths::SLOTS);
                         (text, p.danger)
                     }
-                    None => ("Drag a source onto a knob.".into(), p.muted),
+                    None => ("Drag onto a knob.".into(), p.muted),
                 };
                 ui.label(RichText::new(text).size(style::SMALL).color(colour));
             });
@@ -174,10 +181,7 @@ fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Pale
     if response.clicked() {
         controls.focus = (!focused).then_some(source);
     }
-    response.on_hover_text(
-        "Drag onto a knob to modulate it. Click to have the rings show and set this source's \
-         amounts.",
-    );
+    response.on_hover_text("Drag onto a knob, or click to set its amounts.");
 }
 
 struct Cable {
@@ -321,6 +325,14 @@ pub fn dropped(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_source_has_its_own_colour() {
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        let last = param::find("mod1.source").unwrap().max;
+        let colours: HashSet<Color32> = (1..=last).map(|s| colour(s, &palette)).collect();
+        assert_eq!(colours.len(), usize::try_from(last).unwrap());
+    }
 
     #[test]
     fn every_source_is_in_the_bar_once() {

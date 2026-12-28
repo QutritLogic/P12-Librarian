@@ -42,6 +42,9 @@ const FULL_AMOUNT: f32 = 127.0;
 
 /// How long a source held over a tab takes to open it.
 const HOVER: Duration = Duration::from_millis(400);
+/// How long it rests at the top or bottom before the page scrolls, so that
+/// dragging past on the way doesn't.
+const LINGER: Duration = Duration::from_millis(350);
 
 /// A tab of the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -184,6 +187,8 @@ pub struct Controls {
     notice: Option<Instant>,
     /// The tab a dragged source is held over, and since when.
     held_over: Option<(Section, Instant)>,
+    /// Since when a dragged source has been at the top or bottom of the page.
+    at_edge: Option<Instant>,
     drawn: sources::Drawn,
 }
 
@@ -450,22 +455,27 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             let view = ui.clip_rect();
             controls.drawn.view = Some(view);
             // A source held near the top or bottom scrolls.
-            if dragged.is_some()
-                && let Some(at) = ui.ctx().pointer_interact_pos()
-                && view.contains(at)
-            {
-                const EDGE: f32 = 30.0;
-                let by = if at.y < view.top() + EDGE {
-                    8.0
-                } else if at.y > view.bottom() - EDGE {
-                    -8.0
-                } else {
-                    0.0
-                };
-                if by != 0.0 {
+            const EDGE: f32 = 30.0;
+            let by = ui
+                .ctx()
+                .pointer_interact_pos()
+                .filter(|&at| dragged.is_some() && view.contains(at))
+                .and_then(|at| {
+                    if at.y < view.top() + EDGE {
+                        Some(8.0)
+                    } else {
+                        (at.y > view.bottom() - EDGE).then_some(-8.0)
+                    }
+                });
+            controls.at_edge = by.map(|_| controls.at_edge.unwrap_or_else(Instant::now));
+            if let Some(by) = by {
+                if controls
+                    .at_edge
+                    .is_some_and(|since| since.elapsed() >= LINGER)
+                {
                     ui.scroll_with_delta(Vec2::new(0.0, by));
-                    ui.ctx().request_repaint();
                 }
+                ui.ctx().request_repaint();
             }
             ui.add_enabled_ui(ready, |ui| {
                 match controls.section {
