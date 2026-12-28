@@ -93,7 +93,22 @@ const DELAY_RATES: &[&str] = &[
 ];
 const GLIDE_MODES: &[&str] = &["fix-rate", "fix-rate-a", "fix-time", "fix-time-a"];
 const POLES: &[&str] = &["2-pole", "4-pole"];
-const UNISON_MODES: &[&str] = &["1-voice", "all-voices"];
+/// A real synth takes these 12 values and its screen lists "1 voice" to
+/// "12 voices"; the manual has only two.
+const UNISON_MODES: &[&str] = &[
+    "1-voice",
+    "2-voices",
+    "3-voices",
+    "4-voices",
+    "5-voices",
+    "6-voices",
+    "7-voices",
+    "8-voices",
+    "9-voices",
+    "10-voices",
+    "11-voices",
+    "12-voices",
+];
 const KEY_ASSIGNS: &[&str] = &[
     "low-note",
     "low-retrig",
@@ -104,8 +119,8 @@ const KEY_ASSIGNS: &[&str] = &[
 ];
 
 /// Highest modulation source and destination numbers.
-const SOURCES: i16 = 26;
-const DESTINATIONS: i16 = 97;
+const SOURCES: i16 = 27;
+const DESTINATIONS: i16 = 104;
 
 #[derive(Default)]
 struct Table(Vec<Parameter>);
