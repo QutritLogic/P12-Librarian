@@ -6,8 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
-    ecolor::Hsva, epaint::CubicBezierShape,
+    self, Align2, Color32, CursorIcon, Key, Modifiers, Pos2, Rect, RichText, Sense, Stroke,
+    StrokeKind, Ui, Vec2, ecolor::Hsva, epaint::CubicBezierShape,
 };
 use p12_core::modulation as paths;
 use p12_core::param::{self, Parameter};
@@ -147,7 +147,15 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                         let text = format!("All {} slots are in use.", paths::SLOTS);
                         (text, p.danger)
                     }
-                    None => ("Drag onto a knob.".into(), p.muted),
+                    None => {
+                        let cable = matches!(controls.pinned, Some((_, End::Knob(_))));
+                        let hint = if cable {
+                            "Delete removes it."
+                        } else {
+                            "Drag onto a knob."
+                        };
+                        (hint.into(), p.muted)
+                    }
                 };
                 ui.label(RichText::new(text).size(style::SMALL).color(colour));
             });
@@ -214,7 +222,7 @@ pub enum End {
 }
 
 /// A cable's source and end, which it is known by from frame to frame.
-pub type Key = (i16, End);
+pub type CableKey = (i16, End);
 
 /// How a hanging cable is moving: where its middle is pulled to, and how fast
 /// that is going.
@@ -225,7 +233,7 @@ pub struct Swing {
 }
 
 struct Cable {
-    key: Key,
+    key: CableKey,
     from: Pos2,
     to: Pos2,
     /// The modulation it stands for; none while dragged or to a tab.
@@ -404,10 +412,48 @@ fn clicked(ui: &Ui, controls: &mut Controls, curves: &[(Cable, [Pos2; 4])]) {
     }
 }
 
+/// Delete or Backspace ends the modulation of the cable that was clicked.
+fn deleted(
+    ui: &Ui,
+    controls: &mut Controls,
+    curves: &[(Cable, [Pos2; 4])],
+    sent: &mut Vec<super::Sent>,
+) {
+    let Some(pinned) = controls.pinned else {
+        return;
+    };
+    let Some((cable, _)) = curves.iter().find(|(cable, _)| cable.key == pinned) else {
+        // It has gone, or its knob is no longer on the page.
+        controls.pinned = None;
+        return;
+    };
+    // Not the key of a value being typed, nor one meant for a dialog.
+    let elsewhere = ui
+        .ctx()
+        .memory(|m| m.focused().is_some() || m.top_modal_layer().is_some());
+    let Some(path) = cable.path.filter(|_| !elsewhere) else {
+        return;
+    };
+    if ui.input_mut(|i| {
+        i.consume_key(Modifiers::NONE, Key::Delete)
+            || i.consume_key(Modifiers::NONE, Key::Backspace)
+    }) {
+        modulation::remove(controls, path, sent);
+        controls.pinned = None;
+        ui.ctx().request_repaint();
+    }
+}
+
 /// Draws the cables over the page. What is pointed at, or else what was
 /// clicked, has its cables drawn in full and its knobs ringed; the rest are
 /// drawn faintly, if cables are switched on.
-pub fn cables(ui: &Ui, controls: &mut Controls, p: &Palette) {
+pub fn cables(
+    ui: &Ui,
+    controls: &mut Controls,
+    p: &Palette,
+    ready: bool,
+    sent: &mut Vec<super::Sent>,
+) {
     let mut cables = assigned(controls);
     let dragging = dragged(ui.ctx());
     if let Some(source) = dragging
@@ -449,21 +495,26 @@ pub fn cables(ui: &Ui, controls: &mut Controls, p: &Palette) {
         ui.ctx().request_repaint();
     }
     clicked(ui, controls, &curves);
+    if ready && dragging.is_none() {
+        deleted(ui, controls, &curves, sent);
+    }
 
     let drawn = &controls.drawn;
-    let pointed = |key: &Key| {
+    let pointed = |key: &CableKey| {
         drawn.hovered_source == Some(key.0)
             || drawn
                 .hovered_knob
                 .is_some_and(|knob| key.1 == End::Knob(knob))
     };
     let pointing = curves.iter().any(|(c, _)| pointed(&c.key));
-    let lit = |key: &Key| {
-        if pointing {
-            pointed(key)
-        } else {
-            controls.focus == Some(key.0) || controls.pinned == Some(*key)
-        }
+    // A clicked one stays lit, so that it is seen what Delete would remove.
+    let lit = |key: &CableKey| {
+        controls.pinned == Some(*key)
+            || if pointing {
+                pointed(key)
+            } else {
+                controls.focus == Some(key.0)
+            }
     };
     let any = dragging.is_some() || curves.iter().any(|(c, _)| lit(&c.key));
     // The lit ones last, so that they lie on top.
@@ -549,6 +600,91 @@ mod tests {
         assert!(lowest > rest.y + 5.0);
         assert_eq!(state.belly, rest);
         assert!(distance(curve(from, to, rest), from) < 0.1);
+    }
+
+    /// One frame of the whole page with these events.
+    fn frame(
+        ctx: &egui::Context,
+        controls: &mut Controls,
+        events: Vec<egui::Event>,
+    ) -> Vec<super::super::Sent> {
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            events,
+            ..Default::default()
+        };
+        let mut sent = Vec::new();
+        let mut output = ctx.run_ui(input, |ui| {
+            sent = super::super::show(ui, controls, &palette, true);
+        });
+        output.textures_delta.clear();
+        sent
+    }
+
+    #[test]
+    fn delete_ends_the_modulation_of_the_clicked_cable() {
+        let knob = param::find("osc1.shape-mod").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
+        for path in paths::paths() {
+            controls.values.insert(path.amount.number, 0);
+        }
+        let lfo = paths::source("LFO 1");
+        dropped(&mut controls, knob, lfo, &mut Vec::new());
+        controls.cables = true;
+        controls.section = section_of(knob).unwrap();
+
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::style::fonts(
+            crate::settings::Font::Fira,
+            None,
+            false,
+        ));
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        crate::style::apply(&ctx, &palette);
+        // Until the cable hangs still.
+        for _ in 0..100 {
+            frame(&ctx, &mut controls, Vec::new());
+        }
+        let key = (lfo, End::Knob(knob.number));
+        let from = controls.drawn.chips[&lfo];
+        let jack = controls
+            .drawn
+            .knobs
+            .iter()
+            .find(|j| j.parameter.number == knob.number);
+        let belly = controls.swings[&key].belly;
+        let shape = CubicBezierShape::from_points_stroke(
+            curve(from, jack.expect("the knob is drawn").at, belly),
+            false,
+            Color32::TRANSPARENT,
+            Stroke::NONE,
+        );
+        let at = shape.sample(0.5);
+
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut controls, vec![button(true)]);
+        frame(&ctx, &mut controls, vec![button(false)]);
+        assert_eq!(controls.pinned, Some(key));
+
+        let press = egui::Event::Key {
+            key: Key::Delete,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let sent = frame(&ctx, &mut controls, vec![press]);
+        assert!(modulation::assignments(&controls).is_empty());
+        assert_eq!(controls.pinned, None);
+        assert!(!sent.is_empty(), "nothing went to the synth");
     }
 
     #[test]

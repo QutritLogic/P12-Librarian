@@ -876,7 +876,8 @@ knob of their own to drop on; choose them in a knob's right-click menu.
 
 Pointing at a source or a knob draws cables between it and what it is connected with, or to the tab where that is,
 and rings them. Clicking a source keeps its cables. #ui[Cables], at the end of the bar, also draws all the others,
-faintly; click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go. Thinner
+faintly; click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go, or press
+#key("Delete") or #key("Backspace") to remove that modulation. Thinner
 cables go through a shared destination.
 
 To type a value, click the number under a knob, type it and press #key("Enter"). #key("Esc") leaves it as it was.

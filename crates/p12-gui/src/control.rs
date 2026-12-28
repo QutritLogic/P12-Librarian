@@ -191,9 +191,9 @@ pub struct Controls {
     at_edge: Option<Instant>,
     drawn: sources::Drawn,
     /// How each cable is swinging.
-    swings: HashMap<sources::Key, sources::Swing>,
+    swings: HashMap<sources::CableKey, sources::Swing>,
     /// The cable clicked on, which stays lit.
-    pinned: Option<sources::Key>,
+    pinned: Option<sources::CableKey>,
 }
 
 impl Controls {
@@ -216,6 +216,7 @@ impl Controls {
         self.glide = None;
         self.chosen.clear();
         self.typing = None;
+        self.pinned = None;
     }
 
     /// Another program took over the edit buffer. The old one stays on the
@@ -225,6 +226,7 @@ impl Controls {
         self.asked = false;
         self.stale = true;
         self.typing = None;
+        self.pinned = None;
     }
 
     /// The sound couldn't be read.
@@ -498,7 +500,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                 }
             });
         });
-    sources::cables(ui, controls, p);
+    sources::cables(ui, controls, p, ready, &mut sent);
     // Nothing made from the previous sound is sent to the new one.
     if controls.stale {
         sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
