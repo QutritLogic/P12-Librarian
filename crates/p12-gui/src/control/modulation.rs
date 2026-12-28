@@ -177,8 +177,9 @@ pub fn signed(amount: Option<i16>) -> String {
     }
 }
 
-/// How a modulation is listed: "LFO 1  +40  (slot 3)".
-pub fn line(modulation: &Modulation, parameter: &Parameter) -> String {
+/// Where a modulation is, and what it goes through if not the knob's own
+/// destination: "(slot 3)".
+fn whereabouts(modulation: &Modulation, parameter: &Parameter) -> String {
     let place = if modulation.path < SLOTS {
         format!("slot {}", modulation.path + 1)
     } else {
@@ -191,10 +192,16 @@ pub fn line(modulation: &Modulation, parameter: &Parameter) -> String {
     } else {
         format!(", {}", destination_name(modulation.destination))
     };
+    format!("({place}{through})")
+}
+
+/// How a modulation is described: "LFO 1  +40  (slot 3)".
+pub fn line(modulation: &Modulation, parameter: &Parameter) -> String {
     format!(
-        "{}  {}  ({place}{through})",
+        "{}  {}  {}",
         source_name(modulation.source),
-        signed(modulation.amount)
+        signed(modulation.amount),
+        whereabouts(modulation, parameter)
     )
 }
 
@@ -212,7 +219,11 @@ pub fn menu(
     let now = active(controls, parameter, &list);
     for (i, modulation) in list.iter().enumerate() {
         ui.horizontal(|ui| {
-            let text = line(modulation, parameter);
+            let text = format!(
+                "{}  {}",
+                source_name(modulation.source),
+                whereabouts(modulation, parameter)
+            );
             let tip = "The ring around the knob sets this one's amount";
             if ui
                 .selectable_label(now == Some(i), text)
@@ -222,6 +233,17 @@ pub fn menu(
                 let key = key(controls, parameter);
                 controls.chosen.insert(key, modulation.path);
                 ui.close();
+            }
+            let amount = modulation::paths()[modulation.path].amount;
+            let mut value = modulation.amount.unwrap_or(0);
+            let field = egui::DragValue::new(&mut value)
+                .range(amount.min..=amount.max)
+                .speed(0.5);
+            let tip = "Click to type the amount, or drag";
+            if ui.add(field).on_hover_text(tip).changed() {
+                let key = key(controls, parameter);
+                controls.chosen.insert(key, modulation.path);
+                change(controls, amount, Some(value), sent);
             }
             if ui.small_button("Remove").clicked() {
                 remove(controls, modulation.path, sent);

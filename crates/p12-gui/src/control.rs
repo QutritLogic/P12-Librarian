@@ -28,10 +28,14 @@ const TRAVEL: f32 = 200.0;
 const GLIDE: Duration = Duration::from_millis(300);
 const FINE_TRAVEL: f32 = 1200.0;
 const KNOB: f32 = 40.0;
-/// How much wider than the knob the space for its modulation ring is.
-const RING: f32 = 16.0;
-const CELL: Vec2 = Vec2::new(82.0, 92.0);
-const LIST_CELL: Vec2 = Vec2::new(170.0, 92.0);
+/// How much wider than the knob the space for its modulation ring is, and for
+/// the matrix's small knobs.
+const RING: f32 = 22.0;
+const SMALL_RING: f32 = 16.0;
+/// The modulation ring's thickness.
+const BAND: f32 = 5.0;
+const CELL: Vec2 = Vec2::new(82.0, 98.0);
+const LIST_CELL: Vec2 = Vec2::new(170.0, 98.0);
 /// The most either way an amount can be.
 const FULL_AMOUNT: f32 = 127.0;
 
@@ -166,6 +170,8 @@ pub struct Controls {
     glide: Option<Glide>,
     /// Which modulation each knob's ring sets, by the knob's NRPN number.
     chosen: HashMap<u16, usize>,
+    /// The NRPN number whose value is being typed, and what has been.
+    typing: Option<(u16, String)>,
 }
 
 impl Controls {
@@ -187,6 +193,7 @@ impl Controls {
         self.stale = false;
         self.glide = None;
         self.chosen.clear();
+        self.typing = None;
     }
 
     /// Another program took over the edit buffer. The old one stays on the
@@ -195,6 +202,7 @@ impl Controls {
         self.touched.retain(|&n, _| n >= global::NRPN);
         self.asked = false;
         self.stale = true;
+        self.typing = None;
     }
 
     /// The sound couldn't be read.
@@ -369,6 +377,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             let text = RichText::new(name).color(if on { p.on_accent } else { p.text });
             if ui.add(style::toggle(text, on, p)).clicked() {
                 controls.layer = Some(layer);
+                controls.typing = None;
             }
         }
         ui.add_space(16.0);
@@ -377,6 +386,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             let text = RichText::new(section.title()).color(if on { p.on_accent } else { p.text });
             if ui.add(style::toggle(text, on, p)).clicked() {
                 controls.section = section;
+                controls.typing = None;
             }
         }
     });
@@ -475,7 +485,7 @@ fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent
                                 let layout = Layout::left_to_right(Align::Center);
                                 ui.allocate_ui_with_layout(Vec2::new(72.0, 18.0), layout, |ui| {
                                     ui.set_min_width(72.0);
-                                    ui.add(egui::Label::new(text).truncate());
+                                    readout(ui, controls, parameter, text, sent);
                                 });
                             });
                         } else {
@@ -556,7 +566,7 @@ fn cell(
                 clicked.then_some(i16::from(!on))
             } else if parameter.values.is_empty() {
                 let text = dial(ui, controls, parameter, p, KNOB, sent);
-                ui.add(egui::Label::new(text.size(style::SMALL)).truncate());
+                readout(ui, controls, parameter, text.size(style::SMALL), sent);
                 None
             } else {
                 ui.add_space(8.0);
@@ -582,6 +592,52 @@ fn list(ui: &mut Ui, parameter: &Parameter, value: Option<i16>, width: f32) -> O
             }
         });
     chosen
+}
+
+/// Sets a parameter to the number typed, kept within its range. Anything else
+/// leaves it as it was.
+fn typed(controls: &mut Controls, parameter: &Parameter, text: &str, sent: &mut Vec<Sent>) {
+    let Ok(number) = text.trim().parse::<i32>() else {
+        return;
+    };
+    let within = number.clamp(parameter.min.into(), parameter.max.into()) as i16;
+    change(controls, parameter, Some(within), sent);
+}
+
+/// The text by a knob. A click on it lets a value be typed, taken on Enter or
+/// on leaving the field; Esc gives up.
+fn readout(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    parameter: &Parameter,
+    text: RichText,
+    sent: &mut Vec<Sent>,
+) {
+    let number = parameter.number_in(controls.layer());
+    let Some((_, mut entry)) = controls.typing.clone().filter(|(n, _)| *n == number) else {
+        let label = egui::Label::new(text).truncate().sense(Sense::click());
+        let response = ui.add(label).on_hover_text("Click to type a value.");
+        if response.clicked() {
+            controls.typing = Some((number, String::new()));
+        }
+        return;
+    };
+    let now = value_text(parameter, value_of(controls, parameter));
+    let field = egui::TextEdit::singleline(&mut entry)
+        .hint_text(now)
+        .char_limit(5)
+        .desired_width(36.0)
+        .margin(egui::Margin::symmetric(4, 0));
+    let response = ui.add(field);
+    if response.lost_focus() {
+        if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            typed(controls, parameter, &entry, sent);
+        }
+        controls.typing = None;
+    } else {
+        response.request_focus();
+        controls.typing = Some((number, entry));
+    }
 }
 
 /// A parameter's knob with its modulation ring and menu. Records what is
@@ -630,7 +686,7 @@ fn dial(
         tip.push_str(&modulation::line(modulation, parameter));
     }
     if now.is_some() {
-        tip.push_str("\nDrag the ring to set the amount.");
+        tip.push_str("\nDrag the ring, or Ctrl-drag the knob, to set the amount.");
     }
     if can {
         tip.push_str("\nRight-click to modulate.");
@@ -708,20 +764,26 @@ fn knob(
     p: &Palette,
     size: f32,
 ) -> Turned {
-    let space = Vec2::splat(size + RING);
+    let small = size < KNOB;
+    let space = Vec2::splat(size + if small { SMALL_RING } else { RING });
     let (rect, response) = ui.allocate_exact_size(space, Sense::click_and_drag());
     let centre = rect.center();
     let (min, max) = (f32::from(parameter.min), f32::from(parameter.max));
     let both_ways = parameter.min < 0;
     let start = Id::unique(("knob", response.id));
     let ringed = start.with("ring");
-    let outside = |at: Pos2| ring.is_some() && at.distance(centre) > size / 2.0 - 1.0;
+    let outside = |at: Pos2| ring.is_some() && at.distance(centre) > size / 2.0 - 2.0;
+    // With Ctrl (Cmd on a Mac) the whole knob stands for its ring.
+    let ctrl = ui.input(|i| i.modifiers.command);
     let mut new = None;
     let mut amount = None;
 
     // The buttons other than the primary one open the menu.
     if response.drag_started_by(PointerButton::Primary) {
-        let on_ring = ui.input(|i| i.pointer.press_origin()).is_some_and(outside);
+        let press = ui.input(|i| i.pointer.press_origin());
+        let on_ring = ring.is_some() && (ctrl || press.is_some_and(outside));
+        // Ctrl asks for the amount, so without one the value is left alone.
+        let idle = ctrl && can && ring.is_none();
         let from = match &ring {
             Some(ring) if on_ring => ring.value,
             // A value not read yet is taken as zero.
@@ -730,15 +792,19 @@ fn knob(
         ui.data_mut(|d| {
             d.insert_temp(start, f32::from(from));
             d.insert_temp(ringed, on_ring);
+            d.insert_temp(start.with("idle"), idle);
         });
     }
     let turning = response.dragged_by(PointerButton::Primary);
     let on_ring = if turning {
         ui.data(|d| d.get_temp::<bool>(ringed).unwrap_or(false))
     } else {
-        response.hover_pos().is_some_and(outside)
+        response
+            .hover_pos()
+            .is_some_and(|at| outside(at) || (ctrl && ring.is_some()))
     };
-    if turning {
+    let idle = ui.data(|d| d.get_temp::<bool>(start.with("idle")).unwrap_or(false));
+    if turning && !idle {
         let delta = response.drag_delta().y;
         match &ring {
             Some(ring) if on_ring => {
@@ -763,7 +829,7 @@ fn knob(
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let radius = size / 2.0 - 3.0;
-        let around = size / 2.0 + 3.0;
+        let around = size / 2.0 + if small { 4.0 } else { 5.0 };
         // Three quarters of a turn, open at the bottom.
         let angle = |v: f32| PI * 0.75 + PI * 1.5 * (v - min) / (max - min);
         let point = |a: f32, r: f32| Pos2::new(centre.x + r * a.cos(), centre.y + r * a.sin());
@@ -792,14 +858,20 @@ fn knob(
             );
         }
         if can {
-            let track = if on_ring { p.ok } else { p.border };
-            painter.add(arc(PI * 0.75, PI * 2.25, around, Stroke::new(1.0, track)));
+            // A thin track says it can be modulated; a wide one that it is.
+            let (width, track) = match (&ring, on_ring) {
+                (Some(_), true) => (BAND, p.hover),
+                (Some(_), false) => (BAND, p.surface_2),
+                (None, _) => (1.0, p.border),
+            };
+            painter.add(arc(PI * 0.75, PI * 2.25, around, Stroke::new(width, track)));
         }
         if let Some(ring) = &ring {
             let top = PI * 1.5;
             let to = top + PI * 0.75 * amount.map_or(ring.at, f32::from) / FULL_AMOUNT;
-            painter.add(arc(top, to, around, Stroke::new(3.0, p.ok)));
-            painter.circle_filled(point(to, around), 2.5, p.ok);
+            painter.add(arc(top, to, around, Stroke::new(BAND, p.ok)));
+            let grip = if on_ring { 4.5 } else { 3.5 };
+            painter.circle_filled(point(to, around), grip, p.ok);
             // A dot in the gap below for each of the others.
             let others = ring.others.min(5);
             for i in 0..others {
@@ -912,6 +984,18 @@ mod tests {
         controls.replaced();
         controls.unread();
         assert_eq!(value_of(&controls, cutoff), None);
+    }
+
+    #[test]
+    fn a_typed_value_is_kept_in_range() {
+        let amount = param::find("mod1.amount").unwrap();
+        let mut controls = Controls::default();
+        let mut sent = Vec::new();
+        for (text, value) in [(" +40 ", 40), ("-999", -127), ("many", -127), ("", -127)] {
+            typed(&mut controls, amount, text, &mut sent);
+            assert_eq!(value_of(&controls, amount), Some(value), "{text:?}");
+        }
+        assert_eq!(sent.len(), 2);
     }
 
     #[test]
