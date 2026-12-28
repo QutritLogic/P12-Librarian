@@ -2,7 +2,7 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // docs/user-guide.pdf, which the app opens on F1.
 
-#let version = "2.1.0"
+#let version = "2.2.0"
 // Nord (nordtheme.com), as the icon and the QutritLogic mark use it on light backgrounds, and as
 // Qommander's guide does: Polar Night for text, Snow Storm for fills and rules, Frost #5E81AC for
 // accents (the mark's lit top run), and Aurora for the callouts' stripes. Frost's lighter blues
@@ -526,6 +526,15 @@ Patches from the Factory banks are always copied, since those banks can't be cha
   + The pad is now at #raw("U1:01"), and the patches that were at #raw("U1:01")–#raw("U1:36") are one place
     further down, at #raw("U1:02")–#raw("U1:37").
 ]
+
+== Following the synth <follow>
+
+While connected, the *Prophet 12* pane follows the program selected on the synth: with #key("Pgm Up") and
+#key("Pgm Down"), a bank button or the number keys, the app opens that bank and selects the slot, read or not.
+It works from the synth to the app; selecting a patch in the app doesn't change the program on the synth. While a
+search is on, the list stays as it is, and the slot is selected if it is among the results.
+
+The synth sends this only when *MIDI Program Change* is on in its Global settings.
 
 == Audition <audition>
 

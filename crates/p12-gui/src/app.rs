@@ -10,6 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
+use p12_core::Location;
 
 use crate::backend::{self, Backend, Patch, Ports};
 use crate::dialogs::{self, Dialog, Pending};
@@ -276,6 +277,14 @@ impl App {
             if !self.connected && self.busy.is_none() {
                 self.connect(true);
             }
+        }
+        // Not under a dialog, menu or drag, which act on what is shown.
+        if self.dialog.is_none()
+            && self.context_menu.is_none()
+            && self.drag.is_none()
+            && let Some(location) = self.backend.take_selection()
+        {
+            self.follow_synth(location);
         }
         if Instant::now() >= self.next_port_check {
             self.next_port_check = Instant::now() + Duration::from_secs(2);
@@ -996,6 +1005,16 @@ impl App {
         self.synth_search.clear();
         self.synth_fav_only = false;
         self.synth_table.clear_selection();
+    }
+
+    /// Shows the program selected on the synth: opens its bank and selects its
+    /// slot. Nothing is sent to the synth, so edits being made there are kept.
+    fn follow_synth(&mut self, location: Location) {
+        // Selecting a program replaced whatever Audition had loaded.
+        self.auditioned = None;
+        self.bank = ALL_BANKS[usize::from(location.bank())];
+        let rows = self.synth_rows(&self.lookups());
+        self.synth_table.go_to(&rows, &location.to_string());
     }
 
     /// Opens the previous (-1) or next (+1) bank tab.

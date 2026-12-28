@@ -155,7 +155,8 @@ p12 --port simulator identify                          # the CLI, if a real synt
 ```
 
 It answers Device Inquiry (OS 1.4.2), program, edit buffer and Global parameter requests,
-stores programs written to U1-U4 and ignores writes to the Factory banks. The last ten slots
+stores programs written to U1-U4 and ignores writes to the Factory banks. Type a slot such as
+`U2:38`, or `+` or `-`, and Enter to select a program as from the synth's panel. The last ten slots
 of U4 repeat programs from U1, some renamed, so Compare and the duplicate badges have
 something to find. With a real Prophet 12 connected as well, the app picks whichever port
 comes first; choose the simulator in the In and Out menus.
