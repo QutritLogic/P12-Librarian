@@ -4,7 +4,8 @@ use std::fmt;
 use std::ops::Range;
 
 use crate::pack::{self, PROGRAM_SIZE};
-use crate::{Error, Result, name};
+use crate::param::{self, Layer};
+use crate::{Error, Result, name, offsets};
 
 /// Name byte ranges, found by inspecting real dumps (OS 1.x). Each layer
 /// occupies 512 bytes (Layer B = Layer A + 512, like the NRPN numbering),
@@ -87,6 +88,31 @@ impl Program {
         format!("{hash:016x}")
     }
 
+    /// The value of the parameter with NRPN `number`, if it is one of
+    /// `param`'s and the byte is in its range.
+    pub fn value(&self, number: u16) -> Option<i16> {
+        let (parameter, offset) = locate(number)?;
+        parameter.from_wire(self.data[offset].into())
+    }
+
+    /// Sets the parameter with NRPN `number`, as the synth does with its edit
+    /// buffer. `value` is as shown, and ignored if out of range.
+    pub fn set_value(&mut self, number: u16, value: i16) {
+        let Some((parameter, offset)) = locate(number) else {
+            return;
+        };
+        let Ok(byte) = u8::try_from(parameter.to_wire(value)) else {
+            return;
+        };
+        if value < parameter.min || value > parameter.max {
+            return;
+        }
+        self.data[offset] = byte;
+        if parameter.shared {
+            self.data[offset + LAYER_SIZE] = byte;
+        }
+    }
+
     /// Sets the Layer A (panel) name, padded with spaces as the synth does.
     pub fn set_name(&mut self, name: &str) -> Result<()> {
         name::validate(name)?;
@@ -95,6 +121,17 @@ impl Program {
         field[..name.len()].copy_from_slice(name.as_bytes());
         Ok(())
     }
+}
+
+/// The parameter with NRPN `number`, and the byte it is stored in. Shared ones
+/// are read from the Layer A half.
+fn locate(number: u16) -> Option<(&'static param::Parameter, usize)> {
+    let (parameter, layer) = param::by_number(number)?;
+    let start = match layer {
+        Layer::A => 0,
+        Layer::B => LAYER_SIZE,
+    };
+    Some((parameter, start + offsets::offset(parameter.number)?))
 }
 
 fn decode_name(bytes: &[u8]) -> String {
@@ -136,6 +173,52 @@ mod tests {
     #[test]
     fn reads_padded_name() {
         assert_eq!(named("Brass Pad").name(), "Brass Pad");
+    }
+
+    #[test]
+    fn every_parameter_has_a_byte_of_its_own() {
+        let mut offsets: Vec<usize> = param::parameters()
+            .iter()
+            .flat_map(|p| {
+                let b = (!p.shared).then(|| locate(p.number_in(Layer::B)));
+                [Some(locate(p.number)), b].into_iter().flatten()
+            })
+            .map(|found| found.expect("mapped").1)
+            .collect();
+        let count = offsets.len();
+        offsets.sort_unstable();
+        offsets.dedup();
+        assert_eq!(offsets.len(), count);
+        for name in [LAYER_A_NAME, LAYER_B_NAME] {
+            assert!(!offsets.iter().any(|o| name.contains(o)));
+        }
+    }
+
+    #[test]
+    fn reads_and_sets_parameters_where_the_synth_keeps_them() {
+        let mut program = Program::from_bytes(&[0; PROGRAM_SIZE]).unwrap();
+        let number = |name| param::find(name).unwrap().number;
+        // Offsets measured on a real synth.
+        for (name, offset, value, byte) in [
+            ("osc1.pitch", 0, 60, 60),
+            ("osc2.pitch", 1, 72, 72),
+            ("delay1.time", 96, 200, 200),
+            ("delay4.pan", 167, 64, 64),
+            ("feedback.amount", 94, -20, 107),
+        ] {
+            program.set_value(number(name), value);
+            assert_eq!(program.as_bytes()[offset], byte, "{name}");
+            assert_eq!(program.value(number(name)), Some(value), "{name}");
+        }
+        // Layer B is the second half; the split settings are kept in both.
+        program.set_value(number("osc1.pitch") + 512, 48);
+        assert_eq!(program.as_bytes()[512], 48);
+        assert_eq!(program.value(number("osc1.pitch")), Some(60));
+        program.set_value(number("split.point"), 62);
+        assert_eq!(program.as_bytes()[424], 62);
+        assert_eq!(program.as_bytes()[936], 62);
+        program.set_value(number("lpf.frequency"), 999);
+        assert_eq!(program.value(number("lpf.frequency")), Some(0));
     }
 
     #[test]

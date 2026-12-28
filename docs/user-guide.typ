@@ -857,8 +857,8 @@ Drag a knob up or down, holding #key("Shift") for fine steps; a double click ret
 Each change is sent to the sound being edited on the synth as you make it. Nothing is stored: selecting a program
 on the synth undoes the changes, and #ui[Write] on the synth keeps them.
 
-The app doesn't yet read the program's values. A parameter shows #ui[–] until it is changed, here or with a knob on
-the synth, since the program was selected, and a knob starts from 0 when first dragged.
+The page shows the values of the sound being edited, read from the synth when the page is opened and when a program
+is selected. A change the synth doesn't report, such as one made in its menus, shows after #ui[Read again].
 
 In the synth's Global settings, *MIDI Param Receive* must be NRPN for the changes to take effect, and *MIDI Param
 Send* must be NRPN for knobs turned on the synth to show. The page says so when they aren't.

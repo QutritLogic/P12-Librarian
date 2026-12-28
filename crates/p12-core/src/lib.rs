@@ -7,6 +7,7 @@
 pub mod location;
 pub mod name;
 pub mod nrpn;
+mod offsets;
 pub mod pack;
 pub mod param;
 pub mod program;

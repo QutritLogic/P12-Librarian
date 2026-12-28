@@ -69,6 +69,10 @@ pub struct Backend {
 #[derive(Default)]
 struct Reports {
     selected: Option<Location>,
+    /// The edit buffer, as last read for the Controls page.
+    sound: Option<Program>,
+    /// How many times another program has taken over the edit buffer.
+    generation: u64,
     /// Another program took over the edit buffer.
     replaced: bool,
     changes: Vec<nrpn::Change>,
@@ -465,6 +469,8 @@ impl Backend {
                     let mut reports = lock(&reports);
                     reports.selected = Some(location);
                     reports.replaced = true;
+                    reports.generation += 1;
+                    reports.sound = None;
                     reports.changes.clear();
                 }
                 FromSynth::Changed(change) => match change.number.checked_sub(GLOBAL_NRPN) {
@@ -510,6 +516,28 @@ impl Backend {
             std::mem::take(&mut reports.replaced),
             std::mem::take(&mut reports.changes),
         )
+    }
+
+    /// Reads the sound being edited on the synth, for `take_sound`. Returns at
+    /// once; an audition note keeps sounding.
+    pub fn read_sound(self: &Arc<Self>) {
+        let backend = Arc::clone(self);
+        thread::spawn(move || {
+            let generation = lock(&backend.reports).generation;
+            let sound = lock(&backend.synth)
+                .as_mut()
+                .and_then(|synth| synth.fetch_edit_buffer().ok());
+            let mut reports = lock(&backend.reports);
+            // Not if another program was selected meanwhile.
+            if reports.generation == generation {
+                reports.sound = sound;
+            }
+            backend.ctx.request_repaint();
+        });
+    }
+
+    pub fn take_sound(&self) -> Option<Program> {
+        lock(&self.reports).sound.take()
     }
 
     pub fn midi_setup(&self) -> MidiSetup {

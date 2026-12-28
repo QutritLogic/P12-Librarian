@@ -297,6 +297,9 @@ impl App {
         if replaced {
             self.controls.forget();
         }
+        if let Some(sound) = self.backend.take_sound() {
+            self.controls.load(&sound);
+        }
         for change in changes {
             self.controls.received(change);
         }

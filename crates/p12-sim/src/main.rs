@@ -2,8 +2,9 @@
 //! opens virtual MIDI ports named "Prophet 12 Simulator" and answers the
 //! app's SysEx like the real synth: Device Inquiry, program and edit buffer
 //! requests, the Global parameters, and program dumps written to the User
-//! banks. Parameter changes (NRPN) are printed, and typing `lpf.frequency=80`
-//! sends one as from the synth's knobs. Type a slot such as `U2:38`, or `+` or `-`, and Enter to select a
+//! banks. Parameter changes (NRPN) are applied to the edit buffer and printed,
+//! and typing `lpf.frequency=80` sends one as from the synth's knobs. Type a
+//! slot such as `U2:38`, or `+` or `-`, and Enter to select a
 //! program as from the synth's panel. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
 //! Windows.
 
@@ -160,6 +161,8 @@ fn save(programs: &BTreeMap<Location, Program>, path: &Path) -> Result<()> {
 /// Something for the simulated synth to act on.
 enum Event {
     Sysex(Vec<u8>),
+    /// A parameter change received by NRPN.
+    Changed(nrpn::Change),
     /// A line typed to the simulator.
     Typed(String),
 }
@@ -207,8 +210,15 @@ fn typed_knob(line: &str) -> Option<[[u8; 3]; 4]> {
     ))
 }
 
+/// Changes a parameter of the edit buffer, as the synth does.
+fn apply(edit_buffer: &mut Program, change: nrpn::Change) {
+    let value = param::by_number(change.number).and_then(|(p, _)| p.from_wire(change.value));
+    if let Some(value) = value {
+        edit_buffer.set_value(change.number, value);
+    }
+}
+
 /// What a received parameter change says, e.g. "Layer A lpf.frequency = 80".
-/// The edit buffer keeps its bytes: where parameters are in them isn't known.
 fn change_text(change: nrpn::Change) -> String {
     let known = param::by_number(change.number)
         .and_then(|(p, layer)| Some((p, layer, p.from_wire(change.value)?)));
@@ -334,6 +344,7 @@ fn run(cli: Cli) -> Result<()> {
                 // Notes from auditioning and parameter changes come as plain MIDI.
                 if let Some(change) = decoder.feed(bytes) {
                     println!("{}", change_text(change));
+                    let _ = tx.send(Event::Changed(change));
                 }
                 match bytes.first().map(|b| b & 0xF0) {
                     Some(0x90) if bytes.get(2).is_some_and(|&v| v > 0) => {
@@ -366,6 +377,7 @@ fn run(cli: Cli) -> Result<()> {
     let mut current = Location::new(0, 0).expect("valid");
     for event in incoming {
         match event {
+            Event::Changed(change) => apply(&mut synth.edit_buffer, change),
             Event::Sysex(bytes) => {
                 if let Some(reply) = answer(&mut synth, &cli, &bytes) {
                     std::thread::sleep(Duration::from_millis(cli.delay_ms));
@@ -374,7 +386,11 @@ fn run(cli: Cli) -> Result<()> {
             }
             Event::Typed(line) if line.contains('=') => match typed_knob(&line) {
                 Some(messages) => {
+                    let mut decoder = nrpn::Decoder::default();
                     for message in messages {
+                        if let Some(change) = decoder.feed(&message) {
+                            apply(&mut synth.edit_buffer, change);
+                        }
                         output.send(&message)?;
                     }
                     println!("Turned {}", line.trim());
@@ -434,6 +450,20 @@ mod tests {
             generated_banks()[&Location::new(2, 50).unwrap()],
             programs[&Location::new(2, 50).unwrap()]
         );
+    }
+
+    #[test]
+    fn parameter_changes_stay_in_the_edit_buffer() {
+        let mut program = generated_banks()[&Location::new(0, 0).unwrap()].clone();
+        apply(
+            &mut program,
+            nrpn::Change {
+                channel: 1,
+                number: 602,
+                value: 80,
+            },
+        );
+        assert_eq!(program.value(602), Some(80));
     }
 
     #[test]

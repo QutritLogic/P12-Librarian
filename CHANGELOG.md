@@ -20,7 +20,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   `p12 set osc1.shape=saw lpf.frequency=80`, on Layer A or B, without storing anything.
   `p12 params` lists the parameters and their values.
 - A Controls page in the app (Ctrl+2) with every parameter `set` takes as a knob, switch or
-  list, for Layer A or B. Knobs turned on the synth show on it.
+  list, for Layer A or B. It shows the values of the sound being edited, and knobs turned on
+  the synth show on it.
 
 ## [2.2.0] - 2026-12-28
 

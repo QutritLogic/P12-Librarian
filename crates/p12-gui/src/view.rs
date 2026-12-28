@@ -250,7 +250,7 @@ impl App {
                         .on_hover_text(tip)
                         .clicked()
                     {
-                        self.page = page;
+                        self.show_page(page);
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -415,6 +415,14 @@ impl App {
 
     // ───────────────────────────── Controls ─────────────────────────────
 
+    fn show_page(&mut self, page: Page) {
+        // The sound may have changed without the synth saying so.
+        if page == Page::Controls && self.page != page {
+            self.controls.read_again();
+        }
+        self.page = page;
+    }
+
     /// The synth's parameters, with what keeps them from working said above.
     fn controls_page(&mut self, ui: &mut Ui) {
         let p = self.palette;
@@ -440,13 +448,23 @@ impl App {
         if let Some((text, colour)) = note {
             ui.label(RichText::new(text).color(colour));
         }
-        ui.label(
-            style::muted(
-                "These change the sound being edited on the synth; nothing is stored. “–” is a value not changed since the program was selected.",
-                &p,
-            )
-            .size(style::SMALL),
-        );
+        if self.connected && self.controls.wants_sound() {
+            self.backend.read_sound();
+        }
+        ui.horizontal(|ui| {
+            let tip = "Read the sound from the synth again, after a change it doesn't report";
+            let button = egui::Button::new("Read again");
+            if style::add_button(ui, self.connected, button, tip).clicked() {
+                self.controls.read_again();
+            }
+            ui.label(
+                style::muted(
+                    "These change the sound being edited on the synth; nothing is stored.",
+                    &p,
+                )
+                .size(style::SMALL),
+            );
+        });
         let ready = self.connected && setup.receives_nrpn;
         for (number, value) in control::show(ui, &mut self.controls, &p, ready) {
             self.backend.set_parameter(number, value);
@@ -1358,10 +1376,10 @@ impl App {
     fn keys(&mut self, ctx: &egui::Context) {
         let pressed = |key: Key, mods: Modifiers| ctx.input_mut(|i| i.consume_key(mods, key));
         if pressed(Key::Num1, Modifiers::COMMAND) {
-            self.page = Page::Patches;
+            self.show_page(Page::Patches);
         }
         if pressed(Key::Num2, Modifiers::COMMAND) {
-            self.page = Page::Controls;
+            self.show_page(Page::Controls);
         }
         // Menu shortcuts.
         let shortcuts = [

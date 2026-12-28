@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use eframe::egui::{
     self, Align, Id, Layout, Pos2, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
 };
-use p12_core::nrpn;
 use p12_core::param::{self, Layer, Parameter};
+use p12_core::{Program, nrpn};
 
 use crate::style;
 use crate::themes::Palette;
@@ -124,10 +124,12 @@ fn in_panel(prefixes: &[String]) -> impl Iterator<Item = &'static Parameter> {
 pub struct Controls {
     pub layer: Option<Layer>,
     pub section: Section,
-    /// Values by NRPN number. A parameter not here hasn't been seen.
+    /// Values by NRPN number. A parameter not here hasn't been read.
     values: HashMap<u16, i16>,
     /// When each was last changed here.
     touched: HashMap<u16, Instant>,
+    /// The sound has been asked for.
+    asked: bool,
 }
 
 impl Controls {
@@ -139,6 +141,39 @@ impl Controls {
     pub fn forget(&mut self) {
         self.values.clear();
         self.touched.clear();
+        self.asked = false;
+    }
+
+    /// Whether the sound should be read from the synth now: once, until it is
+    /// forgotten or `read_again` is called.
+    pub fn wants_sound(&mut self) -> bool {
+        !std::mem::replace(&mut self.asked, true)
+    }
+
+    pub fn read_again(&mut self) {
+        self.asked = false;
+    }
+
+    fn held(&self, number: u16) -> bool {
+        self.touched
+            .get(&number)
+            .is_some_and(|t| t.elapsed() < HOLD)
+    }
+
+    /// Shows the values of the sound being edited on the synth.
+    pub fn load(&mut self, sound: &Program) {
+        for parameter in param::parameters() {
+            for layer in [Layer::A, Layer::B] {
+                let number = parameter.number_in(layer);
+                if self.held(number) {
+                    continue;
+                }
+                match sound.value(number) {
+                    Some(value) => self.values.insert(number, value),
+                    None => self.values.remove(&number),
+                };
+            }
+        }
     }
 
     /// Takes in a change made on the synth.
@@ -146,10 +181,7 @@ impl Controls {
         let Some((parameter, _)) = param::by_number(change.number) else {
             return;
         };
-        let held = self
-            .touched
-            .get(&change.number)
-            .is_some_and(|t| t.elapsed() < HOLD);
+        let held = self.held(change.number);
         if let Some(value) = parameter.from_wire(change.value).filter(|_| !held) {
             self.values.insert(change.number, value);
         }
@@ -378,7 +410,7 @@ fn knob(
     let start = Id::unique(("knob", response.id));
     let mut new = None;
     if response.drag_started() {
-        // A value not seen yet starts in the middle of nowhere: at zero.
+        // A value not read yet is taken as zero.
         let from = f32::from(value.unwrap_or(0));
         ui.data_mut(|d| d.insert_temp(start, from));
     }
@@ -507,6 +539,26 @@ mod tests {
         controls.forget();
         controls.layer = None;
         assert_eq!(value_of(&controls, cutoff), None);
+    }
+
+    #[test]
+    fn shows_the_sound_read_from_the_synth() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        sound.set_value(cutoff.number, 107);
+        let mut controls = Controls::default();
+        assert!(controls.wants_sound());
+        assert!(!controls.wants_sound());
+        controls.load(&sound);
+        assert_eq!(value_of(&controls, cutoff), Some(107));
+        // A knob just turned here keeps its value.
+        let mut sent = Vec::new();
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        controls.load(&sound);
+        assert_eq!(value_of(&controls, cutoff), Some(90));
+        controls.forget();
+        assert_eq!(value_of(&controls, cutoff), None);
+        assert!(controls.wants_sound());
     }
 
     #[test]
