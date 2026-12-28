@@ -146,10 +146,7 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                         let text = format!("All {} slots are in use.", paths::SLOTS);
                         (text, p.danger)
                     }
-                    None => (
-                        "Drag onto a knob, or click for its amounts.".into(),
-                        p.muted,
-                    ),
+                    None => ("Drag onto a knob.".into(), p.muted),
                 };
                 ui.label(RichText::new(text).size(style::SMALL).color(colour));
             });
@@ -479,8 +476,8 @@ pub fn cables(ui: &Ui, controls: &mut Controls, p: &Palette) {
         let mut width = if full { 3.5 } else { 2.0 };
         let mut opacity = match (full, any) {
             (true, _) => 1.0,
-            (false, true) => 0.07,
-            (false, false) => 0.2,
+            (false, true) => 0.08,
+            (false, false) => 0.25,
         };
         if cable.shared {
             width *= 0.5;
