@@ -239,6 +239,8 @@ pub fn menu(
             let field = egui::DragValue::new(&mut value)
                 .range(amount.min..=amount.max)
                 .speed(0.5)
+                // Not each digit on the way to the number.
+                .update_while_editing(false)
                 .custom_formatter(|v, _| signed(Some(v as i16)));
             let tip = "Click to type the amount, or drag";
             let typed = ui.scope(|ui| {

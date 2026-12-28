@@ -626,12 +626,19 @@ fn readout(
     let now = value_text(parameter, value_of(controls, parameter));
     // As high as the text it stands in for, so that nothing moves.
     let field = egui::TextEdit::singleline(&mut entry)
-        .font(style::mono(style::SMALL))
+        .font(style::body(style::SMALL))
         .hint_text(now)
         .char_limit(5)
         .desired_width(36.0)
-        .margin(egui::Margin::symmetric(4, 0));
-    let response = ui.add(field);
+        // The frame's line would otherwise add a point above and below.
+        .margin(egui::Margin::symmetric(4, -1));
+    let response = ui
+        .scope(|ui| {
+            // Text fields are otherwise as high as a button.
+            ui.spacing_mut().interact_size.y = 0.0;
+            ui.add(field)
+        })
+        .inner;
     style::focus_ring(ui, &response, p);
     if response.lost_focus() {
         if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -988,6 +995,33 @@ mod tests {
         controls.replaced();
         controls.unread();
         assert_eq!(value_of(&controls, cutoff), None);
+    }
+
+    #[test]
+    fn typing_a_value_takes_no_more_room() {
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        let ctx = egui::Context::default();
+        ctx.set_fonts(style::fonts(crate::settings::Font::Fira, None, false));
+        style::apply(&ctx, &palette);
+        let parameter = param::find("lpf.frequency").unwrap();
+        let height = |typing: bool| {
+            let mut controls = Controls::default();
+            controls.typing = typing.then(|| (parameter.number, String::new()));
+            let mut height = 0.0;
+            for _ in 0..2 {
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let top = ui.cursor().top();
+                    let text = RichText::new("80").size(style::SMALL);
+                    let sent = &mut Vec::new();
+                    readout(ui, &mut controls, parameter, text, &palette, sent);
+                    height = ui.cursor().top() - top;
+                });
+                output.textures_delta.clear();
+            }
+            height
+        };
+        assert_eq!(height(true), height(false));
     }
 
     #[test]
