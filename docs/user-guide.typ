@@ -527,6 +527,15 @@ Patches from the Factory banks are always copied, since those banks can't be cha
     further down, at #raw("U1:02")–#raw("U1:37").
 ]
 
+== Following the synth <follow>
+
+While connected, the *Prophet 12* pane follows the program selected on the synth: with #key("Pgm Up") and
+#key("Pgm Down"), a bank button or the number keys, the app opens that bank and selects the slot, read or not.
+It works from the synth to the app; selecting a patch in the app doesn't change the program on the synth. While a
+search is on, the list stays as it is, and the slot is selected if it is among the results.
+
+The synth sends this only when *MIDI Program Change* is on in its Global settings.
+
 == Audition <audition>
 
 Double-click a patch, press #key("Space"), or select one and click #ui[Audition], to load it into the synth's

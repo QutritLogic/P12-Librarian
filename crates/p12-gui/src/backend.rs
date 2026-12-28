@@ -48,6 +48,8 @@ pub struct Backend {
     /// The progress of the operation running now.
     progress: Mutex<Option<Progress>>,
     synth: Mutex<Option<Synth>>,
+    /// The program last selected on the synth's panel, until the app has shown it.
+    selected_on_synth: Arc<Mutex<Option<Location>>>,
     library: Mutex<Library>,
     cancel: AtomicBool,
     /// The audition note that is still sounding, if any.
@@ -296,6 +298,7 @@ impl Backend {
             ctx,
             progress: Mutex::new(None),
             synth: Mutex::new(None),
+            selected_on_synth: Arc::default(),
             library: Mutex::new(Library::default()),
             cancel: AtomicBool::new(false),
             sounding: Mutex::new(None),
@@ -345,6 +348,7 @@ impl Backend {
             self.stop_note(synth);
         }
         *guard = None;
+        *lock(&self.selected_on_synth) = None;
     }
 
     /// Reads programs one by one, calling `each` as they arrive. Stops early if cancelled.
@@ -383,7 +387,14 @@ impl Backend {
     /// Returns its OS version, e.g. "1.4.2".
     pub fn connect(&self, input: usize, output: usize) -> CmdResult<String> {
         self.close_synth(); // close any previous connection first
-        let mut synth = Synth::connect(&input.to_string(), &output.to_string()).str_err()?;
+        let selected = Arc::clone(&self.selected_on_synth);
+        let ctx = self.ctx.clone();
+        let mut synth =
+            Synth::connect_following(&input.to_string(), &output.to_string(), move |location| {
+                *lock(&selected) = Some(location);
+                ctx.request_repaint();
+            })
+            .str_err()?;
         let version = synth
             .identify()
             .map_err(|e| format!("The ports opened, but no Prophet 12 answered. {e}"))?;
@@ -393,6 +404,11 @@ impl Backend {
 
     pub fn disconnect(&self) {
         self.close_synth();
+    }
+
+    /// The program selected on the synth since this was last asked, if any.
+    pub fn take_selection(&self) -> Option<Location> {
+        lock(&self.selected_on_synth).take()
     }
 
     pub fn cancel(&self) {

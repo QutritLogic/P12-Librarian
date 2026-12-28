@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- The Prophet 12 pane follows the program selected on the synth, opening its bank and selecting
+  the slot. MIDI Program Change must be on in the synth's Global settings.
+
 ### Removed
 
 - The earlier web-view app (Tauri), released up to 1.1.2, is no longer kept up. Its source is
