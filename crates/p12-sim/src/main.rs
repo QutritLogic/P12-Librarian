@@ -185,10 +185,11 @@ fn select(synth: &mut Synth, location: Location) -> ([u8; 3], [u8; 2]) {
 // ───────────────────────────── Answering the app ─────────────────────────────
 
 /// One byte per Global parameter, as OS 1.4.2.3 sends them (26 bytes). Only
-/// the MIDI channel (1) and MIDI Param Receive (NRPN) are used.
+/// the MIDI channel (1) and MIDI Param Send and Receive (NRPN) are used.
 fn globals() -> Vec<u8> {
     let mut data = vec![0; 26];
     data[p12_core::sysex::GLOBAL_MIDI_CHANNEL] = 1;
+    data[p12_core::sysex::GLOBAL_PARAM_SEND] = p12_core::sysex::PARAM_NRPN;
     data[p12_core::sysex::GLOBAL_PARAM_RECEIVE] = p12_core::sysex::PARAM_NRPN;
     data
 }

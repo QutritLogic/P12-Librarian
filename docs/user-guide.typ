@@ -847,6 +847,26 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
 / Layer B can't be heard: Turn on #ui[Split A | B] or #ui[Stack A + B] on the synth, or press #ui[Edit Layer B]
   to play Layer B alone.
 
+= Controls <controls>
+
+#ui[Controls] in the menu bar (#key("Ctrl", "2")) shows the synth's parameters, in tabs for the oscillators, filter
+and amplifier, envelopes, LFOs, delay, modulation matrix, and unison and arpeggiator, for Layer A or Layer B.
+#ui[Patches] (#key("Ctrl", "1")) goes back to the lists.
+
+Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways to 0.
+Each change is sent to the sound being edited on the synth as you make it. Nothing is stored: selecting a program
+on the synth undoes the changes, and #ui[Write] on the synth keeps them.
+
+The app doesn't yet read the program's values. A parameter shows #ui[–] until it is changed, here or with a knob on
+the synth, since the program was selected, and a knob starts from 0 when first dragged.
+
+In the synth's Global settings, *MIDI Param Receive* must be NRPN for the changes to take effect, and *MIDI Param
+Send* must be NRPN for knobs turned on the synth to show. The page says so when they aren't.
+
+#warning[
+  The changes replace the sound currently being edited. Save any unsaved edits on the synth first.
+]
+
 = Command-line tool <cli>
 
 The Linux version also includes `p12`, a command-line version of the main functions, which is useful for
