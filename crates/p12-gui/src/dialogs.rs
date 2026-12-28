@@ -1021,6 +1021,7 @@ fn confirm_discard(ctx: &egui::Context, app: &mut App, then: &Pending) -> bool {
 fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
     let p = app.palette;
     let mut audition = app.settings.audition;
+    let mut smooth_knobs = app.settings.smooth_knobs;
     let mut done = false;
     let (_, close) = modal(ctx, &p, "Preferences", 520.0, |ui| {
         ui.label(RichText::new("Audition").font(style::bold(style::TABLE)));
@@ -1099,6 +1100,12 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
             "Automatic reads the channel from the Prophet 12's Global settings each time, and uses channel 1 when the synth is set to All. The note stops early when you audition another patch or the app reads or writes.",
             &p,
         );
+        ui.add_space(8.0);
+        ui.label(RichText::new("Controls").font(style::bold(style::TABLE)));
+        ui.checkbox(
+            &mut smooth_knobs,
+            "Move the knobs smoothly to a new sound's values",
+        );
         buttons(
             ui,
             |_| {},
@@ -1113,6 +1120,9 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
     // Saved at once, as each choice is made.
     if audition != app.settings.audition {
         app.update_settings(|s| s.audition = audition);
+    }
+    if smooth_knobs != app.settings.smooth_knobs {
+        app.update_settings(|s| s.smooth_knobs = smooth_knobs);
     }
     !(done || close)
 }

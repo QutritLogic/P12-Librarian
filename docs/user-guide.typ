@@ -818,7 +818,7 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   [#key("↓") in a search box], [Jump to the first result],
   [#key("Ctrl", "Z")], [Undo the last change on the synth],
   [#key("Ctrl") + drag], [Copy patches instead of moving them],
-  [#key("Ctrl", ",")], [Preferences (audition note)],
+  [#key("Ctrl", ",")], [Preferences (audition note, knobs)],
   [#key("Ctrl", "Shift", "A")], [Appearance (theme and font)],
   [#key("F1")], [Open this guide],
   [#key("Ctrl", "+") #key("Ctrl", "−") #key("Ctrl", "0")], [Zoom in, out, actual size],
@@ -856,6 +856,9 @@ and amplifier, envelopes, LFOs, delay, modulation matrix, and unison and arpeggi
 Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways to 0.
 Each change is sent to the sound being edited on the synth as you make it. Nothing is stored until you save it:
 selecting a program on the synth undoes the changes.
+
+When another sound is selected, the knobs move to its values. To have them jump instead, turn off
+#ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
 
 #ui[Save to slot…] stores the sound being edited in a User slot, under a name you can change. It starts at the slot
 selected on the synth, when that is a User slot. As with other writes, the slot's contents are backed up first, the

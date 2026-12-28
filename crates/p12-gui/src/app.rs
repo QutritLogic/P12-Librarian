@@ -297,11 +297,14 @@ impl App {
             }
         }
         let (replaced, changes) = self.backend.take_changes();
+        self.controls.smooth = self.settings.smooth_knobs;
         if replaced {
-            self.controls.forget();
+            self.controls.replaced();
         }
-        if let Some(sound) = self.backend.take_sound() {
-            self.controls.load(&sound);
+        match self.backend.take_sound() {
+            Some(Some(sound)) => self.controls.load(&sound),
+            Some(None) => self.controls.unread(),
+            None => {}
         }
         if let Some(globals) = self.backend.take_globals() {
             self.controls.load_globals(&globals);
@@ -1579,7 +1582,7 @@ impl App {
     pub fn audition(&mut self, patch: Option<Patch>) {
         let Some(patch) = patch else { return };
         let settings = self.settings.audition;
-        self.controls.forget();
+        self.controls.replaced();
         self.run("Auditioning", false, move |b| {
             b.audition(patch.id, settings)?;
             Ok(Box::new(move |app: &mut App| {
@@ -1602,6 +1605,10 @@ impl App {
         let Some(name) = self.controls.name.clone() else {
             return;
         };
+        // Still being read after another program was selected.
+        if self.controls.is_stale() {
+            return;
+        }
         let generation = self.backend.sound_generation();
         self.dialog = Some(Dialog::save_sound(name, generation, self.synth_selected));
     }

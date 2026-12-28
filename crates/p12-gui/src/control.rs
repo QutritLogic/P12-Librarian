@@ -22,6 +22,8 @@ mod pattern;
 const HOLD: Duration = Duration::from_millis(500);
 /// Points of vertical drag for a knob's whole range, and with Shift held.
 const TRAVEL: f32 = 200.0;
+/// How long knobs take to move to a new sound's values.
+const GLIDE: Duration = Duration::from_millis(300);
 const FINE_TRAVEL: f32 = 1200.0;
 const KNOB: f32 = 40.0;
 const CELL: Vec2 = Vec2::new(82.0, 78.0);
@@ -130,6 +132,13 @@ fn in_panel(prefixes: &[String]) -> impl Iterator<Item = &'static Parameter> {
         .filter(|p| prefixes.iter().any(|prefix| p.name.starts_with(prefix)))
 }
 
+/// Knobs on their way to a new sound's values.
+struct Glide {
+    /// Where each was, by NRPN number.
+    from: HashMap<u16, f32>,
+    since: Instant,
+}
+
 /// What the page shows and remembers.
 #[derive(Default)]
 pub struct Controls {
@@ -144,6 +153,11 @@ pub struct Controls {
     /// The sound's name, once read.
     pub name: Option<String>,
     pub pattern: pattern::State,
+    /// Whether knobs move to a new sound's values rather than jump.
+    pub smooth: bool,
+    /// The sound shown is the previous one, until the new one has been read.
+    stale: bool,
+    glide: Option<Glide>,
 }
 
 impl Controls {
@@ -151,14 +165,58 @@ impl Controls {
         self.layer.unwrap_or(Layer::A)
     }
 
-    /// Forgets the sound's values, when another program takes over the edit
-    /// buffer. The Global settings stay.
+    /// Forgets the sound, as on connecting. The Global settings stay.
     pub fn forget(&mut self) {
-        self.values.retain(|&n, _| n >= global::NRPN);
+        self.drop_sound();
         self.touched.retain(|&n, _| n >= global::NRPN);
         self.asked = false;
+    }
+
+    fn drop_sound(&mut self) {
+        self.values.retain(|&n, _| n >= global::NRPN);
         self.name = None;
         self.pattern.forget();
+        self.stale = false;
+        self.glide = None;
+    }
+
+    /// Another program took over the edit buffer. The old one stays on the
+    /// page, not to be changed, until the new one has been read.
+    pub fn replaced(&mut self) {
+        self.touched.retain(|&n, _| n >= global::NRPN);
+        self.asked = false;
+        self.stale = true;
+    }
+
+    /// The sound couldn't be read.
+    pub fn unread(&mut self) {
+        if self.stale {
+            self.drop_sound();
+        }
+    }
+
+    pub fn is_stale(&self) -> bool {
+        self.stale
+    }
+
+    /// Where a knob points at `now`: its value, or on the way to it.
+    fn pointing(&self, number: u16, now: Instant) -> Option<f32> {
+        let to = f32::from(*self.values.get(&number)?);
+        let glide = self.glide.as_ref();
+        let Some((&from, since)) = glide.and_then(|g| Some((g.from.get(&number)?, g.since))) else {
+            return Some(to);
+        };
+        let time = now.saturating_duration_since(since).as_secs_f32() / GLIDE.as_secs_f32();
+        // Fast at first, settling at the end.
+        let part = 1.0 - (1.0 - time.min(1.0)).powi(3);
+        Some(from + (to - from) * part)
+    }
+
+    /// A knob no longer glides once it is turned, here or on the synth.
+    fn arrive(&mut self, number: u16) {
+        if let Some(glide) = &mut self.glide {
+            glide.from.remove(&number);
+        }
     }
 
     /// Whether the sound should be read from the synth now: once, until it is
@@ -179,6 +237,21 @@ impl Controls {
 
     /// Shows the values of the sound being edited on the synth.
     pub fn load(&mut self, sound: &Program) {
+        let now = Instant::now();
+        let mut glide = None;
+        if std::mem::take(&mut self.stale) {
+            // The pattern's view is chosen anew for another sound.
+            self.pattern.forget();
+            if self.smooth {
+                let from = self
+                    .values
+                    .keys()
+                    .filter(|&&n| n < global::NRPN)
+                    .filter_map(|&n| Some((n, self.pointing(n, now)?)))
+                    .collect();
+                glide = Some(Glide { from, since: now });
+            }
+        }
         for parameter in param::parameters() {
             for layer in [Layer::A, Layer::B] {
                 let number = parameter.number_in(layer);
@@ -190,6 +263,9 @@ impl Controls {
                     None => self.values.remove(&number),
                 };
             }
+        }
+        if glide.is_some() {
+            self.glide = glide;
         }
         self.name = Some(sound.name());
         self.pattern.load(sound);
@@ -224,6 +300,7 @@ impl Controls {
         let held = self.held(change.number);
         if let Some(value) = parameter.from_wire(change.value).filter(|_| !held) {
             self.values.insert(change.number, value);
+            self.arrive(change.number);
         }
     }
 }
@@ -270,6 +347,10 @@ fn shown(name: &str) -> String {
 /// The page. Returns what was changed on it this frame.
 pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> Vec<Sent> {
     let mut sent = Vec::new();
+    match &controls.glide {
+        Some(glide) if glide.since.elapsed() < GLIDE => ui.ctx().request_repaint(),
+        _ => controls.glide = None,
+    }
     ui.spacing_mut().item_spacing.y = 8.0;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
@@ -313,6 +394,10 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                 }
             });
         });
+    // Nothing made from the previous sound is sent to the new one.
+    if controls.stale {
+        sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
+    }
     sent
 }
 
@@ -375,11 +460,13 @@ fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent
                     for parameter in in_panel(&prefixes) {
                         let value = value_of(controls, parameter);
                         let new = if parameter.values.is_empty() {
+                            let at = pointing_of(controls, parameter);
                             ui.horizontal(|ui| {
-                                let new = knob(ui, parameter, value, p, 28.0);
+                                let new = knob(ui, parameter, value, at, p, 28.0);
+                                let shown = at.map(|v| v.round() as i16);
                                 ui.add_sized(
                                     [36.0, 18.0],
-                                    egui::Label::new(value_text(parameter, value)),
+                                    egui::Label::new(value_text(parameter, shown)),
                                 );
                                 new
                             })
@@ -402,6 +489,10 @@ fn value_of(controls: &Controls, parameter: &Parameter) -> Option<i16> {
         .copied()
 }
 
+fn pointing_of(controls: &Controls, parameter: &Parameter) -> Option<f32> {
+    controls.pointing(parameter.number_in(controls.layer()), Instant::now())
+}
+
 fn value_text(parameter: &Parameter, value: Option<i16>) -> String {
     value.map_or_else(|| "–".into(), |v| shown(&parameter.describe(v)))
 }
@@ -410,6 +501,10 @@ fn value_text(parameter: &Parameter, value: Option<i16>) -> String {
 fn change(controls: &mut Controls, parameter: &Parameter, new: Option<i16>, sent: &mut Vec<Sent>) {
     let Some(new) = new else { return };
     let number = parameter.number_in(controls.layer());
+    if controls.stale && number < global::NRPN {
+        return;
+    }
+    controls.arrive(number);
     if controls.values.insert(number, new) == Some(new) {
         return;
     }
@@ -426,6 +521,7 @@ fn cell(
     sent: &mut Vec<Sent>,
 ) {
     let value = value_of(controls, parameter);
+    let at = pointing_of(controls, parameter);
     let is_switch = parameter.values == ["off", "on"];
     let size = if is_switch || parameter.values.is_empty() {
         CELL
@@ -452,8 +548,9 @@ fn cell(
                 let clicked = ui.add(style::toggle(text, on, p)).clicked();
                 clicked.then_some(i16::from(!on))
             } else if parameter.values.is_empty() {
-                let new = knob(ui, parameter, value, p, KNOB);
-                let text = value_text(parameter, new.or(value));
+                let new = knob(ui, parameter, value, at, p, KNOB);
+                let shown = new.or(at.map(|v| v.round() as i16));
+                let text = value_text(parameter, shown);
                 ui.label(RichText::new(text).size(style::SMALL));
                 new
             } else {
@@ -483,11 +580,13 @@ fn list(ui: &mut Ui, parameter: &Parameter, value: Option<i16>, width: f32) -> O
 }
 
 /// A knob, turned by dragging up and down (Shift for fine steps). Those that go
-/// both ways return to 0 on a double click. Returns a new value.
+/// both ways return to 0 on a double click. It is drawn pointing `at`, which
+/// differs from `value` while it moves there. Returns a new value.
 fn knob(
     ui: &mut Ui,
     parameter: &Parameter,
     value: Option<i16>,
+    at: Option<f32>,
     p: &Palette,
     size: f32,
 ) -> Option<i16> {
@@ -543,9 +642,9 @@ fn knob(
         };
         painter.add(CircleShape::filled(centre, radius - 4.0, p.surface_2));
         painter.add(arc(angle(min), angle(max), Stroke::new(3.0, rim)));
-        if let Some(v) = new.or(value) {
+        if let Some(v) = new.map(f32::from).or(at) {
             let from = if both_ways { angle(0.0) } else { angle(min) };
-            let to = angle(f32::from(v));
+            let to = angle(v);
             painter.add(arc(from, to, Stroke::new(3.0, p.accent)));
             painter.line_segment(
                 [point(to, 2.0), point(to, radius - 4.0)],
@@ -605,6 +704,57 @@ mod tests {
                 output.textures_delta.clear();
             }
         }
+    }
+
+    /// A sound whose low-pass cutoff is `cutoff`.
+    fn sound(cutoff: i16) -> Program {
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        sound.set_value(90, cutoff);
+        sound
+    }
+
+    #[test]
+    fn knobs_move_to_a_new_sounds_values() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls {
+            smooth: true,
+            ..Controls::default()
+        };
+        controls.load(&sound(20));
+        controls.replaced();
+        // Still the old sound, which can't be changed.
+        assert_eq!(value_of(&controls, cutoff), Some(20));
+        let mut sent = Vec::new();
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        assert!(sent.is_empty());
+
+        controls.load(&sound(120));
+        let since = controls.glide.as_ref().unwrap().since;
+        let at = |after| controls.pointing(cutoff.number, since + after).unwrap();
+        assert_eq!(value_of(&controls, cutoff), Some(120));
+        assert_eq!(at(Duration::ZERO), 20.0);
+        assert!(at(GLIDE / 2) > 20.0 && at(GLIDE / 2) < 120.0);
+        assert_eq!(at(GLIDE), 120.0);
+
+        // Turning a knob ends its glide.
+        change(&mut controls, cutoff, Some(60), &mut sent);
+        assert_eq!(controls.pointing(cutoff.number, since), Some(60.0));
+    }
+
+    #[test]
+    fn knobs_jump_when_not_smooth_and_blank_if_unreadable() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&sound(20));
+        controls.replaced();
+        controls.load(&sound(120));
+        assert_eq!(
+            controls.pointing(cutoff.number, Instant::now()),
+            Some(120.0)
+        );
+        controls.replaced();
+        controls.unread();
+        assert_eq!(value_of(&controls, cutoff), None);
     }
 
     #[test]

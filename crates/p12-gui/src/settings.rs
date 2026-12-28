@@ -106,6 +106,9 @@ pub struct Settings {
     /// `.syx` files opened or saved in the File pane, newest first.
     pub recent_files: Vec<String>,
     pub rearrange: Rearrange,
+    /// Whether the Controls page's knobs move to a new sound's values rather
+    /// than jump.
+    pub smooth_knobs: bool,
 }
 
 impl Default for Settings {
@@ -121,6 +124,7 @@ impl Default for Settings {
             split: 0.5,
             recent_files: Vec::new(),
             rearrange: Rearrange::Swap,
+            smooth_knobs: true,
         }
     }
 }

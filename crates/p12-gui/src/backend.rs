@@ -71,7 +71,8 @@ pub struct Backend {
 struct Reports {
     selected: Option<Location>,
     /// The edit buffer, as last read for the Controls page.
-    sound: Option<Program>,
+    /// The sound read, or `None` if it couldn't be.
+    sound: Option<Option<Program>>,
     /// The Global parameter dump, read along with it.
     globals: Option<Vec<u8>>,
     /// How many times another program has taken over the edit buffer.
@@ -565,13 +566,14 @@ impl Backend {
             reports.globals = globals;
             // Not if another program was selected meanwhile.
             if reports.generation == generation {
-                reports.sound = sound;
+                reports.sound = Some(sound);
             }
             backend.ctx.request_repaint();
         });
     }
 
-    pub fn take_sound(&self) -> Option<Program> {
+    /// The outcome of `read_sound` since this was last asked.
+    pub fn take_sound(&self) -> Option<Option<Program>> {
         lock(&self.reports).sound.take()
     }
 

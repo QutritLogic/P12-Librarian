@@ -24,6 +24,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   the synth show on it.
 - An arpeggiator pattern editor on the Controls page: draw the notes, set velocities and rests,
   and add or remove steps.
+- The Controls page's knobs move smoothly to the values of a newly selected sound. This can be
+  turned off in Preferences.
 - Save to slot on the Controls page stores the sound being edited in a User slot, with the same
   backup and verification as other writes.
 - The synth's 26 Global settings on the Controls page. Those that could cut the connection are
