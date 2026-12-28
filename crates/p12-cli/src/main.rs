@@ -405,6 +405,17 @@ fn params(filter: Option<&str>) -> Result<()> {
         .collect();
     ensure!(!found.is_empty(), "no parameter name contains {filter:?}");
     let mut out = io::stdout().lock();
+    // One parameter with many values: list them all.
+    if let [p] = found[..]
+        && !p.values.is_empty()
+    {
+        for (value, name) in (p.min..).zip(p.values) {
+            if writeln!(out, "{value:>3}  {name}").is_err() {
+                break;
+            }
+        }
+        return Ok(());
+    }
     for p in found {
         // Stop quietly if the output is closed, as by `head`.
         if writeln!(out, "{:<22} {}", p.name, p.range()).is_err() {
