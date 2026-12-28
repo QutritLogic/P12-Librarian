@@ -7,7 +7,10 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use p12_core::param::{self, Layer, Parameter};
-use p12_core::sysex::{GLOBAL_MIDI_CHANNEL, global_parameter, os_version_text};
+use p12_core::sysex::{
+    GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, PARAM_RECEIVE_NRPN, global_parameter,
+    os_version_text,
+};
 use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program, parse_selection};
 use p12_midi::{DEFAULT_PORT_PATTERN, Synth};
@@ -424,16 +427,33 @@ fn parse_settings(settings: &[String]) -> Result<Vec<(&'static Parameter, i16)>>
         .collect()
 }
 
+/// The synth ignores NRPN unless MIDI Param Receive says so, without a word.
+fn check_receives_nrpn(globals: &[u8]) -> Result<()> {
+    let set_to = match global_parameter(globals, GLOBAL_PARAM_RECEIVE) {
+        Some(PARAM_RECEIVE_NRPN) | None => return Ok(()),
+        Some(0) => "Off",
+        Some(1) => "CC",
+        Some(_) => "something else",
+    };
+    bail!(
+        "MIDI Param Receive on the synth is set to {set_to}. Set it to NRPN in the Global menu; nothing was sent."
+    )
+}
+
 fn set(
     synth: &mut Synth,
     settings: &[(&Parameter, i16)],
     layer: Layer,
     channel: Option<u8>,
 ) -> Result<()> {
-    let channel = match channel {
-        Some(channel) => channel,
-        None => synth.channel()?,
-    };
+    let globals = synth.fetch_globals()?;
+    check_receives_nrpn(&globals)?;
+    // A synth listening on all channels takes channel 1.
+    let channel = channel.unwrap_or_else(|| {
+        global_parameter(&globals, GLOBAL_MIDI_CHANNEL)
+            .filter(|c| (1..=16).contains(c))
+            .unwrap_or(1)
+    });
     for &(parameter, value) in settings {
         synth.send_nrpn(
             channel,
@@ -588,6 +608,15 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn set_needs_the_synth_to_receive_nrpn() {
+        let mut globals = [0; 26];
+        for (value, receives) in [(0, false), (1, false), (2, true)] {
+            globals[GLOBAL_PARAM_RECEIVE] = value;
+            assert_eq!(check_receives_nrpn(&globals).is_ok(), receives);
+        }
     }
 
     #[test]

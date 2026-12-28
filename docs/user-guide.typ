@@ -870,7 +870,8 @@ p12 set osc1.shape=saw lpf.frequency=80      # change the sound being edited
 feedback, voice, envelopes, LFOs, delay, the modulation matrix and unison. `p12 params` lists them; values are
 the synth's own numbers, or names where they have them, and modulation sources and destinations are numbers.
 Add #raw("--layer b") for Layer B. Nothing is stored: selecting a program on the synth undoes the changes, and
-#ui[Write] on the synth keeps them. *MIDI Param Receive* must be set to NRPN in the synth's Global settings.
+#ui[Write] on the synth keeps them. *MIDI Param Receive* must be set to NRPN in the synth's Global settings; `set` checks this first and sends
+nothing otherwise.
 
 `send` backs up the slots it will overwrite, shows what will be replaced and asks before writing.
 
@@ -889,7 +890,8 @@ For the curious, and for anyone building on this work.
 - *Copy A -> B* on the synth copies all 512 bytes of the layer. Bytes 23 and 293 of each layer hold the same value
   in both layers of every program examined, so they are kept when a layer is copied from another program.
 - *Global Parameters dump*: the manual describes 50 nibbles, but the synth (OS 1.4.2.3) sends one byte per
-  parameter, 26 bytes in all. The MIDI channel is the third byte (0 = All, 1–16).
+  parameter, 26 bytes in all, in NRPN order from 1024. The MIDI channel is the third byte (0 = All, 1–16) and
+  MIDI Param Receive the seventh (0 = Off, 1 = CC, 2 = NRPN).
 - The *Device Inquiry* reply gives the OS version without its last part: OS 1.4.2.3 replies 1.4.2, which the
   menu bar shows after connecting. The Global screen shows the full version.
 

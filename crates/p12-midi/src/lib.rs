@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
-use p12_core::sysex::{GLOBAL_MIDI_CHANNEL, SYSEX_END, SYSEX_START, global_parameter};
+use p12_core::sysex::{SYSEX_END, SYSEX_START};
 use p12_core::{Location, Message, Program, nrpn};
 
 const CLIENT_NAME: &str = "p12-librarian";
@@ -333,15 +333,6 @@ impl Synth {
             Message::GlobalsDump(nibbles) => Some(nibbles),
             _ => None,
         })
-    }
-
-    /// The channel the synth listens on, from its Global parameters; 1 when
-    /// it listens on all.
-    pub fn channel(&mut self) -> Result<u8> {
-        let globals = self.fetch_globals()?;
-        Ok(global_parameter(&globals, GLOBAL_MIDI_CHANNEL)
-            .filter(|channel| (1..=16).contains(channel))
-            .unwrap_or(1))
     }
 
     /// Sets a parameter by NRPN on `channel` (1-16). This changes the sound
