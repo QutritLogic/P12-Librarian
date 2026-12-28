@@ -1005,8 +1005,10 @@ mod tests {
         style::apply(&ctx, &palette);
         let parameter = param::find("lpf.frequency").unwrap();
         let height = |typing: bool| {
-            let mut controls = Controls::default();
-            controls.typing = typing.then(|| (parameter.number, String::new()));
+            let mut controls = Controls {
+                typing: typing.then(|| (parameter.number, String::new())),
+                ..Controls::default()
+            };
             let mut height = 0.0;
             for _ in 0..2 {
                 let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
