@@ -195,6 +195,8 @@ fn globals() -> Vec<u8> {
     // Master tune in the middle.
     data[0] = 12;
     data[1] = 50;
+    // Screen saver on.
+    data[22] = 1;
     data[p12_core::sysex::GLOBAL_MIDI_CHANNEL] = 1;
     data[p12_core::sysex::GLOBAL_PARAM_SEND] = p12_core::sysex::PARAM_NRPN;
     data[p12_core::sysex::GLOBAL_PARAM_RECEIVE] = p12_core::sysex::PARAM_NRPN;

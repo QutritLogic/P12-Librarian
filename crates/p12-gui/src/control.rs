@@ -327,8 +327,8 @@ fn panel(ui: &mut Ui, p: &Palette, content: impl FnOnce(&mut Ui)) {
 
 /// The Global settings' panels: a title and the dump positions in it.
 const GLOBAL_PANELS: [(&str, &[usize]); 3] = [
-    ("Tuning and sound", &[0, 1, 12, 13]),
-    ("MIDI", &[2, 24, 3, 4, 5, 11, 6, 7, 8, 9, 10]),
+    ("Tuning, sound and screen", &[0, 1, 25, 12, 13, 22]),
+    ("MIDI", &[2, 21, 24, 3, 4, 23, 5, 11, 6, 7, 8, 9, 10]),
     ("Keyboard and pedals", &[20, 18, 19, 14, 15, 16, 17]),
 ];
 

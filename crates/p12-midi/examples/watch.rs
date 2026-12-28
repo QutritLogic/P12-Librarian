@@ -1,7 +1,9 @@
 //! A developer tool: prints what changes on the synth while its panel is used,
 //! to find where settings without an NRPN number are stored. It only asks for
 //! the edit buffer and the Global parameters, again and again, and prints the
-//! bytes that differ and the NRPN the synth sends.
+//! bytes that differ and the NRPN the synth sends. While it runs, the synth's
+//! Global menu closes as soon as it is opened; the synth announces changes
+//! there by NRPN, so listening is enough for them.
 //!
 //! ```bash
 //! cargo run --release -p p12-midi --example watch -- PORT

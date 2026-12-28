@@ -8,7 +8,10 @@
 //!
 //! Number 77, not in the manual, is OS 1.4's choice of linear FM.
 //!
-//! The arpeggiator's pattern is in `arp`.
+//! The arpeggiator's pattern is in `arp`, the Global settings in `global`. The
+//! synth's eight fixed-source mod paths are the LFOs' and envelopes' amounts
+//! and destinations here; turning the envelope slots' destination on its
+//! screen also changes program bytes 441 and 442, which nothing shows.
 //!
 //! Not here yet: names, two switches it has at 102 and 297 whose purpose isn't
 //! known, and the Global parameters.

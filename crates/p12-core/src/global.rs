@@ -1,11 +1,10 @@
-//! The synth's Global settings, as far as their place is known. Each is one
-//! byte of the Global parameter dump, and its NRPN number is 1024 plus that
-//! position.
+//! The synth's Global settings. Each is one byte of the Global parameter dump,
+//! and its NRPN number is 1024 plus that position.
 //!
 //! The first 21 follow the manual's table, except that a real synth has MIDI
 //! Param Send and Receive's values the other way round. OS 1.4.2.3 sends 26
-//! bytes: 24 is MIDI Program Change, and which of 21, 22, 23 and 25 are MIDI
-//! Multi Mode, MIDI Arp Notes, Alt Tuning and Screen Saver isn't known.
+//! bytes; the places of the last five, which the manual's table lacks, were
+//! read from what a real synth sent as each was changed on it.
 
 use std::sync::LazyLock;
 
@@ -78,11 +77,16 @@ static SETTINGS: LazyLock<Vec<Parameter>> = LazyLock::new(|| {
         named("aftertouch", 18, OFF_ON),
         named("aftertouch-curve", 19, CURVES),
         named("velocity-curve", 20, CURVES),
+        named("midi-multi-mode", 21, OFF_ON),
+        named("screen-saver", 22, OFF_ON),
+        named("midi-arp-notes", 23, OFF_ON),
         named("program-change", 24, OFF_ON),
+        // 0 is the standard tuning; the others are the 16 alternative ones.
+        setting("alt-tuning", 25, 0, 16),
     ]
 });
 
-/// Every Global setting whose place is known.
+/// Every Global setting, in dump order.
 pub fn settings() -> &'static [Parameter] {
     &SETTINGS
 }
@@ -115,7 +119,11 @@ mod tests {
             (GLOBAL_MIDI_CHANNEL, "global.midi-channel"),
             (GLOBAL_PARAM_SEND, "global.param-send"),
             (GLOBAL_PARAM_RECEIVE, "global.param-receive"),
+            (21, "global.midi-multi-mode"),
+            (22, "global.screen-saver"),
+            (23, "global.midi-arp-notes"),
             (24, "global.program-change"),
+            (25, "global.alt-tuning"),
         ] {
             assert_eq!(by_number(NRPN + at as u16).unwrap().name, name);
         }
@@ -123,6 +131,12 @@ mod tests {
         assert_eq!(receive.parse("nrpn").unwrap(), i16::from(PARAM_NRPN));
         assert!(cuts_connection(receive));
         assert!(!cuts_connection(by_number(1026).unwrap()));
+    }
+
+    #[test]
+    fn one_setting_for_each_byte_of_the_dump() {
+        let positions: Vec<usize> = settings().iter().map(index).collect();
+        assert_eq!(positions, (0..26).collect::<Vec<_>>());
     }
 
     #[test]
