@@ -8,8 +8,10 @@
 //!
 //! Number 77, not in the manual, is OS 1.4's choice of linear FM.
 //!
-//! Not here yet: the arpeggiator's pattern, names, two switches it has at
-//! 102 and 297 whose purpose isn't known, and the Global parameters.
+//! The arpeggiator's pattern is in `arp`.
+//!
+//! Not here yet: names, two switches it has at 102 and 297 whose purpose isn't
+//! known, and the Global parameters.
 //! NRPN 500 and 501 rewrite large parts of the sound; never send them.
 
 use std::sync::LazyLock;

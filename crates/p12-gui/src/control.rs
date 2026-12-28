@@ -1,5 +1,6 @@
 //! The Controls page: every parameter of `p12_core::param` as a knob, switch or
-//! list, grouped as on the synth's panel, for Layer A or B.
+//! list, grouped as on the synth's panel, for Layer A or B; and the
+//! arpeggiator's pattern.
 
 use std::collections::HashMap;
 use std::f32::consts::PI;
@@ -9,10 +10,12 @@ use eframe::egui::{
     self, Align, Id, Layout, Pos2, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
 };
 use p12_core::param::{self, Layer, Parameter};
-use p12_core::{Program, nrpn};
+use p12_core::{Program, arp, nrpn};
 
 use crate::style;
 use crate::themes::Palette;
+
+mod pattern;
 
 /// How long the synth's own report of a parameter is ignored after it was
 /// changed here, so a knob being turned doesn't jump back.
@@ -35,10 +38,11 @@ pub enum Section {
     Delay,
     Matrix,
     Voice,
+    Pattern,
 }
 
 impl Section {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Oscillators,
         Self::Filter,
         Self::Envelopes,
@@ -46,6 +50,7 @@ impl Section {
         Self::Delay,
         Self::Matrix,
         Self::Voice,
+        Self::Pattern,
     ];
 
     fn title(self) -> &'static str {
@@ -57,6 +62,7 @@ impl Section {
             Self::Delay => "Delay",
             Self::Matrix => "Mod matrix",
             Self::Voice => "Unison & arp",
+            Self::Pattern => "Arp pattern",
         }
     }
 
@@ -108,6 +114,8 @@ impl Section {
                 ("Split and stack", &["split."]),
                 ("Arpeggiator", &["arp."]),
             ]),
+            // Not parameters; see `pattern`.
+            Self::Pattern => Vec::new(),
         }
     }
 }
@@ -130,6 +138,7 @@ pub struct Controls {
     touched: HashMap<u16, Instant>,
     /// The sound has been asked for.
     asked: bool,
+    pub pattern: pattern::State,
 }
 
 impl Controls {
@@ -142,6 +151,7 @@ impl Controls {
         self.values.clear();
         self.touched.clear();
         self.asked = false;
+        self.pattern.forget();
     }
 
     /// Whether the sound should be read from the synth now: once, until it is
@@ -174,10 +184,15 @@ impl Controls {
                 };
             }
         }
+        self.pattern.load(sound);
     }
 
     /// Takes in a change made on the synth.
     pub fn received(&mut self, change: nrpn::Change) {
+        if let Some(place) = arp::place(change.number) {
+            self.pattern.received(place, change.value);
+            return;
+        }
         let Some((parameter, _)) = param::by_number(change.number) else {
             return;
         };
@@ -188,8 +203,14 @@ impl Controls {
     }
 }
 
-/// A change made on the page: the NRPN number and value to send.
-pub type Sent = (u16, u16);
+/// A change made on the page, to be sent.
+#[derive(Debug, PartialEq)]
+pub enum Sent {
+    /// An NRPN number and value.
+    Parameter(u16, u16),
+    /// A pattern with another number of steps.
+    Pattern(Layer, arp::Pattern),
+}
 
 /// A parameter's name within its panel, e.g. "Shape mod".
 fn label(parameter: &Parameter) -> String {
@@ -242,9 +263,10 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_enabled_ui(ready, |ui| {
-                if controls.section == Section::Matrix {
-                    matrix(ui, controls, p, &mut sent);
-                    return;
+                match controls.section {
+                    Section::Matrix => return matrix(ui, controls, p, &mut sent),
+                    Section::Pattern => return pattern::show(ui, controls, p, &mut sent),
+                    _ => {}
                 }
                 for (title, prefixes) in controls.section.panels() {
                     panel(ui, p, |ui| {
@@ -331,7 +353,7 @@ fn change(controls: &mut Controls, parameter: &Parameter, new: Option<i16>, sent
         return;
     }
     controls.touched.insert(number, Instant::now());
-    sent.push((number, parameter.to_wire(new)));
+    sent.push(Sent::Parameter(number, parameter.to_wire(new)));
 }
 
 /// One parameter with its name: a switch, a list or a knob.
@@ -504,7 +526,11 @@ mod tests {
         let palette = Palette::built_in("system", true).expect("built-in theme");
         let ctx = egui::Context::default();
         ctx.set_fonts(style::fonts(crate::settings::Font::Fira, None, false));
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        let steps = vec![arp::Step::new(60, 100), arp::Step::new(72, 30)];
+        sound.set_arp_pattern(Layer::A, &arp::Pattern { steps });
         let mut controls = Controls::default();
+        controls.load(&sound);
         for section in Section::ALL {
             controls.section = section;
             for _ in 0..2 {
@@ -530,7 +556,7 @@ mod tests {
         assert_eq!(value_of(&controls, cutoff), Some(80));
         let mut sent = Vec::new();
         change(&mut controls, cutoff, Some(90), &mut sent);
-        assert_eq!(sent, [(90, 90)]);
+        assert_eq!(sent, [Sent::Parameter(90, 90)]);
         // The synth's late report of an earlier position is left alone.
         controls.received(report(85));
         assert_eq!(value_of(&controls, cutoff), Some(90));

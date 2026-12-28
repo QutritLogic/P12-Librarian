@@ -12,7 +12,7 @@ use eframe::egui::{
 
 use crate::app::{App, ContextMenu, Drag, OFFLINE, Page, Pane};
 use crate::backend::Patch;
-use crate::control;
+use crate::control::{self, Sent};
 use crate::dialogs::{Dialog, MenuItem};
 use crate::plan::{self, ALL_BANKS};
 use crate::settings;
@@ -466,8 +466,11 @@ impl App {
             );
         });
         let ready = self.connected && setup.receives_nrpn;
-        for (number, value) in control::show(ui, &mut self.controls, &p, ready) {
-            self.backend.set_parameter(number, value);
+        for sent in control::show(ui, &mut self.controls, &p, ready) {
+            match sent {
+                Sent::Parameter(number, value) => self.backend.set_parameter(number, value),
+                Sent::Pattern(layer, pattern) => self.backend.set_pattern(layer, pattern),
+            }
         }
     }
 

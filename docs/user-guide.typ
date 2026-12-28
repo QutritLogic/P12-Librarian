@@ -863,6 +863,18 @@ is selected. A change the synth doesn't report, such as one made in its menus, s
 In the synth's Global settings, *MIDI Param Receive* must be NRPN for the changes to take effect, and *MIDI Param
 Send* must be NRPN for knobs turned on the synth to show. The page says so when they aren't.
 
+== Arpeggiator pattern <arp-pattern>
+
+The #ui[Arp pattern] tab shows the notes the synth plays when the arpeggiator's #ui[Lock] is on, one pattern of up to
+32 steps for each layer.
+
+- Click or drag in the roll to set the steps' notes. #ui[Higher] and #ui[Lower] move the view by an octave.
+- Drag across the bars below it to set velocities.
+- Click a square in the #ui[Rest] row to make a step a rest, or a note again.
+- #ui[+] and #ui[−] add and remove steps at the end; right-click a step in the roll to insert or delete one there.
+
+Adding or removing steps sends the whole sound back to the synth, since the number of steps can't be sent on its own.
+
 #warning[
   The changes replace the sound currently being edited. Save any unsaved edits on the synth first.
 ]

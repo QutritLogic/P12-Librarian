@@ -21,7 +21,7 @@ use p12_core::location::{BANKS, bank_name};
 use p12_core::nrpn;
 use p12_core::param::{self, Layer};
 use p12_core::syx::{self, Entry};
-use p12_core::{Location, Message, Program};
+use p12_core::{Location, Message, Program, arp};
 
 /// A simulated Prophet 12 on virtual MIDI ports, for testing P12 Librarian
 /// without the synth. Start it, then start the app: it connects by itself.
@@ -210,16 +210,17 @@ fn typed_knob(line: &str) -> Option<[[u8; 3]; 4]> {
     ))
 }
 
-/// Changes a parameter of the edit buffer, as the synth does.
-fn apply(edit_buffer: &mut Program, change: nrpn::Change) {
-    let value = param::by_number(change.number).and_then(|(p, _)| p.from_wire(change.value));
-    if let Some(value) = value {
-        edit_buffer.set_value(change.number, value);
-    }
-}
-
 /// What a received parameter change says, e.g. "Layer A lpf.frequency = 80".
 fn change_text(change: nrpn::Change) -> String {
+    if let Some(place) = arp::place(change.number) {
+        let what = if place.velocity { "velocity" } else { "note" };
+        return format!(
+            "Layer {:?} arp step {} {what} = {}",
+            place.layer,
+            place.step + 1,
+            change.value
+        );
+    }
     let known = param::by_number(change.number)
         .and_then(|(p, layer)| Some((p, layer, p.from_wire(change.value)?)));
     match known {
@@ -377,7 +378,7 @@ fn run(cli: Cli) -> Result<()> {
     let mut current = Location::new(0, 0).expect("valid");
     for event in incoming {
         match event {
-            Event::Changed(change) => apply(&mut synth.edit_buffer, change),
+            Event::Changed(change) => synth.edit_buffer.apply_nrpn(change.number, change.value),
             Event::Sysex(bytes) => {
                 if let Some(reply) = answer(&mut synth, &cli, &bytes) {
                     std::thread::sleep(Duration::from_millis(cli.delay_ms));
@@ -389,7 +390,7 @@ fn run(cli: Cli) -> Result<()> {
                     let mut decoder = nrpn::Decoder::default();
                     for message in messages {
                         if let Some(change) = decoder.feed(&message) {
-                            apply(&mut synth.edit_buffer, change);
+                            synth.edit_buffer.apply_nrpn(change.number, change.value);
                         }
                         output.send(&message)?;
                     }
@@ -450,20 +451,6 @@ mod tests {
             generated_banks()[&Location::new(2, 50).unwrap()],
             programs[&Location::new(2, 50).unwrap()]
         );
-    }
-
-    #[test]
-    fn parameter_changes_stay_in_the_edit_buffer() {
-        let mut program = generated_banks()[&Location::new(0, 0).unwrap()].clone();
-        apply(
-            &mut program,
-            nrpn::Change {
-                channel: 1,
-                number: 602,
-                value: 80,
-            },
-        );
-        assert_eq!(program.value(602), Some(80));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use std::fmt;
 use std::ops::Range;
 
+use crate::arp::{self, Pattern, Step};
 use crate::pack::{self, PROGRAM_SIZE};
 use crate::param::{self, Layer};
 use crate::{Error, Result, name, offsets};
@@ -17,6 +18,12 @@ const LAYER_B_NAME: Range<usize> = 914..934;
 /// makes the B half an exact copy of the A half, name included (verified by
 /// diffing edit buffer dumps before and after it).
 const LAYER_SIZE: usize = PROGRAM_SIZE / 2;
+
+/// Where a layer keeps its arpeggiator pattern: the number of steps, the
+/// notes and the velocities.
+const ARP_LENGTH: usize = 301;
+const ARP_NOTES: usize = 306;
+const ARP_VELOCITIES: usize = 338;
 
 /// Offsets (within a layer) that hold the same value in both layers of every
 /// real program examined, even when the layers differ: probably program-wide
@@ -113,6 +120,57 @@ impl Program {
         }
     }
 
+    /// Takes in an NRPN change to a parameter or to the arpeggiator's pattern,
+    /// as the synth does with its edit buffer. Others are ignored.
+    pub fn apply_nrpn(&mut self, number: u16, wire: u16) {
+        if let Some(place) = arp::place(number) {
+            let first = if place.velocity {
+                ARP_VELOCITIES
+            } else {
+                ARP_NOTES
+            };
+            if let Ok(byte) = u8::try_from(wire) {
+                self.data[layer_start(place.layer) + first + place.step] = byte;
+            }
+        } else if let Some((parameter, _)) = param::by_number(number)
+            && let Some(value) = parameter.from_wire(wire)
+        {
+            self.set_value(number, value);
+        }
+    }
+
+    pub fn arp_pattern(&self, layer: Layer) -> Pattern {
+        let start = layer_start(layer);
+        let length = usize::from(self.data[start + ARP_LENGTH]).min(arp::STEPS);
+        let steps = (0..length)
+            .map(|i| {
+                Step::from_bytes(
+                    self.data[start + ARP_NOTES + i],
+                    self.data[start + ARP_VELOCITIES + i],
+                )
+            })
+            .collect();
+        Pattern { steps }
+    }
+
+    /// Stores the first `arp::STEPS` steps. As the synth does, the slots after
+    /// them are filled with rests of the first note.
+    pub fn set_arp_pattern(&mut self, layer: Layer, pattern: &Pattern) {
+        let start = layer_start(layer);
+        let steps = &pattern.steps[..pattern.steps.len().min(arp::STEPS)];
+        let unused = Step {
+            note: steps.first().map_or(127, |s| s.note),
+            rest: true,
+            velocity: arp::DEFAULT_VELOCITY,
+        };
+        self.data[start + ARP_LENGTH] = steps.len() as u8;
+        for i in 0..arp::STEPS {
+            let step = steps.get(i).unwrap_or(&unused);
+            self.data[start + ARP_NOTES + i] = step.note_byte();
+            self.data[start + ARP_VELOCITIES + i] = step.velocity.clamp(1, 127);
+        }
+    }
+
     /// Sets the Layer A (panel) name, padded with spaces as the synth does.
     pub fn set_name(&mut self, name: &str) -> Result<()> {
         name::validate(name)?;
@@ -127,11 +185,17 @@ impl Program {
 /// are read from the Layer A half.
 fn locate(number: u16) -> Option<(&'static param::Parameter, usize)> {
     let (parameter, layer) = param::by_number(number)?;
-    let start = match layer {
+    Some((
+        parameter,
+        layer_start(layer) + offsets::offset(parameter.number)?,
+    ))
+}
+
+fn layer_start(layer: Layer) -> usize {
+    match layer {
         Layer::A => 0,
         Layer::B => LAYER_SIZE,
-    };
-    Some((parameter, start + offsets::offset(parameter.number)?))
+    }
 }
 
 fn decode_name(bytes: &[u8]) -> String {
@@ -221,6 +285,31 @@ mod tests {
         assert_eq!(program.as_bytes()[936], 62);
         program.set_value(number("lpf.frequency"), 999);
         assert_eq!(program.value(number("lpf.frequency")), Some(0));
+    }
+
+    #[test]
+    fn keeps_the_arpeggiator_pattern_as_the_synth_does() {
+        let mut program = Program::from_bytes(&[0; PROGRAM_SIZE]).unwrap();
+        assert!(program.arp_pattern(Layer::A).steps.is_empty());
+        // Four notes, as in a program from the synth.
+        let pattern = Pattern {
+            steps: [70, 61, 54, 65].map(|n| Step::new(n, 97)).to_vec(),
+        };
+        program.set_arp_pattern(Layer::B, &pattern);
+        let bytes = program.as_bytes();
+        assert_eq!(bytes[512 + 301], 4);
+        assert_eq!(bytes[512 + 306..512 + 311], [70, 61, 54, 65, 198]);
+        assert_eq!(bytes[512 + 338..512 + 343], [97, 97, 97, 97, 100]);
+        assert_eq!(program.arp_pattern(Layer::B), pattern);
+        assert!(program.arp_pattern(Layer::A).steps.is_empty());
+
+        // NRPN 814 is Layer B's second note, 846 its second velocity.
+        program.apply_nrpn(814, 128 + 62);
+        program.apply_nrpn(846, 3);
+        let second = program.arp_pattern(Layer::B).steps[1];
+        assert_eq!((second.note, second.rest, second.velocity), (62, true, 3));
+        program.apply_nrpn(90, 80);
+        assert_eq!(program.value(90), Some(80));
     }
 
     #[test]

@@ -14,12 +14,13 @@ use std::thread;
 use std::time::Duration;
 
 use eframe::egui;
+use p12_core::param::Layer;
 use p12_core::sysex::{
     GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, GLOBAL_PARAM_SEND, PARAM_NRPN, global_parameter,
     os_version_text,
 };
 use p12_core::syx::{self, Entry};
-use p12_core::{Location, Message, Program, name, nrpn, parse_selection};
+use p12_core::{Location, Message, Program, arp, name, nrpn, parse_selection};
 use p12_midi::{FromSynth, Synth};
 
 use crate::paths;
@@ -82,8 +83,37 @@ struct Reports {
 #[derive(Default)]
 struct Outbox {
     queued: BTreeMap<u16, u16>,
+    /// Arpeggiator patterns with another number of steps, for Layer A and B.
+    patterns: [Option<arp::Pattern>; 2],
     /// A thread is sending them.
     sending: bool,
+}
+
+/// What the sender does next.
+enum Outgoing {
+    Parameter(u16, u16),
+    Pattern(Layer, arp::Pattern),
+}
+
+impl Outbox {
+    /// Drops what was for a sound that has been replaced.
+    fn clear(&mut self) {
+        self.queued.clear();
+        self.patterns = Default::default();
+    }
+
+    fn next(&mut self) -> Option<Outgoing> {
+        for (i, layer) in [Layer::A, Layer::B].into_iter().enumerate() {
+            if let Some(pattern) = self.patterns[i].take() {
+                // Notes queued for the old steps would land in the wrong ones.
+                self.queued
+                    .retain(|&n, _| arp::place(n).is_none_or(|p| p.layer != layer));
+                return Some(Outgoing::Pattern(layer, pattern));
+            }
+        }
+        let (number, value) = self.queued.pop_first()?;
+        Some(Outgoing::Parameter(number, value))
+    }
 }
 
 /// How the synth takes and gives parameter changes.
@@ -419,7 +449,7 @@ impl Backend {
         }
         *guard = None;
         *lock(&self.reports) = Reports::default();
-        lock(&self.outbox).queued.clear();
+        lock(&self.outbox).clear();
     }
 
     /// Reads programs one by one, calling `each` as they arrive. Stops early if cancelled.
@@ -465,7 +495,7 @@ impl Backend {
         let listener = move |event| {
             match event {
                 FromSynth::Selected(location) => {
-                    lock(&outbox).queued.clear();
+                    lock(&outbox).clear();
                     let mut reports = lock(&reports);
                     reports.selected = Some(location);
                     reports.replaced = true;
@@ -544,32 +574,53 @@ impl Backend {
         *lock(&self.setup)
     }
 
-    /// Changes a parameter of the sound being edited on the synth; nothing is
-    /// stored. Returns at once: a thread sends what is queued, when the synth is
-    /// free, leaving out values already replaced by newer ones.
+    /// Changes a parameter, or a note or velocity of the arpeggiator's pattern,
+    /// in the sound being edited on the synth; nothing is stored. Returns at
+    /// once: a thread sends what is queued, when the synth is free, leaving out
+    /// values already replaced by newer ones.
     pub fn set_parameter(self: &Arc<Self>, number: u16, value: u16) {
-        let mut outbox = lock(&self.outbox);
-        outbox.queued.insert(number, value);
-        if outbox.sending {
+        lock(&self.outbox).queued.insert(number, value);
+        self.send_queued();
+    }
+
+    /// Gives the sound being edited a pattern with another number of steps.
+    /// That number has no NRPN, so the sound is read, changed and sent back.
+    pub fn set_pattern(self: &Arc<Self>, layer: Layer, pattern: arp::Pattern) {
+        lock(&self.outbox).patterns[layer as usize] = Some(pattern);
+        self.send_queued();
+    }
+
+    /// Starts the sending thread, unless it is running.
+    fn send_queued(self: &Arc<Self>) {
+        if std::mem::replace(&mut lock(&self.outbox).sending, true) {
             return;
         }
-        outbox.sending = true;
         let backend = Arc::clone(self);
         thread::spawn(move || {
             loop {
                 let next = {
                     let mut outbox = lock(&backend.outbox);
-                    let next = outbox.queued.pop_first();
+                    let next = outbox.next();
                     outbox.sending = next.is_some();
                     next
                 };
-                let Some((number, value)) = next else { break };
+                let Some(next) = next else { break };
                 let channel = lock(&backend.setup).channel;
                 // The audition note keeps sounding, so the change can be heard.
-                if let Some(synth) = lock(&backend.synth).as_mut() {
-                    // A failure means the synth is gone, which the port watch reports.
-                    let _ = synth.send_nrpn(channel, number, value);
-                }
+                let mut synth = lock(&backend.synth);
+                let Some(synth) = synth.as_mut() else {
+                    continue;
+                };
+                // A failure means the synth is gone, which the port watch reports.
+                let _ = match next {
+                    Outgoing::Parameter(number, value) => synth.send_nrpn(channel, number, value),
+                    Outgoing::Pattern(layer, pattern) => {
+                        synth.fetch_edit_buffer().and_then(|mut sound| {
+                            sound.set_arp_pattern(layer, &pattern);
+                            synth.send_edit_buffer(&sound)
+                        })
+                    }
+                };
             }
         });
     }
@@ -691,7 +742,7 @@ impl Backend {
     pub fn audition(self: &Arc<Self>, id: u32, settings: Audition) -> CmdResult<()> {
         let program = lock(&self.library).get(id)?.program.clone();
         // Changes still waiting were for the sound being replaced.
-        lock(&self.outbox).queued.clear();
+        lock(&self.outbox).clear();
         let started = self.with_synth(|synth| {
             synth.send_edit_buffer(&program).str_err()?;
             if !settings.play_note {

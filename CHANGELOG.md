@@ -22,6 +22,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A Controls page in the app (Ctrl+2) with every parameter `set` takes as a knob, switch or
   list, for Layer A or B. It shows the values of the sound being edited, and knobs turned on
   the synth show on it.
+- An arpeggiator pattern editor on the Controls page: draw the notes, set velocities and rests,
+  and add or remove steps.
 
 ## [2.2.0] - 2026-12-28
 
