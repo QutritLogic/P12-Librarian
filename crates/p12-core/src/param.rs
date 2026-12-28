@@ -242,7 +242,8 @@ fn table() -> Vec<Parameter> {
         t.add(name("lpf"), base + 5, 127);
         t.add(name("hpf"), base + 6, 127);
         t.add(name("filter-mode"), base + 7, 1);
-        t.add(name("pan"), 427 + delay - 1, 127);
+        // The manual says 427-430; a real synth has them two higher.
+        t.add(name("pan"), 429 + delay - 1, 127);
     }
 
     for slot in 1..=16 {
@@ -380,7 +381,7 @@ mod tests {
             ("env4.destination", 144),
             ("lfo4.destination", 185),
             ("delay4.filter-mode", 218),
-            ("delay4.pan", 430),
+            ("delay4.pan", 432),
             ("mod1.source", 219),
             ("mod16.destination", 281),
             ("unison.key-assign", 286),
