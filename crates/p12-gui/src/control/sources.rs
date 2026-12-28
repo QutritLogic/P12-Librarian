@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Color32, CursorIcon, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
+    self, Align2, Color32, CursorIcon, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
     ecolor::Hsva, epaint::CubicBezierShape,
 };
 use p12_core::modulation as paths;
@@ -129,19 +129,15 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
         });
 }
 
-/// One source: its colour, name, and how many things it modulates.
+/// One source: its colour, name, and how many things it modulates, written in
+/// the colour's dot so that the bar stays still.
 fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Palette, ready: bool) {
     let focused = controls.focus == Some(source);
-    let text = if uses > 0 {
-        format!("{}  {uses}", name(source))
-    } else {
-        name(source)
-    };
     let ink = if focused { p.on_accent } else { p.text };
     let galley = ui
         .painter()
-        .layout_no_wrap(text, style::body(style::SMALL), ink);
-    let size = galley.size() + Vec2::new(26.0, 8.0);
+        .layout_no_wrap(name(source), style::body(style::SMALL), ink);
+    let size = galley.size() + Vec2::new(30.0, 8.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let colour = colour(source, p);
     if ui.is_rect_visible(rect) {
@@ -153,9 +149,16 @@ fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Pale
         let edge = if uses > 0 { colour } else { p.border };
         ui.painter()
             .rect(rect, 4.0, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
-        let dot = Pos2::new(rect.left() + 10.0, rect.center().y);
-        ui.painter().circle_filled(dot, 4.0, colour);
-        let at = Pos2::new(rect.left() + 19.0, rect.center().y - galley.size().y / 2.0);
+        let dot = Pos2::new(rect.left() + 12.0, rect.center().y);
+        if uses > 0 {
+            ui.painter().circle_filled(dot, 8.0, colour);
+            let font = style::bold(10.0);
+            ui.painter()
+                .text(dot, Align2::CENTER_CENTER, uses, font, p.surface);
+        } else {
+            ui.painter().circle_filled(dot, 4.0, colour);
+        }
+        let at = Pos2::new(rect.left() + 23.0, rect.center().y - galley.size().y / 2.0);
         ui.painter().galley(at, galley, ink);
     }
     controls.drawn.chips.insert(source, rect.center_top());

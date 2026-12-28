@@ -1147,6 +1147,24 @@ mod tests {
     }
 
     #[test]
+    fn a_dropped_source_is_assigned_and_counted() {
+        let knob = param::find("osc1.shape-mod").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&Program::from_bytes(&[0; 1024]).unwrap());
+        for path in p12_core::modulation::paths() {
+            controls.values.insert(path.amount.number, 0);
+        }
+        let lfo = p12_core::modulation::source("LFO 1");
+        let mut sent = Vec::new();
+        sources::dropped(&mut controls, knob, lfo, &mut sent);
+        let found = modulation::assignments(&controls);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].source, found[0].path), (lfo, 0));
+        assert!(controls.notice.is_none());
+        assert_eq!(section_of(knob), Some(Section::Oscillators));
+    }
+
+    #[test]
     fn a_typed_value_is_kept_in_range() {
         let amount = param::find("mod1.amount").unwrap();
         let mut controls = Controls::default();
