@@ -7,6 +7,7 @@
 pub mod arp;
 pub mod global;
 pub mod location;
+pub mod modulation;
 pub mod name;
 pub mod nrpn;
 mod offsets;

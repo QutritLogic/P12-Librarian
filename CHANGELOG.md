@@ -24,6 +24,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   the synth show on it.
 - An arpeggiator pattern editor on the Controls page: draw the notes, set velocities and rests,
   and add or remove steps.
+- Modulation can be assigned on the knobs: right-click one to choose a source, which takes a
+  free slot of the mod matrix, then drag the ring around the knob to set the amount.
 - The Controls page's knobs move smoothly to the values of a newly selected sound. This can be
   turned off in Preferences.
 - Save to slot on the Controls page stores the sound being edited in a User slot, with the same

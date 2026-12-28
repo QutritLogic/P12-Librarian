@@ -7,7 +7,8 @@ use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Id, Layout, Pos2, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
+    self, Align, Id, Layout, PointerButton, Popup, PopupCloseBehavior, Pos2, RichText, Sense,
+    Shape, Stroke, Ui, Vec2, epaint::CircleShape,
 };
 use p12_core::param::{self, Layer, Parameter};
 use p12_core::{Program, arp, global, nrpn};
@@ -15,6 +16,7 @@ use p12_core::{Program, arp, global, nrpn};
 use crate::style;
 use crate::themes::Palette;
 
+mod modulation;
 mod pattern;
 
 /// How long the synth's own report of a parameter is ignored after it was
@@ -26,8 +28,12 @@ const TRAVEL: f32 = 200.0;
 const GLIDE: Duration = Duration::from_millis(300);
 const FINE_TRAVEL: f32 = 1200.0;
 const KNOB: f32 = 40.0;
-const CELL: Vec2 = Vec2::new(82.0, 78.0);
-const LIST_CELL: Vec2 = Vec2::new(170.0, 78.0);
+/// How much wider than the knob the space for its modulation ring is.
+const RING: f32 = 16.0;
+const CELL: Vec2 = Vec2::new(82.0, 92.0);
+const LIST_CELL: Vec2 = Vec2::new(170.0, 92.0);
+/// The most either way an amount can be.
+const FULL_AMOUNT: f32 = 127.0;
 
 /// A tab of the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -158,6 +164,8 @@ pub struct Controls {
     /// The sound shown is the previous one, until the new one has been read.
     stale: bool,
     glide: Option<Glide>,
+    /// Which modulation each knob's ring sets, by the knob's NRPN number.
+    chosen: HashMap<u16, usize>,
 }
 
 impl Controls {
@@ -178,6 +186,7 @@ impl Controls {
         self.pattern.forget();
         self.stale = false;
         self.glide = None;
+        self.chosen.clear();
     }
 
     /// Another program took over the edit buffer. The old one stays on the
@@ -242,6 +251,7 @@ impl Controls {
         if std::mem::take(&mut self.stale) {
             // The pattern's view is chosen anew for another sound.
             self.pattern.forget();
+            self.chosen.clear();
             if self.smooth {
                 let from = self
                     .values
@@ -458,23 +468,16 @@ fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent
                     ui.label(style::muted(slot, p));
                     // Source, amount and destination, in the table's order.
                     for parameter in in_panel(&prefixes) {
-                        let value = value_of(controls, parameter);
-                        let new = if parameter.values.is_empty() {
-                            let at = pointing_of(controls, parameter);
+                        if parameter.values.is_empty() {
                             ui.horizontal(|ui| {
-                                let new = knob(ui, parameter, value, at, p, 28.0);
-                                let shown = at.map(|v| v.round() as i16);
-                                ui.add_sized(
-                                    [36.0, 18.0],
-                                    egui::Label::new(value_text(parameter, shown)),
-                                );
-                                new
-                            })
-                            .inner
+                                let text = dial(ui, controls, parameter, p, 28.0, sent);
+                                ui.add_sized([72.0, 18.0], egui::Label::new(text).truncate());
+                            });
                         } else {
-                            list(ui, parameter, value, 180.0)
-                        };
-                        change(controls, parameter, new, sent);
+                            let value = value_of(controls, parameter);
+                            let new = list(ui, parameter, value, 180.0);
+                            change(controls, parameter, new, sent);
+                        }
                     }
                     ui.end_row();
                 }
@@ -521,7 +524,6 @@ fn cell(
     sent: &mut Vec<Sent>,
 ) {
     let value = value_of(controls, parameter);
-    let at = pointing_of(controls, parameter);
     let is_switch = parameter.values == ["off", "on"];
     let size = if is_switch || parameter.values.is_empty() {
         CELL
@@ -548,11 +550,9 @@ fn cell(
                 let clicked = ui.add(style::toggle(text, on, p)).clicked();
                 clicked.then_some(i16::from(!on))
             } else if parameter.values.is_empty() {
-                let new = knob(ui, parameter, value, at, p, KNOB);
-                let shown = new.or(at.map(|v| v.round() as i16));
-                let text = value_text(parameter, shown);
-                ui.label(RichText::new(text).size(style::SMALL));
-                new
+                let text = dial(ui, controls, parameter, p, KNOB, sent);
+                ui.add(egui::Label::new(text.size(style::SMALL)).truncate());
+                None
             } else {
                 ui.add_space(8.0);
                 list(ui, parameter, value, size.x - 10.0)
@@ -579,85 +579,237 @@ fn list(ui: &mut Ui, parameter: &Parameter, value: Option<i16>, width: f32) -> O
     chosen
 }
 
+/// A parameter's knob with its modulation ring and menu. Records what is
+/// turned, and returns the text to show by it: the value, or the modulation
+/// while the ring is pointed at.
+fn dial(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    parameter: &'static Parameter,
+    p: &Palette,
+    size: f32,
+    sent: &mut Vec<Sent>,
+) -> RichText {
+    let value = value_of(controls, parameter);
+    let at = pointing_of(controls, parameter);
+    let list = modulation::on(controls, parameter);
+    let now = modulation::active(controls, parameter, &list).map(|i| &list[i]);
+    let amount = now.map(|m| {
+        let amount = p12_core::modulation::paths()[m.path].amount;
+        (m, amount)
+    });
+    let ring = amount.map(|(m, amount)| Ring {
+        value: m.amount.unwrap_or(0),
+        at: pointing_of(controls, amount).unwrap_or(0.0),
+        range: (amount.min, amount.max),
+        others: list.len() - 1,
+    });
+    let can = !p12_core::modulation::destinations(parameter).is_empty();
+    let turned = knob(ui, parameter, value, at, (can, ring), p, size);
+
+    change(controls, parameter, turned.value, sent);
+    if let (Some((modulation, amount)), Some(new)) = (amount, turned.amount) {
+        // So that it stays on the knob at no amount.
+        let key = parameter.number_in(controls.layer());
+        controls.chosen.insert(key, modulation.path);
+        change(controls, amount, Some(new), sent);
+    }
+
+    let mut tip = format!(
+        "{}: {}. Drag up or down; Shift for fine steps.",
+        parameter.name,
+        parameter.range()
+    );
+    for modulation in &list {
+        tip.push('\n');
+        tip.push_str(&modulation::line(modulation, parameter));
+    }
+    if now.is_some() {
+        tip.push_str("\nDrag the ring to set the amount.");
+    }
+    if can {
+        tip.push_str("\nRight-click to modulate.");
+        Popup::context_menu(&turned.response)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                let title = label(parameter);
+                modulation::menu(ui, controls, parameter, &title, p, sent);
+            });
+    }
+    turned.response.on_hover_text(tip);
+
+    match now.filter(|_| turned.on_ring) {
+        Some(m) => {
+            let amount = turned.amount.or(m.amount);
+            let text = format!(
+                "{} {}",
+                modulation::short_name(m.source),
+                modulation::signed(amount)
+            );
+            RichText::new(text).color(p.ok)
+        }
+        None => {
+            let shown = turned.value.or(at.map(|v| v.round() as i16));
+            RichText::new(value_text(parameter, shown))
+        }
+    }
+}
+
+/// The modulation a knob's ring shows and sets.
+struct Ring {
+    value: i16,
+    /// Where it is drawn, which differs while it moves to a new sound's.
+    at: f32,
+    range: (i16, i16),
+    /// How many more modulate the knob.
+    others: usize,
+}
+
+struct Turned {
+    value: Option<i16>,
+    amount: Option<i16>,
+    /// The ring is pointed at or being turned.
+    on_ring: bool,
+    response: egui::Response,
+}
+
+/// Follows a vertical drag over a range, keeping the position between frames.
+fn dragged(ui: &Ui, id: Id, delta: f32, (min, max): (f32, f32)) -> i16 {
+    let travel = if ui.input(|i| i.modifiers.shift) {
+        FINE_TRAVEL
+    } else {
+        TRAVEL
+    };
+    let turned = -delta * (max - min) / travel;
+    let at = ui.data_mut(|d| {
+        let at = d.get_temp_mut_or(id, 0.0f32);
+        *at = (*at + turned).clamp(min, max);
+        *at
+    });
+    at.round() as i16
+}
+
 /// A knob, turned by dragging up and down (Shift for fine steps). Those that go
 /// both ways return to 0 on a double click. It is drawn pointing `at`, which
-/// differs from `value` while it moves there. Returns a new value.
+/// differs from `value` while it moves there. A knob that `can` be modulated
+/// has a track around it, and its ring, turned like the knob, shows an amount
+/// from the top: clockwise more, anticlockwise less than none.
 fn knob(
     ui: &mut Ui,
     parameter: &Parameter,
     value: Option<i16>,
     at: Option<f32>,
+    (can, ring): (bool, Option<Ring>),
     p: &Palette,
     size: f32,
-) -> Option<i16> {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click_and_drag());
+) -> Turned {
+    let space = Vec2::splat(size + RING);
+    let (rect, response) = ui.allocate_exact_size(space, Sense::click_and_drag());
+    let centre = rect.center();
     let (min, max) = (f32::from(parameter.min), f32::from(parameter.max));
     let both_ways = parameter.min < 0;
     let start = Id::unique(("knob", response.id));
+    let ringed = start.with("ring");
+    let outside = |at: Pos2| ring.is_some() && at.distance(centre) > size / 2.0 - 1.0;
     let mut new = None;
-    if response.drag_started() {
-        // A value not read yet is taken as zero.
-        let from = f32::from(value.unwrap_or(0));
-        ui.data_mut(|d| d.insert_temp(start, from));
-    }
-    if response.dragged() {
-        let travel = if ui.input(|i| i.modifiers.shift) {
-            FINE_TRAVEL
-        } else {
-            TRAVEL
+    let mut amount = None;
+
+    // The buttons other than the primary one open the menu.
+    if response.drag_started_by(PointerButton::Primary) {
+        let on_ring = ui.input(|i| i.pointer.press_origin()).is_some_and(outside);
+        let from = match &ring {
+            Some(ring) if on_ring => ring.value,
+            // A value not read yet is taken as zero.
+            _ => value.unwrap_or(0),
         };
-        let turned = -response.drag_delta().y * (max - min) / travel;
-        let at = ui.data_mut(|d| {
-            let at = d.get_temp_mut_or(start, 0.0f32);
-            *at = (*at + turned).clamp(min, max);
-            *at
+        ui.data_mut(|d| {
+            d.insert_temp(start, f32::from(from));
+            d.insert_temp(ringed, on_ring);
         });
-        let rounded = at.round() as i16;
-        if value != Some(rounded) {
-            new = Some(rounded);
+    }
+    let turning = response.dragged_by(PointerButton::Primary);
+    let on_ring = if turning {
+        ui.data(|d| d.get_temp::<bool>(ringed).unwrap_or(false))
+    } else {
+        response.hover_pos().is_some_and(outside)
+    };
+    if turning {
+        let delta = response.drag_delta().y;
+        match &ring {
+            Some(ring) if on_ring => {
+                let range = (f32::from(ring.range.0), f32::from(ring.range.1));
+                let rounded = dragged(ui, start, delta, range);
+                amount = (rounded != ring.value).then_some(rounded);
+            }
+            _ => {
+                let rounded = dragged(ui, start, delta, (min, max));
+                new = (value != Some(rounded)).then_some(rounded);
+            }
         }
     }
-    if both_ways && response.double_clicked() {
-        new = Some(0);
+    if response.double_clicked() {
+        match response.interact_pointer_pos() {
+            Some(at) if outside(at) => amount = Some(0),
+            _ if both_ways => new = Some(0),
+            _ => {}
+        }
     }
 
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let centre = rect.center();
         let radius = size / 2.0 - 3.0;
+        let around = size / 2.0 + 3.0;
         // Three quarters of a turn, open at the bottom.
         let angle = |v: f32| PI * 0.75 + PI * 1.5 * (v - min) / (max - min);
         let point = |a: f32, r: f32| Pos2::new(centre.x + r * a.cos(), centre.y + r * a.sin());
-        let arc = |from: f32, to: f32, stroke: Stroke| {
+        let arc = |from: f32, to: f32, radius: f32, stroke: Stroke| {
             let steps = ((to - from).abs() / 0.12).ceil().max(1.0) as usize;
             let points = (0..=steps)
                 .map(|i| point(from + (to - from) * i as f32 / steps as f32, radius))
                 .collect();
             Shape::line(points, stroke)
         };
-        let rim = if response.hovered() || response.dragged() {
+        let hovered = response.hovered() || turning;
+        let rim = if hovered && !on_ring {
             p.accent
         } else {
             p.border
         };
         painter.add(CircleShape::filled(centre, radius - 4.0, p.surface_2));
-        painter.add(arc(angle(min), angle(max), Stroke::new(3.0, rim)));
+        painter.add(arc(angle(min), angle(max), radius, Stroke::new(3.0, rim)));
         if let Some(v) = new.map(f32::from).or(at) {
             let from = if both_ways { angle(0.0) } else { angle(min) };
             let to = angle(v);
-            painter.add(arc(from, to, Stroke::new(3.0, p.accent)));
+            painter.add(arc(from, to, radius, Stroke::new(3.0, p.accent)));
             painter.line_segment(
                 [point(to, 2.0), point(to, radius - 4.0)],
                 Stroke::new(2.0, p.text),
             );
         }
+        if can {
+            let track = if on_ring { p.ok } else { p.border };
+            painter.add(arc(PI * 0.75, PI * 2.25, around, Stroke::new(1.0, track)));
+        }
+        if let Some(ring) = &ring {
+            let top = PI * 1.5;
+            let to = top + PI * 0.75 * amount.map_or(ring.at, f32::from) / FULL_AMOUNT;
+            painter.add(arc(top, to, around, Stroke::new(3.0, p.ok)));
+            painter.circle_filled(point(to, around), 2.5, p.ok);
+            // A dot in the gap below for each of the others.
+            let others = ring.others.min(5);
+            for i in 0..others {
+                let across = (i as f32 - (others - 1) as f32 / 2.0) * 6.0;
+                let below = Pos2::new(centre.x + across, centre.y + around - 2.0);
+                painter.circle_filled(below, 2.0, p.ok);
+            }
+        }
     }
-    response.on_hover_text(format!(
-        "{}: {}. Drag up or down; Shift for fine steps.",
-        parameter.name,
-        parameter.range()
-    ));
-    new
+    Turned {
+        value: new,
+        amount,
+        on_ring,
+        response,
+    }
 }
 
 #[cfg(test)]

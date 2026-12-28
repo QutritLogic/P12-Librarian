@@ -1,0 +1,380 @@
+//! Modulating a knob where it is: what modulates it, taking a matrix slot for
+//! another source, and the menu that does so.
+
+use eframe::egui::{self, RichText, Ui};
+use p12_core::modulation::{self, End, Path, SLOTS};
+use p12_core::param::Parameter;
+
+use super::{Controls, Sent, change, value_of};
+use crate::style;
+use crate::themes::Palette;
+
+/// Something modulating a knob.
+pub struct Modulation {
+    /// Its place in `modulation::paths`.
+    pub path: usize,
+    pub source: i16,
+    pub destination: i16,
+    pub amount: Option<i16>,
+}
+
+fn end(controls: &Controls, end: End) -> Option<i16> {
+    match end {
+        End::Fixed(value) => Some(value),
+        End::Chosen(parameter) => value_of(controls, parameter),
+    }
+}
+
+/// The key under which the modulation a knob's ring sets is remembered.
+fn key(controls: &Controls, parameter: &Parameter) -> u16 {
+    parameter.number_in(controls.layer())
+}
+
+/// What modulates a parameter on the layer shown, matrix slots first.
+pub fn on(controls: &Controls, parameter: &Parameter) -> Vec<Modulation> {
+    let destinations = modulation::destinations(parameter);
+    if destinations.is_empty() {
+        return Vec::new();
+    }
+    let chosen = controls.chosen.get(&key(controls, parameter));
+    let found = |(index, path): (usize, &Path)| {
+        // A knob doesn't modulate itself.
+        if path.amount.number == parameter.number {
+            return None;
+        }
+        let source = end(controls, path.source).filter(|&s| s != 0)?;
+        let destination = end(controls, path.destination).filter(|d| destinations.contains(d))?;
+        let amount = value_of(controls, path.amount);
+        // The LFOs' and envelopes' own paths do nothing at no amount.
+        if index >= SLOTS && amount.unwrap_or(0) == 0 && chosen != Some(&index) {
+            return None;
+        }
+        Some(Modulation {
+            path: index,
+            source,
+            destination,
+            amount,
+        })
+    };
+    modulation::paths()
+        .iter()
+        .enumerate()
+        .filter_map(found)
+        .collect()
+}
+
+/// Which of `list` the ring sets: the one chosen, or else the first.
+pub fn active(controls: &Controls, parameter: &Parameter, list: &[Modulation]) -> Option<usize> {
+    let chosen = controls.chosen.get(&key(controls, parameter));
+    list.iter()
+        .position(|m| chosen == Some(&m.path))
+        .or((!list.is_empty()).then_some(0))
+}
+
+/// A matrix slot nothing uses, or else one that leads nowhere.
+fn free_slot(controls: &Controls) -> Option<usize> {
+    let ends = |path: &Path| {
+        let source = end(controls, path.source)?;
+        Some((source, end(controls, path.destination)?))
+    };
+    let slot = |free: fn(i16, i16) -> bool| {
+        modulation::paths()[..SLOTS]
+            .iter()
+            .position(|path| ends(path).is_some_and(|(s, d)| free(s, d)))
+    };
+    slot(|s, d| s == 0 && d == 0)
+        .or_else(|| slot(|_, d| d == 0))
+        .or_else(|| slot(|s, _| s == 0))
+}
+
+/// Has `source` modulate the knob through `destination`: the path that already
+/// does, or else a free matrix slot at no amount. False if there is none.
+pub fn add(
+    controls: &mut Controls,
+    parameter: &Parameter,
+    (source, destination): (i16, i16),
+    sent: &mut Vec<Sent>,
+) -> bool {
+    let existing = on(controls, parameter)
+        .into_iter()
+        .find(|m| m.source == source && m.destination == destination)
+        .map(|m| m.path);
+    let index = match existing {
+        Some(index) => index,
+        None => {
+            let Some(index) = free_slot(controls) else {
+                return false;
+            };
+            let path = modulation::paths()[index];
+            let (End::Chosen(from), End::Chosen(to)) = (path.source, path.destination) else {
+                return false;
+            };
+            // The amount first, so that nothing jumps.
+            change(controls, path.amount, Some(0), sent);
+            change(controls, from, Some(source), sent);
+            change(controls, to, Some(destination), sent);
+            index
+        }
+    };
+    controls.chosen.insert(key(controls, parameter), index);
+    true
+}
+
+/// Ends a modulation: a matrix slot is emptied, an LFO's or envelope's
+/// destination is set to off, and a fixed one's amount to none.
+pub fn remove(controls: &mut Controls, index: usize, sent: &mut Vec<Sent>) {
+    let path = modulation::paths()[index];
+    if let End::Chosen(source) = path.source {
+        change(controls, source, Some(0), sent);
+    }
+    match path.destination {
+        End::Chosen(destination) => change(controls, destination, Some(0), sent),
+        End::Fixed(_) => change(controls, path.amount, Some(0), sent),
+    }
+    if index < SLOTS {
+        change(controls, path.amount, Some(0), sent);
+    }
+    controls.chosen.retain(|_, &mut chosen| chosen != index);
+}
+
+fn source_name(source: i16) -> String {
+    param_name("mod1.source", source)
+}
+
+fn destination_name(destination: i16) -> String {
+    param_name("mod1.destination", destination)
+}
+
+fn param_name(parameter: &str, value: i16) -> String {
+    p12_core::param::find(parameter).map_or_else(|_| value.to_string(), |p| p.describe(value))
+}
+
+/// A source's name short enough to stand under a knob.
+pub fn short_name(source: i16) -> String {
+    let name = source_name(source);
+    match name.as_str() {
+        "Lowpass Env" => "LP env".into(),
+        "VCA Env" => "VCA env".into(),
+        "Mod Wheel" => "Wheel".into(),
+        "Slider 1 Position" => "Slider 1".into(),
+        "Slider 2 Position" => "Slider 2".into(),
+        "Slider 1 Pressure" => "Press 1".into(),
+        "Slider 2 Pressure" => "Press 2".into(),
+        "Aftertouch" => "AT".into(),
+        "Foot Pedal" => "Pedal".into(),
+        "Expression" => "Expr".into(),
+        "Note Number" => "Note".into(),
+        _ => name,
+    }
+}
+
+/// An amount with its sign, "–" if it hasn't been read.
+pub fn signed(amount: Option<i16>) -> String {
+    match amount {
+        Some(amount) if amount > 0 => format!("+{amount}"),
+        Some(amount) => amount.to_string(),
+        None => "–".into(),
+    }
+}
+
+/// How a modulation is listed: "LFO 1  +40  (slot 3)".
+pub fn line(modulation: &Modulation, parameter: &Parameter) -> String {
+    let place = if modulation.path < SLOTS {
+        format!("slot {}", modulation.path + 1)
+    } else {
+        "its own".into()
+    };
+    // Said when it moves more than this knob.
+    let own = modulation::destinations(parameter).first() == Some(&modulation.destination);
+    let through = if own {
+        String::new()
+    } else {
+        format!(", {}", destination_name(modulation.destination))
+    };
+    format!(
+        "{}  {}  ({place}{through})",
+        source_name(modulation.source),
+        signed(modulation.amount)
+    )
+}
+
+/// The menu of a knob that can be modulated.
+pub fn menu(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    parameter: &Parameter,
+    title: &str,
+    p: &Palette,
+    sent: &mut Vec<Sent>,
+) {
+    ui.label(RichText::new(format!("Modulate {title}")).font(style::bold(style::BODY)));
+    let list = on(controls, parameter);
+    let now = active(controls, parameter, &list);
+    for (i, modulation) in list.iter().enumerate() {
+        ui.horizontal(|ui| {
+            let text = line(modulation, parameter);
+            let tip = "The ring around the knob sets this one's amount";
+            if ui
+                .selectable_label(now == Some(i), text)
+                .on_hover_text(tip)
+                .clicked()
+            {
+                let key = key(controls, parameter);
+                controls.chosen.insert(key, modulation.path);
+                ui.close();
+            }
+            if ui.small_button("Remove").clicked() {
+                remove(controls, modulation.path, sent);
+            }
+        });
+    }
+    ui.separator();
+
+    let destinations = modulation::destinations(parameter);
+    let through = ui.scope_id().with(("through", parameter.number));
+    let mut destination = ui
+        .data(|d| d.get_temp::<i16>(through))
+        .filter(|d| destinations.contains(d))
+        .or_else(|| destinations.first().copied())
+        .unwrap_or(0);
+    if destinations.len() > 1 {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(style::muted("Through", p));
+            for &d in &destinations {
+                ui.radio_value(&mut destination, d, destination_name(d));
+            }
+        });
+        ui.data_mut(|data| data.insert_temp(through, destination));
+    }
+
+    // A source already there can still be picked with every slot in use.
+    let full = free_slot(controls).is_none();
+    if full {
+        ui.label(RichText::new(format!("All {SLOTS} matrix slots are in use.")).color(p.danger));
+    }
+    let sources = modulation::source("Audio Out");
+    let rows = sources.div_euclid(3) + i16::from(sources % 3 != 0);
+    egui::Grid::new("sources")
+        .num_columns(3)
+        .spacing([12.0, 2.0])
+        .show(ui, |ui| {
+            for row in 0..rows {
+                for column in 0..3 {
+                    let source = 1 + column * rows + row;
+                    if source > sources {
+                        continue;
+                    }
+                    let there = list
+                        .iter()
+                        .any(|m| m.source == source && m.destination == destination);
+                    let button = egui::Button::new(source_name(source)).frame(false);
+                    if ui.add_enabled(there || !full, button).clicked() {
+                        add(controls, parameter, (source, destination), sent);
+                        ui.close();
+                    }
+                }
+                ui.end_row();
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use p12_core::Program;
+    use p12_core::param::{self, Parameter};
+
+    use super::*;
+
+    fn find(name: &str) -> &'static Parameter {
+        param::find(name).unwrap()
+    }
+
+    /// A sound with nothing modulated.
+    fn controls() -> Controls {
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        for path in modulation::paths() {
+            sound.set_value(path.amount.number, 0);
+        }
+        let mut controls = Controls::default();
+        controls.load(&sound);
+        controls
+    }
+
+    #[test]
+    fn takes_free_slots_and_frees_them() {
+        let knob = find("osc1.shape-mod");
+        let mut controls = controls();
+        let lfo = modulation::source("LFO 1");
+        let wheel = modulation::source("Mod Wheel");
+        let own = modulation::destination("Osc 1 Shape Mod");
+        let all = modulation::destination("Osc All Shape Mod");
+
+        let mut sent = Vec::new();
+        assert!(add(&mut controls, knob, (lfo, own), &mut sent));
+        // Source and destination; the amount was none already.
+        let slot = find("mod1.source").number;
+        assert_eq!(
+            sent,
+            [
+                Sent::Parameter(slot, lfo as u16),
+                Sent::Parameter(slot + 2, own as u16)
+            ]
+        );
+        assert!(add(&mut controls, knob, (wheel, all), &mut sent));
+        let list = on(&controls, knob);
+        assert_eq!(list.len(), 2);
+        assert_eq!(active(&controls, knob, &list), Some(1));
+        // The one for all the oscillators shows on another, not this one.
+        assert_eq!(on(&controls, find("osc2.shape-mod")).len(), 1);
+
+        // A source already there is chosen, not given another slot.
+        sent.clear();
+        assert!(add(&mut controls, knob, (lfo, own), &mut sent));
+        assert!(sent.is_empty());
+        assert_eq!(on(&controls, knob).len(), 2);
+
+        remove(&mut controls, 0, &mut sent);
+        assert_eq!(on(&controls, knob).len(), 1);
+        assert_eq!(value_of(&controls, find("mod1.destination")), Some(0));
+    }
+
+    #[test]
+    fn shows_an_lfos_own_destination() {
+        let knob = find("lpf.frequency");
+        let mut controls = controls();
+        let mut sent = Vec::new();
+        let own = find("lfo2.destination");
+        change(
+            &mut controls,
+            own,
+            Some(modulation::destination("LPF Cutoff")),
+            &mut sent,
+        );
+        assert!(on(&controls, knob).is_empty());
+        change(&mut controls, find("lfo2.amount"), Some(30), &mut sent);
+        let list = on(&controls, knob);
+        assert_eq!(list.len(), 1);
+        assert_eq!(line(&list[0], knob), "LFO 2  +30  (its own)");
+
+        remove(&mut controls, list[0].path, &mut sent);
+        assert_eq!(value_of(&controls, own), Some(0));
+        assert_eq!(value_of(&controls, find("lfo2.amount")), Some(30));
+    }
+
+    #[test]
+    fn says_when_every_slot_is_in_use() {
+        let knob = find("lpf.frequency");
+        let mut controls = controls();
+        let mut sent = Vec::new();
+        for slot in 1..=SLOTS {
+            for part in ["source", "destination"] {
+                let parameter = find(&format!("mod{slot}.{part}"));
+                change(&mut controls, parameter, Some(1), &mut sent);
+            }
+        }
+        sent.clear();
+        let own = modulation::destination("LPF Cutoff");
+        assert!(!add(&mut controls, knob, (1, own), &mut sent));
+        assert!(sent.is_empty());
+    }
+}

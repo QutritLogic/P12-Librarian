@@ -857,6 +857,17 @@ Drag a knob up or down, holding #key("Shift") for fine steps; a double click ret
 Each change is sent to the sound being edited on the synth as you make it. Nothing is stored until you save it:
 selecting a program on the synth undoes the changes.
 
+A knob with a thin track around it can be modulated. Right-click it and pick a source, such as LFO 1 or Velocity:
+the app takes a free slot of the mod matrix for it. Then drag the ring around the knob up or down to set the
+amount. It starts at the top: clockwise is more, anticlockwise less than none, and a double-click on the ring
+takes it back to none. The knob itself is turned as before.
+
+The ring also shows what was assigned on the synth, or on the Mod matrix tab, or as an LFO's or envelope's own
+destination. When several sources modulate a knob, dots below it show the others; right-click to choose which one
+the ring sets, or to remove one. Some knobs can also be reached through a destination they share, such as
+_Osc All Shape Mod_, which the menu offers beside their own. With all 16 slots in use, no new source can be
+added. The ring shows the amount as set, not how far the sound will move.
+
 When another sound is selected, the knobs move to its values. To have them jump instead, turn off
 #ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
 
