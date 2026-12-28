@@ -1027,107 +1027,35 @@ fn confirm_discard(ctx: &egui::Context, app: &mut App, then: &Pending) -> bool {
 
 // ───────────────────────────── Preferences ─────────────────────────────
 
+/// Preferences' sections, listed down its left side.
+const SECTIONS: [&str; 2] = ["Audition", "Controls"];
+/// The height kept for a section, so the dialog keeps its size between them.
+const SECTION_HEIGHT: f32 = 240.0;
+
 fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
     let p = app.palette;
     let mut audition = app.settings.audition;
     let mut smooth_knobs = app.settings.smooth_knobs;
     let mut thickness = app.settings.cable_thickness;
+    // The one shown last is shown again.
+    let id = Id::unique("preferences section");
+    let mut section: usize = ctx.data(|d| d.get_temp(id)).unwrap_or_default();
     let mut done = false;
-    let (_, close) = modal(ctx, &p, "Preferences", 520.0, |ui| {
-        ui.label(RichText::new("Audition").font(style::bold(style::TABLE)));
-        ui.add(egui::Label::new(style::muted(
-            "Auditioning (double-click or Space) loads a patch into the synth's edit buffer without storing it.",
-            &p,
-        )).wrap());
-        ui.checkbox(
-            &mut audition.on_move,
-            "Audition each patch as you move with the arrow keys",
-        );
-        ui.checkbox(
-            &mut audition.play_note,
-            "Play a note after loading the patch",
-        );
-        ui.add_enabled_ui(audition.play_note, |ui| {
-            egui::Grid::new("audition")
-                .num_columns(2)
-                .spacing([16.0, 8.0])
-                .show(ui, |ui| {
-                    ui.add_space(24.0);
-                    ui.end_row();
-                    ui.label("Note");
-                    // C1 to C6: the Prophet 12 keyboard's range is C1-C6 without transposing.
-                    let note_label = |n: u8| {
-                        format!(
-                            "{}{}",
-                            plan::note_name(n),
-                            if n == 60 { " (middle C)" } else { "" }
-                        )
-                    };
-                    egui::ComboBox::from_id_salt("note")
-                        .selected_text(note_label(audition.note))
-                        .width(220.0)
-                        .show_ui(ui, |ui| {
-                            for n in 36..=96 {
-                                ui.selectable_value(&mut audition.note, n, note_label(n));
-                            }
-                        });
-                    ui.end_row();
-                    ui.label("Length");
-                    egui::ComboBox::from_id_salt("length")
-                        .selected_text(format!("{} s", f32::from(audition.length_ms) / 1000.0))
-                        .width(220.0)
-                        .show_ui(ui, |ui| {
-                            for ms in [250u16, 500, 1000, 2000, 4000] {
-                                ui.selectable_value(
-                                    &mut audition.length_ms,
-                                    ms,
-                                    format!("{} s", f32::from(ms) / 1000.0),
-                                );
-                            }
-                        });
-                    ui.end_row();
-                    ui.label("MIDI channel");
-                    let channel_label = |c: u8| {
-                        if c == 0 {
-                            "Same as the synth (automatic)".to_string()
-                        } else {
-                            c.to_string()
-                        }
-                    };
-                    egui::ComboBox::from_id_salt("channel")
-                        .selected_text(channel_label(audition.channel))
-                        .width(220.0)
-                        .show_ui(ui, |ui| {
-                            for c in 0..=16 {
-                                ui.selectable_value(&mut audition.channel, c, channel_label(c));
-                            }
-                        });
-                    ui.end_row();
-                });
-        });
-        style::note(
-            ui,
-            "Automatic reads the channel from the Prophet 12's Global settings each time, and uses channel 1 when the synth is set to All. The note stops early when you audition another patch or the app reads or writes.",
-            &p,
-        );
-        ui.add_space(8.0);
-        ui.label(RichText::new("Controls").font(style::bold(style::TABLE)));
-        ui.checkbox(
-            &mut smooth_knobs,
-            "Move the knobs smoothly to a new sound's values",
-        );
-        ui.horizontal(|ui| {
+    let (_, close) = modal(ctx, &p, "Preferences", 660.0, |ui| {
+        ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 16.0;
-            ui.label("Cable thickness");
-            let percent = |t: f32| format!("{:.0} %", t * 100.0);
-            egui::ComboBox::from_id_salt("cables")
-                .selected_text(percent(thickness))
-                .width(220.0)
-                .show_ui(ui, |ui| {
-                    for t in [1.0, 1.5, 2.0, 3.0] {
-                        ui.selectable_value(&mut thickness, t, percent(t));
+            section_list(ui, &mut section, &p);
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(SECTION_HEIGHT);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                match SECTIONS.get(section) {
+                    Some(&"Controls") => {
+                        controls_preferences(ui, &mut smooth_knobs, &mut thickness)
                     }
-                });
+                    _ => audition_preferences(ui, &mut audition, &p),
+                }
+            });
         });
         buttons(
             ui,
@@ -1140,6 +1068,7 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
             },
         );
     });
+    ctx.data_mut(|d| d.insert_temp(id, section));
     // Saved at once, as each choice is made.
     if audition != app.settings.audition {
         app.update_settings(|s| s.audition = audition);
@@ -1151,6 +1080,137 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
         app.update_settings(|s| s.cable_thickness = thickness);
     }
     !(done || close)
+}
+
+/// The sections' names, the one shown marked, with a line to their right.
+fn section_list(ui: &mut Ui, section: &mut usize, p: &Palette) {
+    let (column, _) = ui.allocate_exact_size(Vec2::new(140.0, SECTION_HEIGHT), Sense::hover());
+    ui.painter().vline(
+        column.right() - 0.5,
+        column.y_range(),
+        Stroke::new(1.0, p.border),
+    );
+    for (i, name) in SECTIONS.into_iter().enumerate() {
+        let min = column.min + Vec2::new(0.0, i as f32 * 34.0);
+        let rect = Rect::from_min_size(min, Vec2::new(128.0, 32.0));
+        let response = ui.interact(rect, Id::unique(("preferences", i)), Sense::click());
+        if response.clicked() {
+            *section = i;
+        }
+        let current = *section == i;
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, current, name));
+        if current {
+            let fill = p.accent.gamma_multiply(0.22);
+            ui.painter().rect_filled(rect, 5.0, fill);
+        } else if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 5.0, p.hover);
+        }
+        let font = if current {
+            style::bold(style::BODY)
+        } else {
+            egui::FontId::proportional(style::BODY)
+        };
+        let at = rect.left_center() + Vec2::new(11.0, 0.0);
+        ui.painter()
+            .text(at, Align2::LEFT_CENTER, name, font, p.text);
+    }
+}
+
+fn audition_preferences(ui: &mut Ui, audition: &mut crate::settings::Audition, p: &Palette) {
+    ui.add(egui::Label::new(style::muted(
+        "Auditioning (double-click or Space) loads a patch into the synth's edit buffer without storing it.",
+        p,
+    )).wrap());
+    ui.checkbox(
+        &mut audition.on_move,
+        "Audition each patch as you move with the arrow keys",
+    );
+    ui.checkbox(
+        &mut audition.play_note,
+        "Play a note after loading the patch",
+    )
+    .on_hover_text(
+        "The note stops early when you audition another patch or the app reads or writes.",
+    );
+    ui.add_enabled_ui(audition.play_note, |ui| {
+        egui::Grid::new("audition")
+            .num_columns(2)
+            .spacing([16.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Note");
+                // C1 to C6: the Prophet 12 keyboard's range is C1-C6 without transposing.
+                let note_label = |n: u8| {
+                    format!(
+                        "{}{}",
+                        plan::note_name(n),
+                        if n == 60 { " (middle C)" } else { "" }
+                    )
+                };
+                egui::ComboBox::from_id_salt("note")
+                    .selected_text(note_label(audition.note))
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for n in 36..=96 {
+                            ui.selectable_value(&mut audition.note, n, note_label(n));
+                        }
+                    });
+                ui.end_row();
+                ui.label("Length");
+                egui::ComboBox::from_id_salt("length")
+                    .selected_text(format!("{} s", f32::from(audition.length_ms) / 1000.0))
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for ms in [250u16, 500, 1000, 2000, 4000] {
+                            ui.selectable_value(
+                                &mut audition.length_ms,
+                                ms,
+                                format!("{} s", f32::from(ms) / 1000.0),
+                            );
+                        }
+                    });
+                ui.end_row();
+                let tip = "Automatic reads the channel from the Prophet 12's Global settings each time, and uses channel 1 when the synth is set to All.";
+                ui.label("MIDI channel").on_hover_text(tip);
+                let channel_label = |c: u8| {
+                    if c == 0 {
+                        "Same as the synth (automatic)".to_string()
+                    } else {
+                        c.to_string()
+                    }
+                };
+                egui::ComboBox::from_id_salt("channel")
+                    .selected_text(channel_label(audition.channel))
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for c in 0..=16 {
+                            ui.selectable_value(&mut audition.channel, c, channel_label(c));
+                        }
+                    })
+                    .response
+                    .on_hover_text(tip);
+                ui.end_row();
+            });
+    });
+}
+
+fn controls_preferences(ui: &mut Ui, smooth_knobs: &mut bool, thickness: &mut f32) {
+    ui.checkbox(
+        smooth_knobs,
+        "Move the knobs smoothly to a new sound's values",
+    );
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.label("Cable thickness");
+        let percent = |t: f32| format!("{:.0} %", t * 100.0);
+        egui::ComboBox::from_id_salt("cables")
+            .selected_text(percent(*thickness))
+            .width(220.0)
+            .show_ui(ui, |ui| {
+                for t in [1.0, 1.5, 2.0, 3.0] {
+                    ui.selectable_value(thickness, t, percent(t));
+                }
+            });
+    });
 }
 
 // ───────────────────────────── Restore points ─────────────────────────────

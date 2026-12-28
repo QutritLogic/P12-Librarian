@@ -505,9 +505,8 @@ impl App {
         }
         // The synth doesn't report every change, so it is asked now and then,
         // though not while something is being done here.
-        let idle = self.busy.is_none()
-            && self.dialog.is_none()
-            && !ui.input(|i| i.pointer.any_down());
+        let idle =
+            self.busy.is_none() && self.dialog.is_none() && !ui.input(|i| i.pointer.any_down());
         if self.connected && idle && self.polled_at.elapsed() >= POLL {
             self.polled_at = Instant::now();
             self.backend.poll_sound();

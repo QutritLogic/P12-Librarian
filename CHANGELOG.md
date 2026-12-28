@@ -49,6 +49,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The Controls page reads the sound from the synth every two seconds, so that it also follows
   changes the synth doesn't report, such as loading a basic patch.
 
+### Changed
+
+- Preferences is in two sections, Audition and Controls, listed on the left.
+
 ## [2.2.0] - 2026-12-28
 
 The Prophet 12 pane follows the program selected on the synth.

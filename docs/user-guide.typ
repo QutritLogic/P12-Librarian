@@ -546,6 +546,8 @@ again. The menu bar shows the name of the patch last auditioned, e.g. #ui[▶ Ve
 To step through a bank by ear, turn on #ui[Audition each patch as you move with the arrow keys] in
 #ui[File → Preferences…]: every #key("↑") or #key("↓") then loads and plays the next patch.
 
+Preferences has its sections listed on the left: #ui[Audition] and #ui[Controls]. It opens at the one shown last.
+
 #ui[File → Preferences…] (#key("Ctrl", ",")) also sets the note, its length (0.25–4 s) and the MIDI channel, or turns
 the note off. The channel is normally *automatic*: the app asks the synth which channel it receives on, and uses
 channel 1 when it is set to All. The note stops early when you audition another patch, or when the app reads
