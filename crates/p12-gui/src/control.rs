@@ -25,7 +25,7 @@ const TRAVEL: f32 = 200.0;
 const FINE_TRAVEL: f32 = 1200.0;
 const KNOB: f32 = 40.0;
 const CELL: Vec2 = Vec2::new(82.0, 78.0);
-const LIST_CELL: Vec2 = Vec2::new(150.0, 78.0);
+const LIST_CELL: Vec2 = Vec2::new(170.0, 78.0);
 
 /// A tab of the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -251,7 +251,8 @@ fn label(parameter: &Parameter) -> String {
 /// A value's name as shown: "red-noise" is "Red noise". Names that already have
 /// capitals are kept as they are.
 fn shown(name: &str) -> String {
-    if name.chars().any(char::is_uppercase) {
+    // Numbers keep their minus sign.
+    if name.chars().any(char::is_uppercase) || name.parse::<i16>().is_ok() {
         return name.to_string();
     }
     let spaced = name.replace('-', " ");
@@ -342,8 +343,7 @@ fn globals(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sen
                     let Some(setting) = global::by_number(number) else {
                         continue;
                     };
-                    let open = !global::cuts_connection(setting);
-                    ui.add_enabled_ui(open, |ui| cell(ui, controls, setting, p, sent));
+                    cell(ui, controls, setting, p, sent);
                 }
             });
         });
@@ -432,6 +432,9 @@ fn cell(
     let new = ui
         .allocate_ui_with_layout(size, layout, |ui| {
             ui.set_min_size(size);
+            if parameter.number >= global::NRPN && global::cuts_connection(parameter) {
+                ui.disable();
+            }
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(RichText::new(label(parameter)).size(style::SMALL));
             if is_switch {
@@ -676,6 +679,7 @@ mod tests {
         assert_eq!(label(param::find("osc1.shape-mod").unwrap()), "Shape mod");
         assert_eq!(label(param::find("osc1.fm").unwrap()), "FM");
         assert_eq!(shown("red-noise"), "Red noise");
+        assert_eq!(shown("-20"), "-20");
         assert_eq!(shown("LPF Cutoff"), "LPF Cutoff");
     }
 }
