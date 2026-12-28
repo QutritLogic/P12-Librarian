@@ -60,11 +60,13 @@ pub fn os_version_text(version: &[u8]) -> String {
 /// dump: 0 = All, 1-16 = that channel.
 pub const GLOBAL_MIDI_CHANNEL: usize = 2;
 
+/// Index of MIDI Param Send (NRPN 1029).
+pub const GLOBAL_PARAM_SEND: usize = 5;
 /// Index of MIDI Param Receive (NRPN 1030): 0 = Off, 1 = CC, 2 = NRPN, as
-/// a real synth reports it (the manual's NRPN table has the order reversed).
+/// a real synth reports it, and Param Send the same.
 pub const GLOBAL_PARAM_RECEIVE: usize = 6;
-/// MIDI Param Receive's value for NRPN.
-pub const PARAM_RECEIVE_NRPN: u8 = 2;
+/// MIDI Param Send's and Receive's value for NRPN.
+pub const PARAM_NRPN: u8 = 2;
 
 /// Global parameter `index` (NRPN 1024 + `index`) from the data of a
 /// Global Parameters dump. The manual describes 50 nibbles, but OS 1.4.2.3

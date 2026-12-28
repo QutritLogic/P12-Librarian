@@ -141,34 +141,49 @@ impl SysexAssembler {
     }
 }
 
-/// Follows which program is selected on the synth. With MIDI Program Change on
-/// (a Global parameter), selecting a program on the panel sends Bank Select
-/// (CC 32) and then Program Change, verified on a real synth.
+/// Something done on the synth's panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FromSynth {
+    /// A program was selected.
+    Selected(Location),
+    /// A parameter was changed.
+    Changed(nrpn::Change),
+}
+
+/// Follows what is done on the synth's panel. With MIDI Program Change on (a
+/// Global parameter), selecting a program sends Bank Select (CC 32) and then
+/// Program Change; with MIDI Param Send on NRPN, turning a knob sends NRPN.
+/// Both verified on a real synth.
 #[derive(Default)]
-pub struct ProgramFollower {
+pub struct Follower {
     status: u8,
     controller: Option<u8>,
     bank: Option<u8>,
+    decoder: nrpn::Decoder,
 }
 
-impl ProgramFollower {
-    /// Takes in MIDI input and reports each program selected.
-    pub fn feed(&mut self, bytes: &[u8], mut emit: impl FnMut(Location)) {
+impl Follower {
+    /// Takes in MIDI input and reports what was done.
+    pub fn feed(&mut self, bytes: &[u8], mut emit: impl FnMut(FromSynth)) {
         for &b in bytes {
             match b {
                 0xF8..=0xFF => {} // realtime bytes may appear anywhere
                 0x80..=0xF7 => {
-                    self.status = b & 0xF0;
+                    self.status = b;
                     self.controller = None;
                 }
-                _ if self.status == 0xB0 => match self.controller.take() {
+                _ if self.status & 0xF0 == 0xB0 => match self.controller.take() {
                     None => self.controller = Some(b),
                     Some(32) => self.bank = Some(b),
-                    Some(_) => {}
+                    Some(controller) => {
+                        if let Some(change) = self.decoder.feed(&[self.status, controller, b]) {
+                            emit(FromSynth::Changed(change));
+                        }
+                    }
                 },
-                _ if self.status == 0xC0 => {
+                _ if self.status & 0xF0 == 0xC0 => {
                     if let Some(location) = self.bank.and_then(|bank| Location::new(bank, b).ok()) {
-                        emit(location);
+                        emit(FromSynth::Selected(location));
                     }
                 }
                 _ => {}
@@ -190,12 +205,12 @@ impl Synth {
         Self::connect_following(input_pattern, output_pattern, |_| {})
     }
 
-    /// As `connect`, also calling `selected` (on the MIDI input thread) each
-    /// time a program is selected on the synth.
+    /// As `connect`, also calling `listener` (on the MIDI input thread) with
+    /// what is done on the synth's panel.
     pub fn connect_following(
         input_pattern: &str,
         output_pattern: &str,
-        mut selected: impl FnMut(Location) + Send + 'static,
+        mut listener: impl FnMut(FromSynth) + Send + 'static,
     ) -> Result<Self> {
         let mut input = MidiInput::new(CLIENT_NAME)?;
         input.ignore(Ignore::None); // midir drops SysEx by default
@@ -216,13 +231,13 @@ impl Synth {
 
         let (tx, incoming) = mpsc::channel();
         let mut assembler = SysexAssembler::new();
-        let mut follower = ProgramFollower::default();
+        let mut follower = Follower::default();
         let input = input
             .connect(
                 in_port,
                 "p12-in",
                 move |_timestamp, bytes, _| {
-                    follower.feed(bytes, &mut selected);
+                    follower.feed(bytes, &mut listener);
                     assembler.feed(bytes, |msg| {
                         let _ = tx.send(msg);
                     })
@@ -398,11 +413,14 @@ mod tests {
     }
 
     #[test]
-    fn follows_the_selected_program() {
-        let mut follower = ProgramFollower::default();
+    fn follows_the_panel() {
+        let mut follower = Follower::default();
         let mut feed = |bytes: &[u8]| {
             let mut out = Vec::new();
-            follower.feed(bytes, |l| out.push(l.to_string()));
+            follower.feed(bytes, |event| match event {
+                FromSynth::Selected(l) => out.push(l.to_string()),
+                FromSynth::Changed(c) => out.push(format!("{}={}", c.number, c.value)),
+            });
             out
         };
         // Without a Bank Select the slot isn't known.
@@ -412,10 +430,11 @@ mod tests {
         assert!(feed(&[0xB5, 32]).is_empty());
         assert!(feed(&[0xF8, 4]).is_empty());
         assert_eq!(feed(&[0xC5, 0xF8, 0]), ["F1:01"]);
-        // Other controllers, notes and SysEx aren't selections.
-        assert!(feed(&[0xB0, 99, 8, 98, 24, 0x90, 32, 3]).is_empty());
-        assert!(feed(&[0xF0, 0x01, 0x2A, 0xF7]).is_empty());
+        // Notes and SysEx are neither.
+        assert!(feed(&[0x90, 32, 3, 0xF0, 0x01, 0x2A, 0xF7]).is_empty());
         assert!(feed(&[0xC0, 99]).is_empty());
+        // A parameter change, also with running status.
+        assert_eq!(feed(&[0xB0, 99, 4, 98, 90, 6, 1, 38, 2]), ["602=130"]);
     }
 
     #[test]

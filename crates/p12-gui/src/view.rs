@@ -10,8 +10,9 @@ use eframe::egui::{
     text::{LayoutJob, TextFormat},
 };
 
-use crate::app::{App, ContextMenu, Drag, OFFLINE, Pane};
+use crate::app::{App, ContextMenu, Drag, OFFLINE, Page, Pane};
 use crate::backend::Patch;
+use crate::control;
 use crate::dialogs::{Dialog, MenuItem};
 use crate::plan::{self, ALL_BANKS};
 use crate::settings;
@@ -83,7 +84,10 @@ impl eframe::App for App {
             .show(ui, |ui| self.status_bar(ui));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.bg).inner_margin(16))
-            .show(ui, |ui| self.panes(ui));
+            .show(ui, |ui| match self.page {
+                Page::Patches => self.panes(ui),
+                Page::Controls => self.controls_page(ui),
+            });
 
         self.context_menu(&ctx);
         self.drag_overlay(&ctx);
@@ -229,6 +233,26 @@ impl App {
                     ui.separator();
                     item(ui, "About P12 Librarian", "", MenuItem::About, &mut chosen);
                 });
+                ui.add_space(24.0);
+                let p = self.palette;
+                for (page, name, tip) in [
+                    (Page::Patches, "Patches", "The patch lists (Ctrl+1)"),
+                    (
+                        Page::Controls,
+                        "Controls",
+                        "The synth's parameters (Ctrl+2)",
+                    ),
+                ] {
+                    let on = self.page == page;
+                    let text = RichText::new(name).color(if on { p.on_accent } else { p.text });
+                    if ui
+                        .add(style::toggle(text, on, &p))
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        self.page = page;
+                    }
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.connection_status(ui);
                 });
@@ -387,6 +411,46 @@ impl App {
                     .on_hover_text(format!("P12 Librarian {}", env!("CARGO_PKG_VERSION")));
             });
         });
+    }
+
+    // ───────────────────────────── Controls ─────────────────────────────
+
+    /// The synth's parameters, with what keeps them from working said above.
+    fn controls_page(&mut self, ui: &mut Ui) {
+        let p = self.palette;
+        let setup = self.backend.midi_setup();
+        let note = if !self.connected {
+            Some((
+                "Connect to the Prophet 12 to change its parameters.",
+                p.muted,
+            ))
+        } else if !setup.receives_nrpn {
+            Some((
+                "The synth ignores these: set MIDI Param Receive to NRPN in its Global menu.",
+                p.danger,
+            ))
+        } else if !setup.sends_nrpn {
+            Some((
+                "Knobs turned on the synth won't show here: set MIDI Param Send to NRPN in its Global menu.",
+                p.danger,
+            ))
+        } else {
+            None
+        };
+        if let Some((text, colour)) = note {
+            ui.label(RichText::new(text).color(colour));
+        }
+        ui.label(
+            style::muted(
+                "These change the sound being edited on the synth; nothing is stored. “–” is a value not changed since the program was selected.",
+                &p,
+            )
+            .size(style::SMALL),
+        );
+        let ready = self.connected && setup.receives_nrpn;
+        for (number, value) in control::show(ui, &mut self.controls, &p, ready) {
+            self.backend.set_parameter(number, value);
+        }
     }
 
     // ───────────────────────────── Panes ─────────────────────────────
@@ -1293,6 +1357,12 @@ impl App {
 
     fn keys(&mut self, ctx: &egui::Context) {
         let pressed = |key: Key, mods: Modifiers| ctx.input_mut(|i| i.consume_key(mods, key));
+        if pressed(Key::Num1, Modifiers::COMMAND) {
+            self.page = Page::Patches;
+        }
+        if pressed(Key::Num2, Modifiers::COMMAND) {
+            self.page = Page::Controls;
+        }
         // Menu shortcuts.
         let shortcuts = [
             (Key::N, Modifiers::COMMAND, MenuItem::NewList),
@@ -1317,6 +1387,10 @@ impl App {
             if pressed(key, mods) {
                 return self.menu_action(item);
             }
+        }
+        // The rest belong to the patch lists, which the Controls page hides.
+        if self.page == Page::Controls {
+            return;
         }
         if pressed(Key::F, Modifiers::COMMAND) {
             let id = search_id(self.active_pane);

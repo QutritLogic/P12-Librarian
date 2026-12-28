@@ -8,8 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
 use p12_core::param::{self, Layer, Parameter};
 use p12_core::sysex::{
-    GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, PARAM_RECEIVE_NRPN, global_parameter,
-    os_version_text,
+    GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, PARAM_NRPN, global_parameter, os_version_text,
 };
 use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program, parse_selection};
@@ -441,7 +440,7 @@ fn parse_settings(settings: &[String]) -> Result<Vec<(&'static Parameter, i16)>>
 /// The synth ignores NRPN unless MIDI Param Receive says so, without a word.
 fn check_receives_nrpn(globals: &[u8]) -> Result<()> {
     let set_to = match global_parameter(globals, GLOBAL_PARAM_RECEIVE) {
-        Some(PARAM_RECEIVE_NRPN) | None => return Ok(()),
+        Some(PARAM_NRPN) | None => return Ok(()),
         Some(0) => "Off",
         Some(1) => "CC",
         Some(_) => "something else",

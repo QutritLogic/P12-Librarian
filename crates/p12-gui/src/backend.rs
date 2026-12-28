@@ -14,10 +14,13 @@ use std::thread;
 use std::time::Duration;
 
 use eframe::egui;
-use p12_core::sysex::{GLOBAL_MIDI_CHANNEL, global_parameter, os_version_text};
+use p12_core::sysex::{
+    GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, GLOBAL_PARAM_SEND, PARAM_NRPN, global_parameter,
+    os_version_text,
+};
 use p12_core::syx::{self, Entry};
-use p12_core::{Location, Message, Program, name, parse_selection};
-use p12_midi::Synth;
+use p12_core::{Location, Message, Program, name, nrpn, parse_selection};
+use p12_midi::{FromSynth, Synth};
 
 use crate::paths;
 use crate::settings::Audition;
@@ -48,8 +51,12 @@ pub struct Backend {
     /// The progress of the operation running now.
     progress: Mutex<Option<Progress>>,
     synth: Mutex<Option<Synth>>,
-    /// The program last selected on the synth's panel, until the app has shown it.
-    selected_on_synth: Arc<Mutex<Option<Location>>>,
+    /// What the synth has reported, until the app has shown it.
+    reports: Arc<Mutex<Reports>>,
+    /// Parameter changes waiting to be sent.
+    outbox: Arc<Mutex<Outbox>>,
+    /// The synth's MIDI settings, from its Global parameters.
+    setup: Arc<Mutex<MidiSetup>>,
     library: Mutex<Library>,
     cancel: AtomicBool,
     /// The audition note that is still sounding, if any.
@@ -57,6 +64,63 @@ pub struct Backend {
     /// Counts audition notes, so a timer only stops the note it started.
     note_generation: AtomicU64,
 }
+
+/// What was done on the synth's panel since the app last looked.
+#[derive(Default)]
+struct Reports {
+    selected: Option<Location>,
+    /// Another program took over the edit buffer.
+    replaced: bool,
+    changes: Vec<nrpn::Change>,
+}
+
+/// Parameter changes to send: only the latest value of each.
+#[derive(Default)]
+struct Outbox {
+    queued: BTreeMap<u16, u16>,
+    /// A thread is sending them.
+    sending: bool,
+}
+
+/// How the synth takes and gives parameter changes.
+#[derive(Clone, Copy)]
+pub struct MidiSetup {
+    /// 1-16.
+    pub channel: u8,
+    /// MIDI Param Send and Receive are on NRPN; true when not known.
+    pub sends_nrpn: bool,
+    pub receives_nrpn: bool,
+}
+
+impl Default for MidiSetup {
+    fn default() -> Self {
+        Self {
+            channel: 1,
+            sends_nrpn: true,
+            receives_nrpn: true,
+        }
+    }
+}
+
+impl MidiSetup {
+    /// Takes in a Global parameter; `index` as in the Global parameter dump.
+    fn set(&mut self, index: usize, value: u16) {
+        match index {
+            GLOBAL_MIDI_CHANNEL => {
+                self.channel = u8::try_from(value)
+                    .ok()
+                    .filter(|c| (1..=16).contains(c))
+                    .unwrap_or(1)
+            }
+            GLOBAL_PARAM_SEND => self.sends_nrpn = value == u16::from(PARAM_NRPN),
+            GLOBAL_PARAM_RECEIVE => self.receives_nrpn = value == u16::from(PARAM_NRPN),
+            _ => {}
+        }
+    }
+}
+
+/// The first Global parameter's NRPN number.
+const GLOBAL_NRPN: u16 = 1024;
 
 #[derive(Clone, Copy)]
 struct SoundingNote {
@@ -298,7 +362,9 @@ impl Backend {
             ctx,
             progress: Mutex::new(None),
             synth: Mutex::new(None),
-            selected_on_synth: Arc::default(),
+            reports: Arc::default(),
+            outbox: Arc::default(),
+            setup: Arc::default(),
             library: Mutex::new(Library::default()),
             cancel: AtomicBool::new(false),
             sounding: Mutex::new(None),
@@ -348,7 +414,8 @@ impl Backend {
             self.stop_note(synth);
         }
         *guard = None;
-        *lock(&self.selected_on_synth) = None;
+        *lock(&self.reports) = Reports::default();
+        lock(&self.outbox).queued.clear();
     }
 
     /// Reads programs one by one, calling `each` as they arrive. Stops early if cancelled.
@@ -387,17 +454,41 @@ impl Backend {
     /// Returns its OS version, e.g. "1.4.2".
     pub fn connect(&self, input: usize, output: usize) -> CmdResult<String> {
         self.close_synth(); // close any previous connection first
-        let selected = Arc::clone(&self.selected_on_synth);
+        let reports = Arc::clone(&self.reports);
+        let outbox = Arc::clone(&self.outbox);
+        let setup = Arc::clone(&self.setup);
         let ctx = self.ctx.clone();
-        let mut synth =
-            Synth::connect_following(&input.to_string(), &output.to_string(), move |location| {
-                *lock(&selected) = Some(location);
-                ctx.request_repaint();
-            })
+        let listener = move |event| {
+            match event {
+                FromSynth::Selected(location) => {
+                    lock(&outbox).queued.clear();
+                    let mut reports = lock(&reports);
+                    reports.selected = Some(location);
+                    reports.replaced = true;
+                    reports.changes.clear();
+                }
+                FromSynth::Changed(change) => match change.number.checked_sub(GLOBAL_NRPN) {
+                    Some(index) => lock(&setup).set(index.into(), change.value),
+                    None => lock(&reports).changes.push(change),
+                },
+            }
+            ctx.request_repaint();
+        };
+        let mut synth = Synth::connect_following(&input.to_string(), &output.to_string(), listener)
             .str_err()?;
         let version = synth
             .identify()
             .map_err(|e| format!("The ports opened, but no Prophet 12 answered. {e}"))?;
+        // Without them the usual settings are assumed.
+        let mut setup = MidiSetup::default();
+        if let Ok(globals) = synth.fetch_globals() {
+            for index in [GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_SEND, GLOBAL_PARAM_RECEIVE] {
+                if let Some(value) = global_parameter(&globals, index) {
+                    setup.set(index, value.into());
+                }
+            }
+        }
+        *lock(&self.setup) = setup;
         *lock(&self.synth) = Some(synth);
         Ok(os_version_text(&version))
     }
@@ -408,7 +499,51 @@ impl Backend {
 
     /// The program selected on the synth since this was last asked, if any.
     pub fn take_selection(&self) -> Option<Location> {
-        lock(&self.selected_on_synth).take()
+        lock(&self.reports).selected.take()
+    }
+
+    /// Whether another program took over the edit buffer, and the parameters
+    /// changed on the synth, since this was last asked.
+    pub fn take_changes(&self) -> (bool, Vec<nrpn::Change>) {
+        let mut reports = lock(&self.reports);
+        (
+            std::mem::take(&mut reports.replaced),
+            std::mem::take(&mut reports.changes),
+        )
+    }
+
+    pub fn midi_setup(&self) -> MidiSetup {
+        *lock(&self.setup)
+    }
+
+    /// Changes a parameter of the sound being edited on the synth; nothing is
+    /// stored. Returns at once: a thread sends what is queued, when the synth is
+    /// free, leaving out values already replaced by newer ones.
+    pub fn set_parameter(self: &Arc<Self>, number: u16, value: u16) {
+        let mut outbox = lock(&self.outbox);
+        outbox.queued.insert(number, value);
+        if outbox.sending {
+            return;
+        }
+        outbox.sending = true;
+        let backend = Arc::clone(self);
+        thread::spawn(move || {
+            loop {
+                let next = {
+                    let mut outbox = lock(&backend.outbox);
+                    let next = outbox.queued.pop_first();
+                    outbox.sending = next.is_some();
+                    next
+                };
+                let Some((number, value)) = next else { break };
+                let channel = lock(&backend.setup).channel;
+                // The audition note keeps sounding, so the change can be heard.
+                if let Some(synth) = lock(&backend.synth).as_mut() {
+                    // A failure means the synth is gone, which the port watch reports.
+                    let _ = synth.send_nrpn(channel, number, value);
+                }
+            }
+        });
     }
 
     pub fn cancel(&self) {
@@ -527,6 +662,8 @@ impl Backend {
     /// plays a note with it if the audition settings ask for one.
     pub fn audition(self: &Arc<Self>, id: u32, settings: Audition) -> CmdResult<()> {
         let program = lock(&self.library).get(id)?.program.clone();
+        // Changes still waiting were for the sound being replaced.
+        lock(&self.outbox).queued.clear();
         let started = self.with_synth(|synth| {
             synth.send_edit_buffer(&program).str_err()?;
             if !settings.play_note {

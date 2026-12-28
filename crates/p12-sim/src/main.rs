@@ -2,7 +2,8 @@
 //! opens virtual MIDI ports named "Prophet 12 Simulator" and answers the
 //! app's SysEx like the real synth: Device Inquiry, program and edit buffer
 //! requests, the Global parameters, and program dumps written to the User
-//! banks. Parameter changes (NRPN) are printed. Type a slot such as `U2:38`, or `+` or `-`, and Enter to select a
+//! banks. Parameter changes (NRPN) are printed, and typing `lpf.frequency=80`
+//! sends one as from the synth's knobs. Type a slot such as `U2:38`, or `+` or `-`, and Enter to select a
 //! program as from the synth's panel. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
 //! Windows.
 
@@ -188,8 +189,21 @@ fn select(synth: &mut Synth, location: Location) -> ([u8; 3], [u8; 2]) {
 fn globals() -> Vec<u8> {
     let mut data = vec![0; 26];
     data[p12_core::sysex::GLOBAL_MIDI_CHANNEL] = 1;
-    data[p12_core::sysex::GLOBAL_PARAM_RECEIVE] = p12_core::sysex::PARAM_RECEIVE_NRPN;
+    data[p12_core::sysex::GLOBAL_PARAM_RECEIVE] = p12_core::sysex::PARAM_NRPN;
     data
+}
+
+/// The MIDI the synth sends for a typed line such as `lpf.frequency=80`, as
+/// when a knob is turned on its panel.
+fn typed_knob(line: &str) -> Option<[[u8; 3]; 4]> {
+    let (name, value) = line.trim().split_once('=')?;
+    let parameter = param::find(name).ok()?;
+    let value = parameter.parse(value).ok()?;
+    Some(nrpn::messages(
+        1,
+        parameter.number,
+        parameter.to_wire(value),
+    ))
 }
 
 /// What a received parameter change says, e.g. "Layer A lpf.frequency = 80".
@@ -340,7 +354,9 @@ fn run(cli: Cli) -> Result<()> {
         cli.name,
         banks.join(" ")
     );
-    println!("Type a slot such as U2:38, or + or -, to select it as on the synth.");
+    println!(
+        "Type a slot such as U2:38, or + or -, to select it as on the synth, or lpf.frequency=80 to turn a knob."
+    );
     std::thread::spawn(move || {
         for line in std::io::stdin().lines().map_while(Result::ok) {
             let _ = typed.send(Event::Typed(line));
@@ -355,6 +371,15 @@ fn run(cli: Cli) -> Result<()> {
                     output.send(&reply.to_bytes())?;
                 }
             }
+            Event::Typed(line) if line.contains('=') => match typed_knob(&line) {
+                Some(messages) => {
+                    for message in messages {
+                        output.send(&message)?;
+                    }
+                    println!("Turned {}", line.trim());
+                }
+                None => println!("Not a parameter and value: {line}"),
+            },
             Event::Typed(line) => match typed_location(current, &line) {
                 Some(location) => {
                     current = location;
@@ -408,6 +433,13 @@ mod tests {
             generated_banks()[&Location::new(2, 50).unwrap()],
             programs[&Location::new(2, 50).unwrap()]
         );
+    }
+
+    #[test]
+    fn typed_lines_turn_knobs() {
+        assert_eq!(typed_knob("osc1.shape=saw"), Some(nrpn::messages(1, 3, 1)));
+        assert_eq!(typed_knob("osc1.shape=nothing"), None);
+        assert_eq!(typed_knob("U1:01"), None);
     }
 
     #[test]

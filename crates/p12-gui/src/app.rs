@@ -13,6 +13,7 @@ use eframe::egui;
 use p12_core::Location;
 
 use crate::backend::{self, Backend, Patch, Ports};
+use crate::control::Controls;
 use crate::dialogs::{self, Dialog, Pending};
 use crate::plan::{self, ALL_BANKS, PROGRAMS_PER_BANK, Pairs, Query, SearchFilter, USER_BANKS};
 use crate::settings::{self, Font, Rearrange, Settings};
@@ -67,7 +68,19 @@ pub struct SheetChoice {
     pub pdf: bool,
 }
 
+/// What the middle of the window shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    /// The Prophet 12 and File panes.
+    #[default]
+    Patches,
+    /// The synth's parameters.
+    Controls,
+}
+
 pub struct App {
+    pub page: Page,
+    pub controls: Controls,
     pub backend: Arc<Backend>,
     pub settings: Settings,
     /// Themes from files: those that come with the app, then the user's.
@@ -158,6 +171,8 @@ impl App {
             Arc::clone(&fonts_changed),
         );
         let mut app = Self {
+            page: Page::default(),
+            controls: Controls::default(),
             backend: Arc::new(Backend::new(ctx.clone())),
             must_accept: settings.disclaimer_accepted < settings::DISCLAIMER_VERSION,
             settings,
@@ -277,6 +292,13 @@ impl App {
             if !self.connected && self.busy.is_none() {
                 self.connect(true);
             }
+        }
+        let (replaced, changes) = self.backend.take_changes();
+        if replaced {
+            self.controls.forget();
+        }
+        for change in changes {
+            self.controls.received(change);
         }
         // Not under a dialog, menu or drag, which act on what is shown.
         if self.dialog.is_none()
@@ -463,6 +485,7 @@ impl App {
         self.run("Connecting", false, move |b| {
             let version = b.connect(input, output)?;
             Ok(Box::new(move |app: &mut App| {
+                app.controls.forget();
                 app.os_version = version;
                 app.connected = true;
                 app.auditioned = None;
@@ -1546,6 +1569,7 @@ impl App {
     pub fn audition(&mut self, patch: Option<Patch>) {
         let Some(patch) = patch else { return };
         let settings = self.settings.audition;
+        self.controls.forget();
         self.run("Auditioning", false, move |b| {
             b.audition(patch.id, settings)?;
             Ok(Box::new(move |app: &mut App| {
