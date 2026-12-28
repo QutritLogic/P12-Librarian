@@ -48,6 +48,9 @@ pub struct Jack {
     pub parameter: &'static Parameter,
     /// Where its cables end.
     pub at: Pos2,
+    pub centre: Pos2,
+    /// Of the circle around it that marks it.
+    pub radius: f32,
 }
 
 /// Where things were drawn this frame, for the cables.
@@ -55,11 +58,24 @@ pub struct Jack {
 pub struct Drawn {
     pub knobs: Vec<Jack>,
     chips: HashMap<i16, Pos2>,
-    pub tabs: HashMap<Section, Pos2>,
+    pub tabs: HashMap<Section, Rect>,
     /// The part of the page the knobs scroll in.
     pub view: Option<Rect>,
     hovered_source: Option<i16>,
     pub hovered_knob: Option<u16>,
+    /// The sources, where a click is theirs and not a cable's.
+    chip_rects: Vec<Rect>,
+}
+
+impl Drawn {
+    /// Whether a click here is on a knob or a source.
+    fn takes(&self, at: Pos2) -> bool {
+        self.chip_rects.iter().any(|r| r.contains(at))
+            || self
+                .knobs
+                .iter()
+                .any(|j| (at - j.centre).length() <= j.radius)
+    }
 }
 
 /// The source being dragged, if one is.
@@ -114,7 +130,8 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                 let text = RichText::new("Cables")
                     .size(style::SMALL)
                     .color(if controls.cables { p.on_accent } else { p.text });
-                let tip = "Show what each source modulates as cables";
+                let tip =
+                    "Show every cable, faintly. What you point at or click always shows its own.";
                 if ui
                     .add(style::toggle(text, controls.cables, p))
                     .on_hover_text(tip)
@@ -129,7 +146,10 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                         let text = format!("All {} slots are in use.", paths::SLOTS);
                         (text, p.danger)
                     }
-                    None => ("Drag onto a knob.".into(), p.muted),
+                    None => (
+                        "Drag onto a knob, or click for its amounts.".into(),
+                        p.muted,
+                    ),
                 };
                 ui.label(RichText::new(text).size(style::SMALL).color(colour));
             });
@@ -169,6 +189,7 @@ fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Pale
         ui.painter().galley(at, galley, ink);
     }
     controls.drawn.chips.insert(source, rect.center_top());
+    controls.drawn.chip_rects.push(rect);
     if response.hovered() {
         controls.drawn.hovered_source = Some(source);
     }
@@ -181,15 +202,36 @@ fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Pale
     if response.clicked() {
         controls.focus = (!focused).then_some(source);
     }
-    response.on_hover_text("Drag onto a knob, or click to set its amounts.");
+}
+
+/// Where a cable ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum End {
+    /// A knob, by its NRPN number on Layer A.
+    Knob(u16),
+    /// The tab with a knob that isn't on the page.
+    Tab(Section),
+    /// The mouse, while a source is dragged.
+    Pointer,
+}
+
+/// A cable's source and end, which it is known by from frame to frame.
+pub type Key = (i16, End);
+
+/// How a hanging cable is moving: where its middle is pulled to, and how fast
+/// that is going.
+#[derive(Clone, Copy)]
+pub struct Swing {
+    belly: Pos2,
+    speed: Vec2,
 }
 
 struct Cable {
+    key: Key,
     from: Pos2,
     to: Pos2,
-    source: i16,
-    /// The knob it ends at; none for a tab.
-    knob: Option<u16>,
+    /// The modulation it stands for; none while dragged or to a tab.
+    path: Option<usize>,
     /// Through a destination shared with other knobs.
     shared: bool,
     /// The knob is scrolled out of view.
@@ -199,28 +241,32 @@ struct Cable {
 /// The cables to the knobs on this tab, and to the tabs with the others.
 fn assigned(controls: &Controls) -> Vec<Cable> {
     let drawn = &controls.drawn;
-    let mut cables = Vec::new();
+    let mut cables: Vec<Cable> = Vec::new();
+    let mut found = HashSet::new();
     for jack in &drawn.knobs {
         let own = paths::destinations(jack.parameter).first().copied();
         for modulation in modulation::on(controls, jack.parameter) {
             let Some(&from) = drawn.chips.get(&modulation.source) else {
                 continue;
             };
+            let key = (modulation.source, End::Knob(jack.parameter.number));
+            if !found.insert(key) {
+                continue;
+            }
             let mut to = jack.at;
             if let Some(view) = drawn.view {
                 to.y = to.y.clamp(view.top(), view.bottom());
             }
             cables.push(Cable {
+                key,
                 from,
                 to,
-                source: modulation.source,
-                knob: Some(jack.parameter.number),
+                path: Some(modulation.path),
                 shared: own != Some(modulation.destination),
                 away: to != jack.at,
             });
         }
     }
-    let mut tabs = HashSet::new();
     for assignment in modulation::assignments(controls) {
         let amount = paths::paths()[assignment.path].amount.number;
         for parameter in param::parameters() {
@@ -232,18 +278,17 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
             let Some(section) = section_of(parameter).filter(|&s| s != controls.section) else {
                 continue;
             };
-            let ends = (
-                drawn.chips.get(&assignment.source),
-                drawn.tabs.get(&section),
-            );
-            if let (Some(&from), Some(&to)) = ends
-                && tabs.insert((assignment.source, section))
-            {
+            let from = drawn.chips.get(&assignment.source);
+            let (Some(&from), Some(tab)) = (from, drawn.tabs.get(&section)) else {
+                continue;
+            };
+            let key = (assignment.source, End::Tab(section));
+            if found.insert(key) {
                 cables.push(Cable {
+                    key,
                     from,
-                    to,
-                    source: assignment.source,
-                    knob: None,
+                    to: tab.center_bottom(),
+                    path: None,
                     shared: false,
                     away: false,
                 });
@@ -253,57 +298,217 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
     cables
 }
 
-/// A hanging cable with a plug at each end.
-fn draw(painter: &egui::Painter, from: Pos2, to: Pos2, width: f32, colour: Color32) {
+/// Where a cable's middle hangs when it is still.
+fn rest(from: Pos2, to: Pos2) -> Pos2 {
+    let sag = 20.0 + (to - from).length() * 0.1;
+    from + (to - from) * 0.5 + Vec2::new(0.0, sag)
+}
+
+/// Moves a cable's middle towards `rest` for `time` seconds, as on a spring
+/// that lets it swing a few times. True while it is still moving.
+fn swing(state: &mut Swing, rest: Pos2, time: f32) -> bool {
+    const STIFFNESS: f32 = 130.0;
+    const DAMPING: f32 = 7.0;
+    /// Short steps keep the spring steady when frames are slow.
+    const STEP: f32 = 1.0 / 240.0;
+    let mut left = time.min(0.05);
+    while left > 0.0 {
+        let step = left.min(STEP);
+        let pull = (rest - state.belly) * STIFFNESS - state.speed * DAMPING;
+        state.speed += pull * step;
+        state.belly += state.speed * step;
+        left -= step;
+    }
+    let moving = (rest - state.belly).length() > 0.5 || state.speed.length() > 4.0;
+    if !moving {
+        state.belly = rest;
+        state.speed = Vec2::ZERO;
+    }
+    moving
+}
+
+/// The curve of a cable whose middle is at `belly`.
+fn curve(from: Pos2, to: Pos2, belly: Pos2) -> [Pos2; 4] {
     let along = to - from;
-    let sag = Vec2::new(0.0, 30.0 + along.length() * 0.18);
-    let points = [
+    let pulled = belly - (from + along * 0.5);
+    [
         from,
-        from + along * 0.25 + sag,
-        from + along * 0.75 + sag,
+        from + along * 0.25 + pulled,
+        from + along * 0.75 + pulled,
         to,
-    ];
+    ]
+}
+
+/// How far a point is from a cable.
+fn distance(curve: [Pos2; 4], at: Pos2) -> f32 {
+    let shape =
+        CubicBezierShape::from_points_stroke(curve, false, Color32::TRANSPARENT, Stroke::NONE);
+    let points: Vec<Pos2> = (0..=32).map(|i| shape.sample(i as f32 / 32.0)).collect();
+    points
+        .windows(2)
+        .map(|line| {
+            let along = line[1] - line[0];
+            let part = (at - line[0]).dot(along) / along.length_sq().max(f32::EPSILON);
+            (at - (line[0] + along * part.clamp(0.0, 1.0))).length()
+        })
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// A cable with a plug at each end.
+fn draw(painter: &egui::Painter, curve: [Pos2; 4], width: f32, colour: Color32) {
     painter.add(CubicBezierShape::from_points_stroke(
-        points,
+        curve,
         false,
         Color32::TRANSPARENT,
         Stroke::new(width, colour),
     ));
-    painter.circle_filled(from, width + 1.0, colour);
-    painter.circle_filled(to, width + 1.0, colour);
+    painter.circle_filled(curve[0], width + 1.0, colour);
+    painter.circle_filled(curve[3], width + 1.0, colour);
 }
 
-/// Draws the cables over the page, and the one being dragged. Pointing at a
-/// source or a knob, or clicking a source, makes its cables stand out.
-pub fn cables(ui: &Ui, controls: &Controls, p: &Palette) {
-    let drawn = &controls.drawn;
-    if controls.cables {
-        let cables = assigned(controls);
-        let source = drawn.hovered_source.or(controls.focus);
-        let lit = |c: &Cable| {
-            source == Some(c.source) || (c.knob.is_some() && c.knob == drawn.hovered_knob)
-        };
-        let any = cables.iter().any(lit);
-        for cable in &cables {
-            let (mut width, mut opacity) = match (any, lit(cable)) {
-                (true, true) => (3.5, 1.0),
-                (true, false) => (2.5, 0.12),
-                (false, _) => (3.0, 0.6),
-            };
-            if cable.shared {
-                width *= 0.5;
-            }
-            if cable.away {
-                opacity *= 0.5;
-            }
-            let colour = colour(cable.source, p).gamma_multiply(opacity);
-            draw(ui.painter(), cable.from, cable.to, width, colour);
+/// A click on a cable keeps it lit, and has its knob's ring set it; a click
+/// elsewhere lets go.
+fn clicked(ui: &Ui, controls: &mut Controls, curves: &[(Cable, [Pos2; 4])]) {
+    let Some(at) = ui.input(|i| {
+        i.pointer
+            .primary_clicked()
+            .then(|| i.pointer.interact_pos())
+            .flatten()
+    }) else {
+        return;
+    };
+    // Not a click on a menu over the page, nor on a knob or a source.
+    if ui.ctx().layer_id_at(at) != Some(ui.layer_id()) || controls.drawn.takes(at) {
+        return;
+    }
+    let near = curves
+        .iter()
+        .map(|(cable, curve)| (distance(*curve, at), cable))
+        .filter(|(distance, _)| *distance < 6.0)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    let Some((_, cable)) = near else {
+        controls.pinned = None;
+        return;
+    };
+    controls.pinned = Some(cable.key);
+    controls.focus = None;
+    if let (End::Knob(number), Some(path)) = (cable.key.1, cable.path) {
+        let number = controls
+            .drawn
+            .knobs
+            .iter()
+            .find(|jack| jack.parameter.number == number)
+            .map(|jack| jack.parameter.number_in(controls.layer()));
+        if let Some(number) = number {
+            controls.chosen.insert(number, path);
         }
     }
-    if let Some(source) = dragged(ui.ctx())
-        && let (Some(&from), Some(to)) = (drawn.chips.get(&source), ui.ctx().pointer_interact_pos())
+}
+
+/// Draws the cables over the page. What is pointed at, or else what was
+/// clicked, has its cables drawn in full and its knobs ringed; the rest are
+/// drawn faintly, if cables are switched on.
+pub fn cables(ui: &Ui, controls: &mut Controls, p: &Palette) {
+    let mut cables = assigned(controls);
+    let dragging = dragged(ui.ctx());
+    if let Some(source) = dragging
+        && let (Some(&from), Some(to)) = (
+            controls.drawn.chips.get(&source),
+            ui.ctx().pointer_interact_pos(),
+        )
     {
-        draw(ui.painter(), from, to, 3.5, colour(source, p));
+        cables.push(Cable {
+            key: (source, End::Pointer),
+            from,
+            to,
+            path: None,
+            shared: false,
+            away: false,
+        });
+    }
+
+    let time = ui.input(|i| i.stable_dt);
+    let mut moving = false;
+    let mut swings = HashMap::with_capacity(cables.len());
+    let curves: Vec<(Cable, [Pos2; 4])> = cables
+        .into_iter()
+        .map(|cable| {
+            let rest = rest(cable.from, cable.to);
+            // A new one starts out straight and drops into place.
+            let mut state = controls.swings.get(&cable.key).copied().unwrap_or(Swing {
+                belly: cable.from + (cable.to - cable.from) * 0.5,
+                speed: Vec2::ZERO,
+            });
+            moving |= swing(&mut state, rest, time);
+            swings.insert(cable.key, state);
+            let curve = curve(cable.from, cable.to, state.belly);
+            (cable, curve)
+        })
+        .collect();
+    controls.swings = swings;
+    if moving {
+        ui.ctx().request_repaint();
+    }
+    clicked(ui, controls, &curves);
+
+    let drawn = &controls.drawn;
+    let pointed = |key: &Key| {
+        drawn.hovered_source == Some(key.0)
+            || drawn
+                .hovered_knob
+                .is_some_and(|knob| key.1 == End::Knob(knob))
+    };
+    let pointing = curves.iter().any(|(c, _)| pointed(&c.key));
+    let lit = |key: &Key| {
+        if pointing {
+            pointed(key)
+        } else {
+            controls.focus == Some(key.0) || controls.pinned == Some(*key)
+        }
+    };
+    let any = dragging.is_some() || curves.iter().any(|(c, _)| lit(&c.key));
+    // The lit ones last, so that they lie on top.
+    let mut order: Vec<_> = curves.iter().collect();
+    order.sort_by_key(|(c, _)| c.key.1 == End::Pointer || lit(&c.key));
+    for (cable, curve) in order {
+        let full = cable.key.1 == End::Pointer || (dragging.is_none() && lit(&cable.key));
+        if !full && !controls.cables {
+            continue;
+        }
+        let mut width = if full { 3.5 } else { 2.0 };
+        let mut opacity = match (full, any) {
+            (true, _) => 1.0,
+            (false, true) => 0.07,
+            (false, false) => 0.2,
+        };
+        if cable.shared {
+            width *= 0.5;
+        }
+        if cable.away {
+            opacity *= 0.5;
+        }
+        let colour = colour(cable.key.0, p).gamma_multiply(opacity);
+        draw(ui.painter(), *curve, width, colour);
+        if full {
+            // Ring what it goes to.
+            let stroke = Stroke::new(1.5, colour);
+            match cable.key.1 {
+                End::Knob(number) => {
+                    for jack in drawn.knobs.iter().filter(|j| j.parameter.number == number) {
+                        if drawn.view.is_none_or(|view| view.contains(jack.centre)) {
+                            ui.painter().circle_stroke(jack.centre, jack.radius, stroke);
+                        }
+                    }
+                }
+                End::Tab(section) => {
+                    if let Some(tab) = drawn.tabs.get(&section) {
+                        ui.painter()
+                            .rect_stroke(*tab, 4.0, stroke, StrokeKind::Outside);
+                    }
+                }
+                End::Pointer => {}
+            }
+        }
     }
 }
 
@@ -325,6 +530,27 @@ pub fn dropped(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cable_drops_into_place_and_stops() {
+        let (from, to) = (Pos2::new(0.0, 500.0), Pos2::new(300.0, 100.0));
+        let rest = rest(from, to);
+        let mut state = Swing {
+            belly: from + (to - from) * 0.5,
+            speed: Vec2::ZERO,
+        };
+        let mut lowest = state.belly.y;
+        let mut frames = 0;
+        while swing(&mut state, rest, 1.0 / 60.0) {
+            lowest = lowest.max(state.belly.y);
+            frames += 1;
+            assert!(frames < 300, "still swinging after five seconds");
+        }
+        // It goes past where it ends up before settling there.
+        assert!(lowest > rest.y + 5.0);
+        assert_eq!(state.belly, rest);
+        assert!(distance(curve(from, to, rest), from) < 0.1);
+    }
 
     #[test]
     fn every_source_has_its_own_colour() {

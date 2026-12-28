@@ -874,8 +874,10 @@ number beside its name says how many things it modulates on the layer shown. Cli
 and set that source's amounts; click it again to let go. Shared destinations, such as _Osc All Shape Mod_, have no
 knob of their own to drop on; choose them in a knob's right-click menu.
 
-#ui[Cables], at the end of the bar, draws a cable from each source to what it modulates, or to the tab where that
-is. Pointing at a source or a knob makes its cables stand out. Thinner ones go through a shared destination.
+Pointing at a source or a knob draws cables between it and what it is connected with, or to the tab where that is,
+and rings them. Clicking a source keeps its cables. #ui[Cables], at the end of the bar, also draws all the others,
+faintly; click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go. Thinner
+cables go through a shared destination.
 
 To type a value, click the number under a knob, type it and press #key("Enter"). #key("Esc") leaves it as it was.
 

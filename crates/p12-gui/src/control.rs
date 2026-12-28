@@ -190,6 +190,10 @@ pub struct Controls {
     /// Since when a dragged source has been at the top or bottom of the page.
     at_edge: Option<Instant>,
     drawn: sources::Drawn,
+    /// How each cable is swinging.
+    swings: HashMap<sources::Key, sources::Swing>,
+    /// The cable clicked on, which stays lit.
+    pinned: Option<sources::Key>,
 }
 
 impl Controls {
@@ -417,10 +421,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             let on = controls.section == section;
             let text = RichText::new(section.title()).color(if on { p.on_accent } else { p.text });
             let response = ui.add(style::toggle(text, on, p));
-            controls
-                .drawn
-                .tabs
-                .insert(section, response.rect.center_bottom());
+            controls.drawn.tabs.insert(section, response.rect);
             if dragged.is_some() && response.contains_pointer() {
                 over = Some(section);
             }
@@ -781,6 +782,8 @@ fn dial(
         controls.drawn.knobs.push(sources::Jack {
             parameter,
             at: Pos2::new(rect.center().x, rect.center().y + size / 2.0),
+            centre: rect.center(),
+            radius: size / 2.0 + 9.0,
         });
         if response.contains_pointer() {
             controls.drawn.hovered_knob = Some(parameter.number);
