@@ -862,7 +862,15 @@ p12 edit-buffer -o current.syx               # the sound being edited
 p12 list mine.syx                            # list a file (no synth needed)
 p12 send mine.syx --select U1:05 --audition  # play without storing
 p12 send mine.syx --select U1:05 --to U4:99 --verify
+p12 params lpf                               # parameters and their values
+p12 set osc1.shape=saw lpf.frequency=80      # change the sound being edited
 ```
+
+`set` changes parameters of the sound being edited on the synth: oscillators, glide, Character, filters,
+feedback, voice, envelopes, LFOs, delay, the modulation matrix and unison. `p12 params` lists them; values are
+the synth's own numbers, or names where they have them, and modulation sources and destinations are numbers.
+Add #raw("--layer b") for Layer B. Nothing is stored: selecting a program on the synth undoes the changes, and
+#ui[Write] on the synth keeps them. *MIDI Param Receive* must be set to NRPN in the synth's Global settings.
 
 `send` backs up the slots it will overwrite, shows what will be replaced and asks before writing.
 

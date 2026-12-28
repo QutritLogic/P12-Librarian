@@ -9,10 +9,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
-use p12_core::sysex::{SYSEX_END, SYSEX_START};
-use p12_core::{Location, Message, Program};
+use p12_core::sysex::{GLOBAL_MIDI_CHANNEL, SYSEX_END, SYSEX_START, global_parameter};
+use p12_core::{Location, Message, Program, nrpn};
 
 const CLIENT_NAME: &str = "p12-librarian";
+/// Pause after each parameter change, so a long list doesn't flood the synth.
+const NRPN_PACE: Duration = Duration::from_millis(5);
 /// Port name pattern used when the caller doesn't specify one.
 pub const DEFAULT_PORT_PATTERN: &str = "prophet 12";
 
@@ -331,6 +333,25 @@ impl Synth {
             Message::GlobalsDump(nibbles) => Some(nibbles),
             _ => None,
         })
+    }
+
+    /// The channel the synth listens on, from its Global parameters; 1 when
+    /// it listens on all.
+    pub fn channel(&mut self) -> Result<u8> {
+        let globals = self.fetch_globals()?;
+        Ok(global_parameter(&globals, GLOBAL_MIDI_CHANNEL)
+            .filter(|channel| (1..=16).contains(channel))
+            .unwrap_or(1))
+    }
+
+    /// Sets a parameter by NRPN on `channel` (1-16). This changes the sound
+    /// being edited on the synth; nothing is stored.
+    pub fn send_nrpn(&mut self, channel: u8, number: u16, value: u16) -> Result<()> {
+        for message in nrpn::messages(channel, number, value) {
+            self.output.send(&message)?;
+        }
+        thread::sleep(NRPN_PACE);
+        Ok(())
     }
 
     /// Sends a Note On; `channel` is 1-16.

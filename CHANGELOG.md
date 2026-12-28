@@ -14,6 +14,12 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- `p12 set` changes sound parameters of the program being edited on the synth, such as
+  `p12 set osc1.shape=saw lpf.frequency=80`, on Layer A or B, without storing anything.
+  `p12 params` lists the parameters and their values.
+
 ## [2.2.0] - 2026-12-28
 
 The Prophet 12 pane follows the program selected on the synth.

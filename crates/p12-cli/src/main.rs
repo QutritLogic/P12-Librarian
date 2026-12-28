@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
+use p12_core::param::{self, Layer, Parameter};
 use p12_core::sysex::{GLOBAL_MIDI_CHANNEL, global_parameter, os_version_text};
 use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program, parse_selection};
@@ -100,8 +101,34 @@ enum Command {
         #[arg(long, default_value = "backups")]
         backup_dir: PathBuf,
     },
+    /// List the sound parameters that `set` takes (no synth needed).
+    Params {
+        /// Only those whose name contains this, e.g. osc1 or lpf.
+        filter: Option<String>,
+    },
+    /// Set sound parameters of the program being edited on the synth.
+    ///
+    /// Nothing is stored: selecting a program on the synth undoes the changes,
+    /// and Write on the synth keeps them. MIDI Param Receive must be NRPN.
+    Set {
+        /// Parameters and values, e.g. osc1.shape=saw lpf.frequency=80.
+        #[arg(required = true, value_name = "PARAMETER=VALUE")]
+        settings: Vec<String>,
+        /// The layer to change.
+        #[arg(short, long, value_enum, default_value_t = LayerArg::A)]
+        layer: LayerArg,
+        /// MIDI channel to send on [default: asked from the synth].
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=16))]
+        channel: Option<u8>,
+    },
     /// Show the disclaimer and limitation of liability.
     Disclaimer,
+}
+
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum LayerArg {
+    A,
+    B,
 }
 
 fn main() -> Result<()> {
@@ -129,6 +156,20 @@ fn main() -> Result<()> {
         ),
         Command::EditBuffer { output } => edit_buffer(&mut connect()?, output),
         Command::List { files, layers } => list(files, *layers),
+        Command::Params { filter } => params(filter.as_deref()),
+        Command::Set {
+            settings,
+            layer,
+            channel,
+        } => {
+            // Everything is checked before anything is sent.
+            let settings = parse_settings(settings)?;
+            let layer = match layer {
+                LayerArg::A => Layer::A,
+                LayerArg::B => Layer::B,
+            };
+            set(&mut connect()?, &settings, layer, *channel)
+        }
         Command::Disclaimer => {
             print!("{DISCLAIMER}");
             Ok(())
@@ -353,6 +394,64 @@ fn send_audition(synth: &mut Synth, items: &[FileProgram]) -> Result<()> {
     Ok(())
 }
 
+fn params(filter: Option<&str>) -> Result<()> {
+    let filter = filter.unwrap_or_default().to_lowercase();
+    let found: Vec<_> = param::parameters()
+        .iter()
+        .filter(|p| p.name.contains(&filter))
+        .collect();
+    ensure!(!found.is_empty(), "no parameter name contains {filter:?}");
+    let mut out = io::stdout().lock();
+    for p in found {
+        // Stop quietly if the output is closed, as by `head`.
+        if writeln!(out, "{:<22} {}", p.name, p.range()).is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn parse_settings(settings: &[String]) -> Result<Vec<(&'static Parameter, i16)>> {
+    settings
+        .iter()
+        .map(|setting| {
+            let (name, value) = setting
+                .split_once('=')
+                .with_context(|| format!("{setting:?} is not PARAMETER=VALUE"))?;
+            let parameter = param::find(name)?;
+            Ok((parameter, parameter.parse(value)?))
+        })
+        .collect()
+}
+
+fn set(
+    synth: &mut Synth,
+    settings: &[(&Parameter, i16)],
+    layer: Layer,
+    channel: Option<u8>,
+) -> Result<()> {
+    let channel = match channel {
+        Some(channel) => channel,
+        None => synth.channel()?,
+    };
+    for &(parameter, value) in settings {
+        synth.send_nrpn(
+            channel,
+            parameter.number_in(layer),
+            parameter.to_wire(value),
+        )?;
+        println!("{} = {}", parameter.name, parameter.describe(value));
+    }
+    println!(
+        "Sent on MIDI channel {channel} to Layer {} of the sound being edited. Nothing was stored.",
+        match layer {
+            Layer::A => "A",
+            Layer::B => "B",
+        }
+    );
+    Ok(())
+}
+
 struct PlannedWrite {
     source: Option<Location>,
     target: Location,
@@ -489,6 +588,18 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn settings_are_checked() {
+        let parse =
+            |s: &[&str]| parse_settings(&s.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let settings = parse(&["osc1.shape=saw", "mod2.amount=-20"]).unwrap();
+        assert_eq!(settings[0].1, 1);
+        assert_eq!(settings[1].1, -20);
+        for bad in ["osc1.shape", "osc1.colour=1", "lpf.frequency=200"] {
+            assert!(parse(&[bad]).is_err(), "{bad}");
+        }
     }
 
     #[test]
