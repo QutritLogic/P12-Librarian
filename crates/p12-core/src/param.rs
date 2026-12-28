@@ -100,8 +100,8 @@ const DELAY_RATES: &[&str] = &[
 ];
 const GLIDE_MODES: &[&str] = &["fix-rate", "fix-rate-a", "fix-time", "fix-time-a"];
 const POLES: &[&str] = &["2-pole", "4-pole"];
-/// A real synth takes these 12 values; the manual has only two. The names are
-/// assumed, not yet checked against its screen.
+/// A real synth takes these 12 values and its screen lists "1 voice" to
+/// "12 voices"; the manual has only two.
 const UNISON_MODES: &[&str] = &[
     "1-voice",
     "2-voices",
@@ -176,10 +176,9 @@ const SOURCES: &[&str] = &[
     "DC",
     "Audio Out",
 ];
-/// Modulation destinations in NRPN order (manual, "Mod Destination"; its
-/// repeated numbers 59 and 88 are taken as the typos for 60 and 89 they are).
-/// A real synth takes six more than the manual's, added by OS 1.4; which is
-/// which isn't known yet.
+/// Modulation destinations in NRPN order: the manual's "Mod Destination" list,
+/// with the six that OS 1.4 put into it. Where those went was checked on a real
+/// synth, and moves the numbers of everything after them.
 const DESTINATIONS: &[&str] = &[
     "Off",
     "Osc 1 Freq",
@@ -195,6 +194,7 @@ const DESTINATIONS: &[&str] = &[
     "Osc 2 Shape Mod",
     "Osc 3 Shape Mod",
     "Osc 4 Shape Mod",
+    "Osc All Shape Mod",
     "Sub Osc Level",
     "Osc 1 FM",
     "Osc 2 FM",
@@ -206,6 +206,10 @@ const DESTINATIONS: &[&str] = &[
     "Osc 3 AM",
     "Osc 4 AM",
     "Osc All AM",
+    "Osc 1 Slop",
+    "Osc 2 Slop",
+    "Osc 3 Slop",
+    "Osc 4 Slop",
     "Osc All Slop",
     "Air",
     "Girth",
@@ -229,6 +233,7 @@ const DESTINATIONS: &[&str] = &[
     "Delay 2 Time",
     "Delay 3 Time",
     "Delay 4 Time",
+    "Delay All Time",
     "Delay 1 Feedback",
     "Delay 2 Feedback",
     "Delay 3 Feedback",
@@ -280,12 +285,6 @@ const DESTINATIONS: &[&str] = &[
     "Mod 14 Amount",
     "Mod 15 Amount",
     "Mod 16 Amount",
-    "Destination 99",
-    "Destination 100",
-    "Destination 101",
-    "Destination 102",
-    "Destination 103",
-    "Destination 104",
 ];
 
 #[derive(Default)]
@@ -626,9 +625,19 @@ mod tests {
         assert_eq!(find("lpf.poles").unwrap().parse("4pole").unwrap(), 1);
         assert!(find("osc5.shape").is_err());
         let destination = find("mod1.destination").unwrap();
-        assert_eq!(destination.parse("lpf cutoff").unwrap(), 31);
-        assert_eq!(destination.describe(36), "Pan");
+        assert_eq!(destination.parse("lpf cutoff").unwrap(), 36);
         assert_eq!(destination.max, 104);
+        // As a real synth counts them.
+        for (value, name) in [
+            (14, "Osc All Shape Mod"),
+            (26, "Osc 1 Slop"),
+            (30, "Osc All Slop"),
+            (53, "Delay All Time"),
+            (89, "Mod 1 Amount"),
+            (104, "Mod 16 Amount"),
+        ] {
+            assert_eq!(destination.describe(value), name);
+        }
         assert_eq!(find("mod1.source").unwrap().parse("velocity").unwrap(), 23);
     }
 
