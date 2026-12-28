@@ -14,6 +14,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-28
+
+The Prophet 12 pane follows the program selected on the synth.
+
 ### Added
 
 - The Prophet 12 pane follows the program selected on the synth, opening its bank and selecting
@@ -313,7 +317,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/QutritLogic/P12-Librarian/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/QutritLogic/P12-Librarian/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.2...v2.0.0
 [1.1.2]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.1...v1.1.2
