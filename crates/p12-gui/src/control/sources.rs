@@ -253,17 +253,18 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
             if !found.insert(key) {
                 continue;
             }
-            let mut to = jack.at;
-            if let Some(view) = drawn.view {
-                to.y = to.y.clamp(view.top(), view.bottom());
-            }
+            // A knob scrolled out of view has its cable end at the edge.
+            let away = drawn.view.filter(|view| !view.contains(jack.centre));
+            let to = away.map_or(jack.at, |view| {
+                Pos2::new(jack.at.x, jack.at.y.clamp(view.top(), view.bottom()))
+            });
             cables.push(Cable {
                 key,
                 from,
                 to,
                 path: Some(modulation.path),
                 shared: own != Some(modulation.destination),
-                away: to != jack.at,
+                away: away.is_some(),
             });
         }
     }
