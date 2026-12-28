@@ -471,7 +471,12 @@ fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent
                         if parameter.values.is_empty() {
                             ui.horizontal(|ui| {
                                 let text = dial(ui, controls, parameter, p, 28.0, sent);
-                                ui.add_sized([72.0, 18.0], egui::Label::new(text).truncate());
+                                // Wide enough for a source's name, so the columns stay put.
+                                let layout = Layout::left_to_right(Align::Center);
+                                ui.allocate_ui_with_layout(Vec2::new(72.0, 18.0), layout, |ui| {
+                                    ui.set_min_width(72.0);
+                                    ui.add(egui::Label::new(text).truncate());
+                                });
                             });
                         } else {
                             let value = value_of(controls, parameter);
