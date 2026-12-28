@@ -51,6 +51,8 @@ pub struct Jack {
     pub centre: Pos2,
     /// Of the circle around it that marks it.
     pub radius: f32,
+    /// Among the settings above the bar, which don't scroll.
+    pub fixed: bool,
 }
 
 /// Where things were drawn this frame, for the cables.
@@ -61,8 +63,6 @@ pub struct Drawn {
     pub tabs: HashMap<Section, Rect>,
     /// The part of the page the knobs scroll in.
     pub view: Option<Rect>,
-    /// The settings above the bar, whose knobs don't scroll.
-    pub strip: Option<Rect>,
     /// An envelope's picture among them.
     pub graph: Option<Rect>,
     hovered_source: Option<i16>,
@@ -79,14 +79,13 @@ impl Drawn {
             || self
                 .knobs
                 .iter()
-                .any(|j| (at - j.centre).length() <= j.radius)
+                .any(|j| self.left(j).is_none() && (at - j.centre).length() <= j.radius)
     }
 
     /// The part of the page a knob scrolled out of sight has left, if it has.
     fn left(&self, jack: &Jack) -> Option<Rect> {
-        let in_strip = self.strip.is_some_and(|strip| strip.contains(jack.centre));
         self.view
-            .filter(|view| !in_strip && !view.contains(jack.centre))
+            .filter(|view| !jack.fixed && !view.contains(jack.centre))
     }
 }
 
@@ -827,7 +826,7 @@ mod tests {
         controls.section = Section::Lfos;
         frame(&ctx, &mut controls, Vec::new());
         assert_eq!(rates(&controls), 1);
-        assert_eq!(controls.drawn.strip, None);
+        assert!(controls.drawn.knobs.iter().all(|j| !j.fixed));
     }
 
     #[test]

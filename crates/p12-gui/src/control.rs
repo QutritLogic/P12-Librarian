@@ -576,7 +576,8 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
         bottom: 8,
         ..Default::default()
     };
-    let shown = egui::Panel::bottom("opened")
+    let before = controls.drawn.knobs.len();
+    egui::Panel::bottom("opened")
         .frame(egui::Frame::NONE.inner_margin(above))
         .show_separator_line(false)
         .show(ui, |ui| {
@@ -608,7 +609,9 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
                 });
             });
         });
-    controls.drawn.strip = Some(shown.response.rect);
+    for jack in &mut controls.drawn.knobs[before..] {
+        jack.fixed = true;
+    }
 }
 
 /// A framed box across the page.
@@ -988,6 +991,7 @@ fn dial(
             at: Pos2::new(rect.center().x, rect.center().y + size / 2.0),
             centre: rect.center(),
             radius: size / 2.0 + 9.0,
+            fixed: false,
         });
         if response.contains_pointer() {
             controls.drawn.hovered_knob = Some(parameter.number);
