@@ -63,6 +63,8 @@ pub struct Drawn {
     pub view: Option<Rect>,
     /// The settings above the bar, whose knobs don't scroll.
     pub strip: Option<Rect>,
+    /// An envelope's picture among them.
+    pub graph: Option<Rect>,
     hovered_source: Option<i16>,
     pub hovered_knob: Option<u16>,
     /// The bar's buttons, where a click is theirs and not a cable's.
@@ -70,9 +72,10 @@ pub struct Drawn {
 }
 
 impl Drawn {
-    /// Whether a click here is on a knob or the bar's buttons.
+    /// Whether a click here is on a knob, a picture or the bar's buttons.
     fn takes(&self, at: Pos2) -> bool {
         self.chip_rects.iter().any(|r| r.contains(at))
+            || self.graph.is_some_and(|graph| graph.contains(at))
             || self
                 .knobs
                 .iter()
@@ -825,6 +828,64 @@ mod tests {
         frame(&ctx, &mut controls, Vec::new());
         assert_eq!(rates(&controls), 1);
         assert_eq!(controls.drawn.strip, None);
+    }
+
+    #[test]
+    fn dragging_a_point_of_the_picture_sets_the_envelope() {
+        let release = param::find("env3.release").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
+        for stage in ["delay", "attack", "decay", "sustain", "release"] {
+            let number = param::find(&format!("env3.{stage}")).unwrap().number;
+            controls.values.insert(number, 40);
+        }
+        controls.opened = Some(paths::source("Env 3"));
+        // On the tab with the knobs, only the picture is added.
+        controls.section = Section::Envelopes;
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::style::fonts(
+            crate::settings::Font::Fira,
+            None,
+            false,
+        ));
+        for _ in 0..3 {
+            frame(&ctx, &mut controls, Vec::new());
+        }
+        let knobs = controls.drawn.knobs.iter();
+        let releases = knobs.filter(|j| j.parameter.number == release.number);
+        assert_eq!(releases.count(), 1);
+
+        let rect = controls.drawn.graph.expect("the picture is drawn");
+        let graph = Rect::from_min_max(
+            rect.min + Vec2::new(8.0, 24.0),
+            rect.max - Vec2::new(8.0, 8.0),
+        );
+        let end = super::super::envelope::corners(graph, [40.0; 5])[5];
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(end)]);
+        frame(&ctx, &mut controls, vec![button(end, true)]);
+        let mut sent = Vec::new();
+        for step in 1..=4 {
+            let to = end + Vec2::new(10.0 * step as f32, 0.0);
+            sent.extend(frame(
+                &ctx,
+                &mut controls,
+                vec![egui::Event::PointerMoved(to)],
+            ));
+        }
+        let to = end + Vec2::new(40.0, 0.0);
+        frame(&ctx, &mut controls, vec![button(to, false)]);
+        assert!(controls.values[&release.number] > 60);
+        assert!(!sent.is_empty(), "nothing went to the synth");
+
+        // The whole drag is one step.
+        frame(&ctx, &mut controls, typed(Key::Z, Modifiers::COMMAND));
+        assert_eq!(controls.values[&release.number], 40);
     }
 
     #[test]

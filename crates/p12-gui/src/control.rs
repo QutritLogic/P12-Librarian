@@ -17,6 +17,7 @@ use crate::style;
 use crate::themes::Palette;
 use history::{Edit, History};
 
+mod envelope;
 mod history;
 mod modulation;
 mod pattern;
@@ -557,13 +558,18 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
     sent
 }
 
-/// The settings of the LFO or envelope clicked in the bar, above it, unless
-/// the tab shown has them already.
+/// The settings of the LFO or envelope clicked in the bar, above it: its knobs,
+/// unless the tab shown has them already, and an envelope's picture.
 fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent: &mut Vec<Sent>) {
-    let Some((section, title, prefixes)) = controls.opened.and_then(sources::settings) else {
+    let Some(source) = controls.opened else {
         return;
     };
-    if section == controls.section {
+    let Some((section, title, prefixes)) = sources::settings(source) else {
+        return;
+    };
+    let envelope = section == Section::Envelopes;
+    let knobs = section != controls.section;
+    if !knobs && !envelope {
         return;
     }
     let above = egui::Margin {
@@ -586,8 +592,17 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
                 ui.add_enabled_ui(ready, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
-                        for parameter in in_panel(&prefixes) {
-                            cell(ui, controls, parameter, p, sent);
+                        if knobs {
+                            for parameter in in_panel(&prefixes) {
+                                cell(ui, controls, parameter, p, sent);
+                            }
+                        }
+                        if envelope {
+                            let width = if knobs { 340.0 } else { 520.0 };
+                            let colour = sources::colour(source, p);
+                            let prefix = &prefixes[0];
+                            let rect = envelope::show(ui, controls, prefix, colour, width, p, sent);
+                            controls.drawn.graph = Some(rect);
                         }
                     });
                 });

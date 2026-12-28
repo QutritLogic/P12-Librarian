@@ -873,7 +873,13 @@ up, and holding the source over a tab opens that tab. Each source has its own co
 number beside its name says how many things it modulates on the layer shown. Click a source to have the rings show
 and set that source's amounts; click it again to let go. Clicking an LFO or envelope also shows its settings just
 above the bar, so that they can be changed without leaving the tab; close them with the × or by clicking the source
-again. Shared destinations, such as _Osc All Shape Mod_, have no
+again.
+
+An envelope is also drawn there, on the Envelopes tab too. Drag its points to set it: sideways for the delay,
+attack, decay and release, and the point where the decay ends also up and down for the sustain. Hold
+#key("Shift") for fine steps. The picture compares the settings; it doesn't show times in seconds.
+
+Shared destinations, such as _Osc All Shape Mod_, have no
 knob of their own to drop on; choose them in a knob's right-click menu.
 
 Pointing at a source or a knob draws cables between it and what it is connected with, or to the tab where that is,
