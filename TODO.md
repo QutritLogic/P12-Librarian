@@ -30,8 +30,9 @@ What is known:
 Steps, in this order:
 
 1. A parameter table in `p12-core` with tests; NRPN send in `p12-midi`; NRPN handling in
-   `p12-sim`; `p12 set` and `p12 get` in `p12-cli`.
-2. The offset-to-NRPN map, found on a real synth.
+   `p12-sim`; `p12 set` in `p12-cli`.
+2. The offset-to-NRPN map, found on a real synth; then `p12 get`, which reads values from the
+   edit buffer.
 3. Sound matching, as a separate tool so the librarian doesn't take on audio: set parameters,
    play a note, record it, compare with the target, repeat.
 4. The control page in `p12-gui`; user guide and changelog.
