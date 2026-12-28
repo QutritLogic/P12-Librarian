@@ -81,6 +81,8 @@ pub enum Page {
 pub struct App {
     pub page: Page,
     pub controls: Controls,
+    /// When the Controls page last read the sound again.
+    pub polled_at: Instant,
     /// The program last selected on the synth, if it has said.
     synth_selected: Option<Location>,
     pub backend: Arc<Backend>,
@@ -176,6 +178,7 @@ impl App {
             page: Page::default(),
             controls: Controls::default(),
             synth_selected: None,
+            polled_at: Instant::now(),
             backend: Arc::new(Backend::new(ctx.clone())),
             must_accept: settings.disclaimer_accepted < settings::DISCLAIMER_VERSION,
             settings,
@@ -305,6 +308,9 @@ impl App {
             Some(Some(sound)) => self.controls.load(&sound),
             Some(None) => self.controls.unread(),
             None => {}
+        }
+        if let Some(sound) = self.backend.take_polled() {
+            self.controls.polled(&sound);
         }
         if let Some(globals) = self.backend.take_globals() {
             self.controls.load_globals(&globals);

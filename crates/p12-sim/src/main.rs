@@ -5,7 +5,8 @@
 //! banks. Parameter changes (NRPN) are applied to the edit buffer and printed,
 //! and typing `lpf.frequency=80` sends one as from the synth's knobs. Type a
 //! slot such as `U2:38`, or `+` or `-`, and Enter to select a
-//! program as from the synth's panel. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
+//! program as from the synth's panel, or `init` to load a basic patch, which the
+//! synth says nothing about. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
 //! Windows.
 
 // On Windows `run` only reports that, so the simulator itself goes unused.
@@ -130,6 +131,13 @@ fn generated_banks() -> BTreeMap<Location, Program> {
         programs.insert(Location::new(3, 89 + i).expect("valid"), copy);
     }
     programs
+}
+
+/// A program with every value at nought, as for the panel's Basic Patch.
+fn basic_program() -> Program {
+    let mut program = Program::from_bytes(&[0; p12_core::pack::PROGRAM_SIZE]).expect("right size");
+    program.set_name("Basic Program").expect("valid name");
+    program.with_layer_b_from(&program)
 }
 
 /// Puts the programs stored in a .syx file into their slots. Returns how many.
@@ -423,6 +431,10 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 None => println!("Not a parameter and value: {line}"),
             },
+            Event::Typed(line) if line.trim() == "init" => {
+                synth.edit_buffer = basic_program();
+                println!("Loaded a basic patch");
+            }
             Event::Typed(line) => match typed_location(current, &line) {
                 Some(location) => {
                     current = location;

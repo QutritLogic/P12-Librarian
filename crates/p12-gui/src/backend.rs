@@ -64,6 +64,8 @@ pub struct Backend {
     sounding: Mutex<Option<SoundingNote>>,
     /// Counts audition notes, so a timer only stops the note it started.
     note_generation: AtomicU64,
+    /// A `poll_sound` is reading.
+    polling: AtomicBool,
 }
 
 /// What was done on the synth's panel since the app last looked.
@@ -79,6 +81,8 @@ struct Reports {
     generation: u64,
     /// Another program took over the edit buffer.
     replaced: bool,
+    /// The edit buffer, as read again by `poll_sound`.
+    polled: Option<Program>,
     changes: Vec<nrpn::Change>,
 }
 
@@ -404,6 +408,7 @@ impl Backend {
             cancel: AtomicBool::new(false),
             sounding: Mutex::new(None),
             note_generation: AtomicU64::new(0),
+            polling: AtomicBool::new(false),
         }
     }
 
@@ -502,6 +507,7 @@ impl Backend {
                     reports.replaced = true;
                     reports.generation += 1;
                     reports.sound = None;
+                    reports.polled = None;
                     reports.changes.clear();
                 }
                 FromSynth::Changed(change) => {
@@ -575,6 +581,39 @@ impl Backend {
     /// The outcome of `read_sound` since this was last asked.
     pub fn take_sound(&self) -> Option<Option<Program>> {
         lock(&self.reports).sound.take()
+    }
+
+    /// Reads the sound again, for `take_polled`, to catch what the synth
+    /// doesn't report, such as a basic patch loaded from its panel. Returns at
+    /// once, and does nothing while the synth is busy or changes are waiting to
+    /// be sent.
+    pub fn poll_sound(self: &Arc<Self>) {
+        if self.polling.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let backend = Arc::clone(self);
+        thread::spawn(move || {
+            let generation = lock(&backend.reports).generation;
+            let idle = !lock(&backend.outbox).sending;
+            let sound = backend
+                .synth
+                .try_lock()
+                .ok()
+                .filter(|_| idle)
+                .and_then(|mut synth| synth.as_mut()?.fetch_edit_buffer().ok());
+            let mut reports = lock(&backend.reports);
+            if let Some(sound) = sound
+                && reports.generation == generation
+            {
+                reports.polled = Some(sound);
+                backend.ctx.request_repaint();
+            }
+            backend.polling.store(false, Ordering::Relaxed);
+        });
+    }
+
+    pub fn take_polled(&self) -> Option<Program> {
+        lock(&self.reports).polled.take()
     }
 
     pub fn take_globals(&self) -> Option<Vec<u8>> {

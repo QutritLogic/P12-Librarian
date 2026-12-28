@@ -23,6 +23,8 @@ const SYNTH_SEARCH: &str = "synth-search";
 const FILE_SEARCH: &str = "file-search";
 /// The width of the right-click menu, enough for its longest item and shortcut.
 const MENU_WIDTH: f32 = 260.0;
+/// How often the Controls page reads the sound from the synth.
+const POLL: Duration = Duration::from_secs(2);
 
 fn search_id(pane: Pane) -> Id {
     Id::unique(match pane {
@@ -499,9 +501,19 @@ impl App {
         }
         if self.connected && self.controls.wants_sound() {
             self.backend.read_sound();
+            self.polled_at = Instant::now();
+        }
+        // The synth doesn't report every change, so it is asked now and then,
+        // though not while something is being done here.
+        let idle = self.busy.is_none()
+            && self.dialog.is_none()
+            && !ui.input(|i| i.pointer.any_down());
+        if self.connected && idle && self.polled_at.elapsed() >= POLL {
+            self.polled_at = Instant::now();
+            self.backend.poll_sound();
         }
         ui.horizontal(|ui| {
-            let tip = "Read the sound from the synth again, after a change it doesn't report";
+            let tip = "Read the sound and the Global settings from the synth again now";
             let button = egui::Button::new("Read again");
             if style::add_button(ui, self.connected, button, tip).clicked() {
                 self.controls.read_again();

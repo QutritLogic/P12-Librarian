@@ -2,7 +2,7 @@
 //! list, grouped as on the synth's panel, for Layer A or B; the arpeggiator's
 //! pattern; and the Global settings.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
@@ -31,6 +31,9 @@ const TRAVEL: f32 = 200.0;
 /// How long knobs take to move to a new sound's values.
 const GLIDE: Duration = Duration::from_millis(300);
 const FINE_TRAVEL: f32 = 1200.0;
+/// More values than this changed without the synth saying so, and it is taken
+/// to be another sound.
+const ANOTHER: usize = 8;
 const KNOB: f32 = 40.0;
 /// How much wider than the knob the space for its modulation ring is, and for
 /// the matrix's small knobs.
@@ -363,6 +366,42 @@ impl Controls {
             2 => Some("Stack"),
             _ => None,
         }
+    }
+
+    /// Takes in the sound as read again while the page is shown. What the
+    /// synth changed without saying so is brought up to date; if that is much
+    /// of it, or the name, it is another sound, such as a basic patch.
+    pub fn polled(&mut self, sound: &Program) {
+        use p12_core::modulation::{End, paths};
+
+        if self.stale || self.name.is_none() {
+            return;
+        }
+        let changed: BTreeSet<u16> = param::parameters()
+            .iter()
+            .flat_map(|p| [Layer::A, Layer::B].map(|layer| p.number_in(layer)))
+            .filter(|&n| !self.held(n) && sound.value(n) != self.values.get(&n).copied())
+            .collect();
+        if changed.len() > ANOTHER || self.name.as_deref() != Some(&sound.name()) {
+            self.replaced();
+            // Nothing more to ask for.
+            self.asked = true;
+        } else {
+            // A modulation changed on the synth isn't the one disabled here.
+            for (path, layer) in paths()
+                .iter()
+                .flat_map(|path| [(path, Layer::A), (path, Layer::B)])
+            {
+                let amount = path.amount.number_in(layer);
+                let moved = [path.source, path.destination].iter().any(
+                    |end| matches!(end, End::Chosen(p) if changed.contains(&p.number_in(layer))),
+                );
+                if moved || changed.contains(&amount) {
+                    self.disabled.remove(&amount);
+                }
+            }
+        }
+        self.load(sound);
     }
 
     /// Shows the synth's Global settings.
@@ -1470,6 +1509,38 @@ mod tests {
         assert_eq!(value_of(&controls, cutoff), None);
         assert_eq!((&controls.name, controls.split_mode()), (&None, None));
         assert!(controls.wants_sound());
+    }
+
+    #[test]
+    fn catches_up_with_what_the_synth_did_not_say() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let amount = param::find("mod1.amount").unwrap().number;
+        let destination = param::find("mod1.destination").unwrap().number;
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        sound.set_value(cutoff.number, 107);
+        let mut controls = Controls::default();
+        controls.load(&sound);
+        controls.disabled.insert(amount, 40);
+        // One value changed in a menu: brought up to date, the rest kept.
+        sound.set_value(cutoff.number, 80);
+        controls.polled(&sound);
+        assert_eq!(value_of(&controls, cutoff), Some(80));
+        assert_eq!(controls.disabled.get(&amount), Some(&40));
+        // Its slot changed: it is no longer the modulation disabled here.
+        sound.set_value(destination, 1);
+        controls.polled(&sound);
+        assert!(controls.disabled.is_empty());
+        // A basic patch: another name, and nothing left from before.
+        let mut sent = Vec::new();
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        controls.history.close();
+        sound.set_value(cutoff.number, 164);
+        sound.set_name("Basic Program").unwrap();
+        controls.polled(&sound);
+        assert_eq!(value_of(&controls, cutoff), Some(164));
+        assert_eq!(controls.name.as_deref(), Some("Basic Program"));
+        assert!(!controls.can_undo() && !controls.is_stale());
+        assert!(!controls.wants_sound());
     }
 
     #[test]

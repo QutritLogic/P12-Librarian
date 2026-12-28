@@ -911,7 +911,9 @@ selected on the synth, when that is a User slot. As with other writes, the slot'
 sound is read back and checked, and #ui[Undo] restores the slot.
 
 The page shows the values of the sound being edited, read from the synth when the page is opened and when a program
-is selected. A change the synth doesn't report, such as one made in its menus, shows after #ui[Read again].
+is selected. The synth doesn't report every change, such as loading a basic patch or one made in its menus, so the
+page also reads the sound every two seconds. #ui[Read again] reads it at once, with the Global settings. When the
+whole sound has changed like this, #ui[Undo] starts afresh.
 
 In the synth's Global settings, *MIDI Param Receive* must be NRPN for the changes to take effect, and *MIDI Param
 Send* must be NRPN for knobs turned on the synth to show. The page says so when they aren't.

@@ -45,6 +45,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   shown but can't be changed there.
 - The top of the Controls page says which sound it shows: the slot selected on the synth, both
   layers' names, split or stack, and the stored patch's favourite mark and tags.
+- The Controls page reads the sound from the synth every two seconds, so that it also follows
+  changes the synth doesn't report, such as loading a basic patch.
 
 ## [2.2.0] - 2026-12-28
 
