@@ -485,7 +485,7 @@ fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent
                                 let layout = Layout::left_to_right(Align::Center);
                                 ui.allocate_ui_with_layout(Vec2::new(72.0, 18.0), layout, |ui| {
                                     ui.set_min_width(72.0);
-                                    readout(ui, controls, parameter, text, sent);
+                                    readout(ui, controls, parameter, text, p, sent);
                                 });
                             });
                         } else {
@@ -566,7 +566,7 @@ fn cell(
                 clicked.then_some(i16::from(!on))
             } else if parameter.values.is_empty() {
                 let text = dial(ui, controls, parameter, p, KNOB, sent);
-                readout(ui, controls, parameter, text.size(style::SMALL), sent);
+                readout(ui, controls, parameter, text.size(style::SMALL), p, sent);
                 None
             } else {
                 ui.add_space(8.0);
@@ -611,6 +611,7 @@ fn readout(
     controls: &mut Controls,
     parameter: &Parameter,
     text: RichText,
+    p: &Palette,
     sent: &mut Vec<Sent>,
 ) {
     let number = parameter.number_in(controls.layer());
@@ -623,12 +624,15 @@ fn readout(
         return;
     };
     let now = value_text(parameter, value_of(controls, parameter));
+    // As high as the text it stands in for, so that nothing moves.
     let field = egui::TextEdit::singleline(&mut entry)
+        .font(style::mono(style::SMALL))
         .hint_text(now)
         .char_limit(5)
         .desired_width(36.0)
         .margin(egui::Margin::symmetric(4, 0));
     let response = ui.add(field);
+    style::focus_ring(ui, &response, p);
     if response.lost_focus() {
         if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             typed(controls, parameter, &entry, sent);

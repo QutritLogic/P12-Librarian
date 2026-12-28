@@ -1,7 +1,7 @@
 //! Modulating a knob where it is: what modulates it, taking a matrix slot for
 //! another source, and the menu that does so.
 
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{self, RichText, Stroke, Ui};
 use p12_core::modulation::{self, End, Path, SLOTS};
 use p12_core::param::Parameter;
 
@@ -238,9 +238,17 @@ pub fn menu(
             let mut value = modulation.amount.unwrap_or(0);
             let field = egui::DragValue::new(&mut value)
                 .range(amount.min..=amount.max)
-                .speed(0.5);
+                .speed(0.5)
+                .custom_formatter(|v, _| signed(Some(v as i16)));
             let tip = "Click to type the amount, or drag";
-            if ui.add(field).on_hover_text(tip).changed() {
+            let typed = ui.scope(|ui| {
+                // Menus have frameless buttons; this one has to look like a field.
+                let inactive = &mut ui.visuals_mut().widgets.inactive;
+                inactive.weak_bg_fill = p.surface_2;
+                inactive.bg_stroke = Stroke::new(1.0, p.border);
+                ui.add(field).on_hover_text(tip)
+            });
+            if typed.inner.changed() {
                 let key = key(controls, parameter);
                 controls.chosen.insert(key, modulation.path);
                 change(controls, amount, Some(value), sent);
