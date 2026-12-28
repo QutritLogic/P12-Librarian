@@ -301,6 +301,7 @@ impl App {
         }
         let (replaced, changes) = self.backend.take_changes();
         self.controls.smooth = self.settings.smooth_knobs;
+        self.controls.cable_thickness = self.settings.cable_thickness;
         if replaced {
             self.controls.replaced();
         }

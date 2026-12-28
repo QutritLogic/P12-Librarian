@@ -193,6 +193,8 @@ pub struct Controls {
     opened: Option<i16>,
     /// Whether cables are drawn from the sources to what they modulate.
     pub cables: bool,
+    /// How thick they are, times the usual; less than that counts as it.
+    pub cable_thickness: f32,
     /// When a source was last dropped with every slot in use.
     notice: Option<Instant>,
     /// The tab a dragged source is held over, and since when.
@@ -217,6 +219,10 @@ pub struct Controls {
 impl Controls {
     fn layer(&self) -> Layer {
         self.layer.unwrap_or(Layer::A)
+    }
+
+    fn thickness(&self) -> f32 {
+        self.cable_thickness.clamp(1.0, 3.0)
     }
 
     /// Forgets the sound, as on connecting. The Global settings stay.

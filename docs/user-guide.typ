@@ -818,7 +818,7 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   [#key("↓") in a search box], [Jump to the first result],
   [#key("Ctrl", "Z")], [Undo the last change on the synth],
   [#key("Ctrl") + drag], [Copy patches instead of moving them],
-  [#key("Ctrl", ",")], [Preferences (audition note, knobs)],
+  [#key("Ctrl", ",")], [Preferences (audition note, knobs, cables)],
   [#key("Ctrl", "Shift", "A")], [Appearance (theme and font)],
   [#key("F1")], [Open this guide],
   [#key("Ctrl", "+") #key("Ctrl", "−") #key("Ctrl", "0")], [Zoom in, out, actual size],
@@ -888,7 +888,7 @@ knob of their own to drop on; choose them in a knob's right-click menu.
 
 Pointing at a source or a knob draws cables between it and what it is connected with, or to the tab where that is,
 and rings them. Clicking a source keeps its cables. #ui[Cables], at the end of the bar, also draws all the others,
-faintly; click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go, or press
+faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them all thicker); click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go, or press
 #key("Delete") or #key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it.
 Thinner cables go through a shared destination.
 

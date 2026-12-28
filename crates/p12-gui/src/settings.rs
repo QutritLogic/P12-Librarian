@@ -111,6 +111,8 @@ pub struct Settings {
     pub smooth_knobs: bool,
     /// Whether the Controls page draws cables from the modulation sources.
     pub cables: bool,
+    /// How thick those cables are, times the usual.
+    pub cable_thickness: f32,
 }
 
 impl Default for Settings {
@@ -128,6 +130,7 @@ impl Default for Settings {
             rearrange: Rearrange::Swap,
             smooth_knobs: true,
             cables: false,
+            cable_thickness: 1.0,
         }
     }
 }

@@ -418,7 +418,9 @@ fn draw(painter: &egui::Painter, curve: [Pos2; 4], width: f32, colour: Color32, 
     );
     if dotted {
         let points: Vec<Pos2> = (0..=64).map(|i| shape.sample(i as f32 / 64.0)).collect();
-        painter.extend(Shape::dotted_line(&points, colour, 9.0, width * 0.65));
+        // Thick dots are spread out, to stay apart.
+        let gap = (width * 2.6).max(9.0);
+        painter.extend(Shape::dotted_line(&points, colour, gap, width * 0.65));
     } else {
         painter.add(shape);
     }
@@ -444,7 +446,8 @@ fn clicked(ui: &Ui, controls: &mut Controls, curves: &[(Cable, [Pos2; 4])]) {
     let near = curves
         .iter()
         .map(|(cable, curve)| (distance(*curve, at), cable))
-        .filter(|(distance, _)| *distance < 6.0)
+        // Anywhere on a thick cable, and a little beside it.
+        .filter(|(distance, _)| *distance < 6.0_f32.max(2.5 * controls.thickness()))
         .min_by(|a, b| a.0.total_cmp(&b.0));
     let Some((_, cable)) = near else {
         controls.pinned = None;
@@ -583,6 +586,7 @@ pub fn cables(
             }
     };
     let any = dragging.is_some() || curves.iter().any(|(c, _)| lit(&c.key));
+    let thickness = controls.thickness();
     // The lit ones last, so that they lie on top.
     let mut order: Vec<_> = curves.iter().collect();
     order.sort_by_key(|(c, _)| c.key.1 == End::Pointer || lit(&c.key));
@@ -597,6 +601,7 @@ pub fn cables(
             (false, true) => 0.08,
             (false, false) => 0.25,
         };
+        width *= thickness;
         if cable.shared {
             width *= 0.5;
         }

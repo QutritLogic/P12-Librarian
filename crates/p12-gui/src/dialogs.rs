@@ -1031,6 +1031,7 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
     let p = app.palette;
     let mut audition = app.settings.audition;
     let mut smooth_knobs = app.settings.smooth_knobs;
+    let mut thickness = app.settings.cable_thickness;
     let mut done = false;
     let (_, close) = modal(ctx, &p, "Preferences", 520.0, |ui| {
         ui.label(RichText::new("Audition").font(style::bold(style::TABLE)));
@@ -1115,6 +1116,19 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
             &mut smooth_knobs,
             "Move the knobs smoothly to a new sound's values",
         );
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            ui.label("Cable thickness");
+            let percent = |t: f32| format!("{:.0} %", t * 100.0);
+            egui::ComboBox::from_id_salt("cables")
+                .selected_text(percent(thickness))
+                .width(220.0)
+                .show_ui(ui, |ui| {
+                    for t in [1.0, 1.5, 2.0, 3.0] {
+                        ui.selectable_value(&mut thickness, t, percent(t));
+                    }
+                });
+        });
         buttons(
             ui,
             |_| {},
@@ -1132,6 +1146,9 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
     }
     if smooth_knobs != app.settings.smooth_knobs {
         app.update_settings(|s| s.smooth_knobs = smooth_knobs);
+    }
+    if thickness != app.settings.cable_thickness {
+        app.update_settings(|s| s.cable_thickness = thickness);
     }
     !(done || close)
 }
