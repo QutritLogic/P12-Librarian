@@ -877,8 +877,17 @@ knob of their own to drop on; choose them in a knob's right-click menu.
 Pointing at a source or a knob draws cables between it and what it is connected with, or to the tab where that is,
 and rings them. Clicking a source keeps its cables. #ui[Cables], at the end of the bar, also draws all the others,
 faintly; click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go, or press
-#key("Delete") or #key("Backspace") to remove that modulation. Thinner
-cables go through a shared destination.
+#key("Delete") or #key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it.
+Thinner cables go through a shared destination.
+
+A disabled modulation has its amount at none until it is enabled, which gives the amount back. Its cable is dotted,
+and dots on the knob's ring show where the amount returns to. It can also be done from the knob's right-click menu.
+The synth itself only has the amount at none, so a sound saved to a slot keeps it that way, and the amount to give
+back is forgotten when another program is selected or the app is closed.
+
+#ui[Undo] and #ui[Redo] above the page (#key("Ctrl", "Z") and #key("Ctrl", "Shift", "Z")) take back and repeat
+changes made on the page: knobs, lists, assignments and the arpeggiator pattern, one drag or action at a time.
+Selecting another program starts afresh. They don't undo a sound saved to a slot.
 
 To type a value, click the number under a knob, type it and press #key("Enter"). #key("Esc") leaves it as it was.
 

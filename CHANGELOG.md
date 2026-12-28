@@ -30,7 +30,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A bar of modulation sources on the Controls page: drag one onto a knob to assign it, holding it
   over a tab to get there, or click it to have the rings show and set its amounts. Each source has
   its own colour. Pointing at a source or a knob shows cables to what it is connected with, and
-  all cables can be switched on, faintly. Delete removes the modulation of a clicked cable.
+  all cables can be switched on, faintly. Delete removes the modulation of a clicked cable, and D
+  disables it for the time being, shown as a dotted cable.
+- Undo and Redo on the Controls page (Ctrl+Z, Ctrl+Shift+Z).
 - Values can be typed on the Controls page: click the number under a knob. A modulation's amount
   can be typed in the knob's right-click menu.
 - The Controls page's knobs move smoothly to the values of a newly selected sound. This can be

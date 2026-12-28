@@ -10,6 +10,7 @@ use p12_core::Program;
 use p12_core::arp::{self, Pattern, Place, STEPS, Step};
 use p12_core::param::{self, Layer};
 
+use super::history::Edit;
 use super::{Controls, HOLD, Sent, cell, panel};
 use crate::style;
 use crate::themes::Palette;
@@ -68,7 +69,7 @@ impl State {
 
     /// Takes a pattern edited on the page and queues what changed: the notes
     /// and velocities, or all of it if the number of steps did.
-    fn set(&mut self, layer: Layer, new: Pattern, sent: &mut Vec<Sent>) {
+    pub fn set(&mut self, layer: Layer, new: Pattern, sent: &mut Vec<Sent>) {
         let Some(old) = &mut self.patterns[layer as usize] else {
             return;
         };
@@ -205,7 +206,16 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Se
             .size(style::SMALL),
         );
     });
-    state.set(layer, pattern, sent);
+    let was = state.patterns[layer as usize].clone();
+    state.set(layer, pattern.clone(), sent);
+    if let Some(from) = was.filter(|was| *was != pattern) {
+        let edit = Edit::Pattern {
+            layer,
+            from,
+            to: pattern,
+        };
+        controls.history.record(edit);
+    }
 }
 
 fn roll(

@@ -7,15 +7,17 @@ use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Color32, Id, Layout, PointerButton, Popup, PopupCloseBehavior, Pos2, RichText,
-    Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
+    self, Align, Color32, Id, Key, Layout, Modifiers, PointerButton, Popup, PopupCloseBehavior,
+    Pos2, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
 };
 use p12_core::param::{self, Layer, Parameter};
 use p12_core::{Program, arp, global, nrpn};
 
 use crate::style;
 use crate::themes::Palette;
+use history::{Edit, History};
 
+mod history;
 mod modulation;
 mod pattern;
 mod sources;
@@ -194,6 +196,14 @@ pub struct Controls {
     swings: HashMap<sources::CableKey, sources::Swing>,
     /// The cable clicked on, which stays lit.
     pinned: Option<sources::CableKey>,
+    /// Whether that cable's modulation is disabled.
+    pinned_off: bool,
+    /// Disabled modulations: the amounts to give back, by the NRPN number of
+    /// the amount, which is at none meanwhile.
+    disabled: HashMap<u16, i16>,
+    history: History,
+    /// Undo, or redo if true, was asked for above the page.
+    asked_step: Option<bool>,
 }
 
 impl Controls {
@@ -204,6 +214,7 @@ impl Controls {
     /// Forgets the sound, as on connecting. The Global settings stay.
     pub fn forget(&mut self) {
         self.drop_sound();
+        self.history = History::default();
         self.touched.retain(|&n, _| n >= global::NRPN);
         self.asked = false;
     }
@@ -217,6 +228,8 @@ impl Controls {
         self.chosen.clear();
         self.typing = None;
         self.pinned = None;
+        self.disabled.clear();
+        self.history.forget_sound();
     }
 
     /// Another program took over the edit buffer. The old one stays on the
@@ -227,6 +240,8 @@ impl Controls {
         self.stale = true;
         self.typing = None;
         self.pinned = None;
+        self.disabled.clear();
+        self.history.forget_sound();
     }
 
     /// The sound couldn't be read.
@@ -268,6 +283,26 @@ impl Controls {
 
     pub fn read_again(&mut self) {
         self.asked = false;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+
+    /// Takes back the last change, or does it again, when the page is next
+    /// shown.
+    pub fn ask_step(&mut self, redo: bool) {
+        self.asked_step = Some(redo);
+    }
+
+    /// How many modulations are disabled, and so at no amount in the sound.
+    pub fn disabled(&self) -> usize {
+        let off = |(number, _): &(&u16, &i16)| self.values.get(number) == Some(&0);
+        self.disabled.iter().filter(off).count()
     }
 
     fn held(&self, number: u16) -> bool {
@@ -406,6 +441,13 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
     }
     ui.spacing_mut().item_spacing.y = 8.0;
     controls.drawn = sources::Drawn::default();
+    let asked = controls
+        .asked_step
+        .take()
+        .or_else(|| step_key(ui, controls));
+    if let Some(redo) = asked.filter(|_| ready && !controls.stale) {
+        step(controls, redo, &mut sent);
+    }
     let dragged = sources::dragged(ui.ctx());
     let mut over = None;
     ui.horizontal_wrapped(|ui| {
@@ -501,6 +543,10 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             });
         });
     sources::cables(ui, controls, p, ready, &mut sent);
+    // Everything changed while the button is down is one step.
+    if !ui.input(|i| i.pointer.any_down()) {
+        controls.history.close();
+    }
     // Nothing made from the previous sound is sent to the new one.
     if controls.stale {
         sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
@@ -610,11 +656,109 @@ fn change(controls: &mut Controls, parameter: &Parameter, new: Option<i16>, sent
         return;
     }
     controls.arrive(number);
-    if controls.values.insert(number, new) == Some(new) {
+    let old = controls.values.get(&number).copied();
+    if old == Some(new) {
         return;
     }
+    let wire = parameter.to_wire(new);
+    if let Some(old) = old {
+        controls.history.record(Edit::Value {
+            number,
+            from: (old, parameter.to_wire(old)),
+            to: (new, wire),
+        });
+    }
+    put(controls, number, (new, wire), sent);
+    enable_moved(controls, number, new);
+}
+
+/// Sets a value as shown and queues it as sent.
+fn put(controls: &mut Controls, number: u16, (value, wire): (i16, u16), sent: &mut Vec<Sent>) {
+    controls.arrive(number);
+    controls.values.insert(number, value);
     controls.touched.insert(number, Instant::now());
-    sent.push(Sent::Parameter(number, parameter.to_wire(new)));
+    sent.push(Sent::Parameter(number, wire));
+}
+
+/// Notes the amount a disabled modulation gets back, or that it isn't one.
+fn set_disabled(controls: &mut Controls, number: u16, to: Option<i16>) {
+    let from = match to {
+        Some(amount) => controls.disabled.insert(number, amount),
+        None => controls.disabled.remove(&number),
+    };
+    if from != to {
+        controls.history.record(Edit::Disabled { number, from, to });
+    }
+}
+
+/// A modulation turned up again, or given another source or destination, is no
+/// longer the one that was disabled.
+fn enable_moved(controls: &mut Controls, number: u16, new: i16) {
+    use p12_core::modulation::{End, paths};
+
+    if controls.disabled.is_empty() {
+        return;
+    }
+    let layer = controls.layer();
+    for path in paths() {
+        let amount = path.amount.number_in(layer);
+        let moved = [path.source, path.destination]
+            .iter()
+            .any(|end| matches!(end, End::Chosen(p) if p.number_in(layer) == number));
+        if moved || (amount == number && new != 0) {
+            set_disabled(controls, amount, None);
+        }
+    }
+}
+
+/// Ctrl+Z, or with Shift or as Ctrl+Y the other way: whether it is redo.
+fn step_key(ui: &Ui, controls: &Controls) -> Option<bool> {
+    // A text field or a dialog has its own use for them.
+    let elsewhere = ui
+        .ctx()
+        .memory(|m| m.focused().is_some() || m.top_modal_layer().is_some());
+    if elsewhere || controls.typing.is_some() {
+        return None;
+    }
+    ui.input_mut(|i| {
+        let command = Modifiers::COMMAND;
+        // With Shift first: plain Ctrl+Z also matches it.
+        if i.consume_key(command | Modifiers::SHIFT, Key::Z) || i.consume_key(command, Key::Y) {
+            Some(true)
+        } else {
+            i.consume_key(command, Key::Z).then_some(false)
+        }
+    })
+}
+
+/// Takes back the last step, or does again the one last taken back.
+fn step(controls: &mut Controls, redo: bool, sent: &mut Vec<Sent>) {
+    let edits = if redo {
+        controls.history.redo()
+    } else {
+        controls.history.undo()
+    };
+    let Some(mut edits) = edits else { return };
+    if !redo {
+        edits.reverse();
+    }
+    for edit in edits {
+        match edit {
+            Edit::Value { number, from, to } => {
+                put(controls, number, if redo { to } else { from }, sent);
+            }
+            Edit::Pattern { layer, from, to } => {
+                let pattern = if redo { to } else { from };
+                controls.pattern.set(layer, pattern, sent);
+            }
+            Edit::Disabled { number, from, to } => {
+                match if redo { to } else { from } {
+                    Some(amount) => controls.disabled.insert(number, amount),
+                    None => controls.disabled.remove(&number),
+                };
+            }
+        }
+    }
 }
 
 /// One parameter with its name: a switch, a list or a knob.
@@ -767,6 +911,7 @@ fn dial(
         at: pointing_of(controls, amount).unwrap_or(0.0),
         range: (amount.min, amount.max),
         colour: sources::colour(m.source, p),
+        off: m.off,
         // Set back when another source is being looked at.
         faded: controls.focus.is_some_and(|source| source != m.source),
         others: list
@@ -842,11 +987,11 @@ fn dial(
     match now.filter(|_| turned.on_ring) {
         Some(m) => {
             let amount = turned.amount.or(m.amount);
-            let text = format!(
-                "{} {}",
-                modulation::short_name(m.source),
-                modulation::signed(amount)
-            );
+            let amount = match m.off.filter(|_| turned.amount.is_none()) {
+                Some(_) => "off".into(),
+                None => modulation::signed(amount),
+            };
+            let text = format!("{} {amount}", modulation::short_name(m.source));
             RichText::new(text).color(sources::colour(m.source, p))
         }
         None => {
@@ -864,6 +1009,8 @@ struct Ring {
     range: (i16, i16),
     /// The source's.
     colour: Color32,
+    /// The amount it gets back, if disabled.
+    off: Option<i16>,
     faded: bool,
     /// The colours of the others that modulate the knob.
     others: Vec<Color32>,
@@ -1016,6 +1163,15 @@ fn knob(
             let top = PI * 1.5;
             let to = top + PI * 0.75 * amount.map_or(ring.at, f32::from) / FULL_AMOUNT;
             painter.add(arc(top, to, around, Stroke::new(BAND, colour)));
+            // Dots up to where a disabled one comes back to.
+            if let Some(off) = ring.off.filter(|_| amount.is_none()) {
+                let turn = PI * 0.75 * f32::from(off) / FULL_AMOUNT;
+                let dots = (turn.abs() * around / 5.0).round().max(1.0) as usize;
+                for i in 1..=dots {
+                    let at = top + turn * i as f32 / dots as f32;
+                    painter.circle_filled(point(at, around), 1.5, colour);
+                }
+            }
             let grip = if on_ring { 4.5 } else { 3.5 };
             painter.circle_filled(point(to, around), grip, colour);
             // A dot in the gap below for each of the others.

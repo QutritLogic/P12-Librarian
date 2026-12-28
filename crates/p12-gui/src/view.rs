@@ -465,6 +465,24 @@ impl App {
                     self.start_save_sound();
                 }
             }
+            let ready = self.connected && !self.controls.is_stale();
+            for (text, redo, tip) in [
+                (
+                    "Undo",
+                    false,
+                    "Take back the last change on this page (Ctrl+Z)",
+                ),
+                ("Redo", true, "Do it again (Ctrl+Shift+Z)"),
+            ] {
+                let can = if redo {
+                    self.controls.can_redo()
+                } else {
+                    self.controls.can_undo()
+                };
+                if style::add_button(ui, ready && can, egui::Button::new(text), tip).clicked() {
+                    self.controls.ask_step(redo);
+                }
+            }
             let note = if self.controls.section == control::Section::Global {
                 "These are the synth's own settings: they change at once and stay changed."
             } else {

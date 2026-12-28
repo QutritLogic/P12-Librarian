@@ -418,6 +418,15 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
             ),
             &p,
         );
+        let off = app.controls.disabled();
+        if off > 0 {
+            let which = if off == 1 {
+                "1 modulation is disabled and is".to_string()
+            } else {
+                format!("{off} modulations are disabled and are")
+            };
+            style::note(ui, format!("{which} saved at no amount."), &p);
+        }
         if let Some(problem) = &problem {
             style::problem(ui, problem, &p);
         }

@@ -5,7 +5,7 @@ use eframe::egui::{self, RichText, Stroke, Ui};
 use p12_core::modulation::{self, End, Path, SLOTS};
 use p12_core::param::Parameter;
 
-use super::{Controls, Sent, change, value_of};
+use super::{Controls, Sent, change, set_disabled, value_of};
 use crate::style;
 use crate::themes::Palette;
 
@@ -16,6 +16,8 @@ pub struct Modulation {
     pub source: i16,
     pub destination: i16,
     pub amount: Option<i16>,
+    /// The amount it gets back, if disabled.
+    pub off: Option<i16>,
 }
 
 fn end(controls: &Controls, end: End) -> Option<i16> {
@@ -46,7 +48,8 @@ pub fn on(controls: &Controls, parameter: &Parameter) -> Vec<Modulation> {
         let destination = end(controls, path.destination).filter(|d| destinations.contains(d))?;
         let amount = value_of(controls, path.amount);
         // The LFOs' and envelopes' own paths do nothing at no amount.
-        if index >= SLOTS && amount.unwrap_or(0) == 0 && chosen != Some(&index) {
+        let off = disabled(controls, index);
+        if index >= SLOTS && amount.unwrap_or(0) == 0 && off.is_none() && chosen != Some(&index) {
             return None;
         }
         Some(Modulation {
@@ -54,6 +57,7 @@ pub fn on(controls: &Controls, parameter: &Parameter) -> Vec<Modulation> {
             source,
             destination,
             amount,
+            off,
         })
     };
     modulation::paths()
@@ -89,7 +93,8 @@ pub fn assignments(controls: &Controls) -> Vec<Assignment> {
     let found = |(index, path): (usize, &Path)| {
         let source = end(controls, path.source).filter(|&s| s != 0)?;
         let destination = end(controls, path.destination).filter(|&d| d != 0)?;
-        if index >= SLOTS && value_of(controls, path.amount).unwrap_or(0) == 0 {
+        let amount = value_of(controls, path.amount).unwrap_or(0);
+        if index >= SLOTS && amount == 0 && disabled(controls, index).is_none() {
             return None;
         }
         let shown = p12_core::param::parameters().iter().any(|p| {
@@ -106,6 +111,26 @@ pub fn assignments(controls: &Controls) -> Vec<Assignment> {
         .enumerate()
         .filter_map(found)
         .collect()
+}
+
+/// The amount a disabled modulation gets back.
+pub fn disabled(controls: &Controls, index: usize) -> Option<i16> {
+    let amount = modulation::paths()[index].amount;
+    let number = amount.number_in(controls.layer());
+    let was = controls.disabled.get(&number).copied()?;
+    (value_of(controls, amount) == Some(0)).then_some(was)
+}
+
+/// Disables a modulation, or enables one that is: its amount is taken to none,
+/// and given back.
+pub fn toggle(controls: &mut Controls, index: usize, sent: &mut Vec<Sent>) {
+    let amount = modulation::paths()[index].amount;
+    if let Some(was) = disabled(controls, index) {
+        change(controls, amount, Some(was), sent);
+    } else if let Some(was) = value_of(controls, amount).filter(|&a| a != 0) {
+        change(controls, amount, Some(0), sent);
+        set_disabled(controls, amount.number_in(controls.layer()), Some(was));
+    }
 }
 
 /// A matrix slot nothing uses, or else one that leads nowhere.
@@ -174,6 +199,8 @@ pub fn remove(controls: &mut Controls, index: usize, sent: &mut Vec<Sent>) {
     if index < SLOTS {
         change(controls, path.amount, Some(0), sent);
     }
+    // A fixed one's amount was already at none if it was disabled.
+    set_disabled(controls, path.amount.number_in(controls.layer()), None);
     controls.chosen.retain(|_, &mut chosen| chosen != index);
 }
 
@@ -237,10 +264,13 @@ fn whereabouts(modulation: &Modulation, parameter: &Parameter) -> String {
 
 /// How a modulation is described: "LFO 1  +40  (slot 3)".
 pub fn line(modulation: &Modulation, parameter: &Parameter) -> String {
+    let amount = match modulation.off {
+        Some(was) => format!("off, {} when enabled", signed(Some(was))),
+        None => signed(modulation.amount),
+    };
     format!(
-        "{}  {}  {}",
+        "{}  {amount}  {}",
         source_name(modulation.source),
-        signed(modulation.amount),
         whereabouts(modulation, parameter)
     )
 }
@@ -295,6 +325,15 @@ pub fn menu(
                 let key = key(controls, parameter);
                 controls.chosen.insert(key, modulation.path);
                 change(controls, amount, Some(value), sent);
+            }
+            let (text, tip) = match modulation.off {
+                Some(_) => ("Enable", "Give it its amount back"),
+                None => ("Disable", "Take its amount to none for now"),
+            };
+            let can = modulation.off.is_some() || value != 0;
+            let button = ui.add_enabled(can, egui::Button::new(text).small());
+            if button.on_hover_text(tip).clicked() {
+                toggle(controls, modulation.path, sent);
             }
             if ui.small_button("Remove").clicked() {
                 remove(controls, modulation.path, sent);

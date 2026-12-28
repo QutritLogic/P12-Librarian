@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, Key, Modifiers, Pos2, Rect, RichText, Sense, Stroke,
+    self, Align2, Color32, CursorIcon, Key, Modifiers, Pos2, Rect, RichText, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, ecolor::Hsva, epaint::CubicBezierShape,
 };
 use p12_core::modulation as paths;
@@ -148,11 +148,12 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                         (text, p.danger)
                     }
                     None => {
-                        let cable = matches!(controls.pinned, Some((_, End::Knob(_))));
-                        let hint = if cable {
-                            "Delete removes it."
-                        } else {
-                            "Drag onto a knob."
+                        let hint = match controls.pinned {
+                            Some((_, End::Knob(_))) if controls.pinned_off => {
+                                "D enables, Del removes."
+                            }
+                            Some((_, End::Knob(_))) => "D disables, Del removes.",
+                            _ => "Drag onto a knob.",
                         };
                         (hint.into(), p.muted)
                     }
@@ -242,6 +243,8 @@ struct Cable {
     shared: bool,
     /// The knob is scrolled out of view.
     away: bool,
+    /// Disabled, and so drawn dotted.
+    off: bool,
 }
 
 /// The cables to the knobs on this tab, and to the tabs with the others.
@@ -251,7 +254,10 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
     let mut found = HashSet::new();
     for jack in &drawn.knobs {
         let own = paths::destinations(jack.parameter).first().copied();
-        for modulation in modulation::on(controls, jack.parameter) {
+        let mut on = modulation::on(controls, jack.parameter);
+        // One cable for a source and knob: that of a working one, if any.
+        on.sort_by_key(|m| m.off.is_some());
+        for modulation in on {
             let Some(&from) = drawn.chips.get(&modulation.source) else {
                 continue;
             };
@@ -271,6 +277,7 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
                 path: Some(modulation.path),
                 shared: own != Some(modulation.destination),
                 away: away.is_some(),
+                off: modulation.off.is_some(),
             });
         }
     }
@@ -290,6 +297,11 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
                 continue;
             };
             let key = (assignment.source, End::Tab(section));
+            let off = modulation::disabled(controls, assignment.path).is_some();
+            // Dotted only if everything it stands for is disabled.
+            if let Some(cable) = cables.iter_mut().find(|cable| cable.key == key) {
+                cable.off &= off;
+            }
             if found.insert(key) {
                 cables.push(Cable {
                     key,
@@ -298,6 +310,7 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
                     path: None,
                     shared: false,
                     away: false,
+                    off,
                 });
             }
         }
@@ -362,13 +375,19 @@ fn distance(curve: [Pos2; 4], at: Pos2) -> f32 {
 }
 
 /// A cable with a plug at each end.
-fn draw(painter: &egui::Painter, curve: [Pos2; 4], width: f32, colour: Color32) {
-    painter.add(CubicBezierShape::from_points_stroke(
+fn draw(painter: &egui::Painter, curve: [Pos2; 4], width: f32, colour: Color32, dotted: bool) {
+    let shape = CubicBezierShape::from_points_stroke(
         curve,
         false,
         Color32::TRANSPARENT,
         Stroke::new(width, colour),
-    ));
+    );
+    if dotted {
+        let points: Vec<Pos2> = (0..=64).map(|i| shape.sample(i as f32 / 64.0)).collect();
+        painter.extend(Shape::dotted_line(&points, colour, 9.0, width * 0.65));
+    } else {
+        painter.add(shape);
+    }
     painter.circle_filled(curve[0], width + 1.0, colour);
     painter.circle_filled(curve[3], width + 1.0, colour);
 }
@@ -412,8 +431,9 @@ fn clicked(ui: &Ui, controls: &mut Controls, curves: &[(Cable, [Pos2; 4])]) {
     }
 }
 
-/// Delete or Backspace ends the modulation of the cable that was clicked.
-fn deleted(
+/// Delete or Backspace ends the modulation of the cable that was clicked, and
+/// D disables or enables it.
+fn cable_keys(
     ui: &Ui,
     controls: &mut Controls,
     curves: &[(Cable, [Pos2; 4])],
@@ -434,12 +454,20 @@ fn deleted(
     let Some(path) = cable.path.filter(|_| !elsewhere) else {
         return;
     };
-    if ui.input_mut(|i| {
-        i.consume_key(Modifiers::NONE, Key::Delete)
-            || i.consume_key(Modifiers::NONE, Key::Backspace)
-    }) {
+    let (delete, disable) = ui.input_mut(|i| {
+        let mut pressed = |key| i.consume_key(Modifiers::NONE, key);
+        (
+            pressed(Key::Delete) || pressed(Key::Backspace),
+            pressed(Key::D),
+        )
+    });
+    if delete {
         modulation::remove(controls, path, sent);
         controls.pinned = None;
+    } else if disable {
+        modulation::toggle(controls, path, sent);
+    }
+    if delete || disable {
         ui.ctx().request_repaint();
     }
 }
@@ -469,6 +497,7 @@ pub fn cables(
             path: None,
             shared: false,
             away: false,
+            off: false,
         });
     }
 
@@ -495,8 +524,11 @@ pub fn cables(
         ui.ctx().request_repaint();
     }
     clicked(ui, controls, &curves);
+    controls.pinned_off = curves
+        .iter()
+        .any(|(cable, _)| cable.off && controls.pinned == Some(cable.key));
     if ready && dragging.is_none() {
-        deleted(ui, controls, &curves, sent);
+        cable_keys(ui, controls, &curves, sent);
     }
 
     let drawn = &controls.drawn;
@@ -538,7 +570,7 @@ pub fn cables(
             opacity *= 0.5;
         }
         let colour = colour(cable.key.0, p).gamma_multiply(opacity);
-        draw(ui.painter(), *curve, width, colour);
+        draw(ui.painter(), *curve, width, colour, cable.off);
         if full {
             // Ring what it goes to.
             let stroke = Stroke::new(1.5, colour);
@@ -622,8 +654,18 @@ mod tests {
         sent
     }
 
+    fn typed(key: Key, modifiers: Modifiers) -> Vec<egui::Event> {
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }]
+    }
+
     #[test]
-    fn delete_ends_the_modulation_of_the_clicked_cable() {
+    fn the_clicked_cable_can_be_disabled_and_deleted_and_both_taken_back() {
         let knob = param::find("osc1.shape-mod").unwrap();
         let mut controls = Controls::default();
         controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
@@ -632,6 +674,10 @@ mod tests {
         }
         let lfo = paths::source("LFO 1");
         dropped(&mut controls, knob, lfo, &mut Vec::new());
+        let amount = paths::paths()[0].amount;
+        controls.values.insert(amount.number, 40);
+        // What led up to here isn't part of the test.
+        controls.history = Default::default();
         controls.cables = true;
         controls.section = section_of(knob).unwrap();
 
@@ -674,17 +720,34 @@ mod tests {
         frame(&ctx, &mut controls, vec![button(false)]);
         assert_eq!(controls.pinned, Some(key));
 
-        let press = egui::Event::Key {
-            key: Key::Delete,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        };
-        let sent = frame(&ctx, &mut controls, vec![press]);
+        let value = |controls: &Controls| controls.values[&amount.number];
+        let none = Modifiers::NONE;
+        let ctrl = Modifiers::COMMAND;
+
+        let sent = frame(&ctx, &mut controls, typed(Key::D, none));
+        assert_eq!((value(&controls), controls.disabled()), (0, 1));
+        assert_eq!(modulation::assignments(&controls).len(), 1);
+        assert_eq!(sent.len(), 1);
+        frame(&ctx, &mut controls, typed(Key::D, none));
+        assert_eq!((value(&controls), controls.disabled()), (40, 0));
+        frame(&ctx, &mut controls, typed(Key::Z, ctrl));
+        assert_eq!((value(&controls), controls.disabled()), (0, 1));
+
+        let sent = frame(&ctx, &mut controls, typed(Key::Delete, none));
         assert!(modulation::assignments(&controls).is_empty());
-        assert_eq!(controls.pinned, None);
+        assert_eq!((controls.pinned, controls.disabled()), (None, 0));
         assert!(!sent.is_empty(), "nothing went to the synth");
+
+        // Back disabled, as it was when deleted; then enabled, then gone again.
+        let sent = frame(&ctx, &mut controls, typed(Key::Z, ctrl));
+        assert_eq!(modulation::assignments(&controls).len(), 1);
+        assert_eq!(controls.disabled(), 1);
+        assert!(!sent.is_empty(), "nothing went to the synth");
+        frame(&ctx, &mut controls, typed(Key::Z, ctrl));
+        assert_eq!((value(&controls), controls.disabled()), (40, 0));
+        frame(&ctx, &mut controls, typed(Key::Z, ctrl | Modifiers::SHIFT));
+        frame(&ctx, &mut controls, typed(Key::Z, ctrl | Modifiers::SHIFT));
+        assert!(modulation::assignments(&controls).is_empty());
     }
 
     #[test]
