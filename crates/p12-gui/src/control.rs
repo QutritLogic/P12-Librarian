@@ -1,6 +1,6 @@
 //! The Controls page: every parameter of `p12_core::param` as a knob, switch or
-//! list, grouped as on the synth's panel, for Layer A or B; and the
-//! arpeggiator's pattern.
+//! list, grouped as on the synth's panel, for Layer A or B; the arpeggiator's
+//! pattern; and the Global settings.
 
 use std::collections::HashMap;
 use std::f32::consts::PI;
@@ -10,7 +10,7 @@ use eframe::egui::{
     self, Align, Id, Layout, Pos2, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
 };
 use p12_core::param::{self, Layer, Parameter};
-use p12_core::{Program, arp, nrpn};
+use p12_core::{Program, arp, global, nrpn};
 
 use crate::style;
 use crate::themes::Palette;
@@ -39,10 +39,11 @@ pub enum Section {
     Matrix,
     Voice,
     Pattern,
+    Global,
 }
 
 impl Section {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Oscillators,
         Self::Filter,
         Self::Envelopes,
@@ -51,6 +52,7 @@ impl Section {
         Self::Matrix,
         Self::Voice,
         Self::Pattern,
+        Self::Global,
     ];
 
     fn title(self) -> &'static str {
@@ -63,6 +65,7 @@ impl Section {
             Self::Matrix => "Mod matrix",
             Self::Voice => "Unison & arp",
             Self::Pattern => "Arp pattern",
+            Self::Global => "Global",
         }
     }
 
@@ -114,8 +117,8 @@ impl Section {
                 ("Split and stack", &["split."]),
                 ("Arpeggiator", &["arp."]),
             ]),
-            // Not parameters; see `pattern`.
-            Self::Pattern => Vec::new(),
+            // Not sound parameters; see `pattern` and `globals`.
+            Self::Pattern | Self::Global => Vec::new(),
         }
     }
 }
@@ -146,10 +149,11 @@ impl Controls {
         self.layer.unwrap_or(Layer::A)
     }
 
-    /// Forgets the values, when another program takes over the edit buffer.
+    /// Forgets the sound's values, when another program takes over the edit
+    /// buffer. The Global settings stay.
     pub fn forget(&mut self) {
-        self.values.clear();
-        self.touched.clear();
+        self.values.retain(|&n, _| n >= global::NRPN);
+        self.touched.retain(|&n, _| n >= global::NRPN);
         self.asked = false;
         self.pattern.forget();
     }
@@ -187,15 +191,32 @@ impl Controls {
         self.pattern.load(sound);
     }
 
+    /// Shows the synth's Global settings.
+    pub fn load_globals(&mut self, dump: &[u8]) {
+        for setting in global::settings() {
+            if self.held(setting.number) {
+                continue;
+            }
+            let value = dump
+                .get(global::index(setting))
+                .and_then(|&b| setting.from_wire(b.into()));
+            match value {
+                Some(value) => self.values.insert(setting.number, value),
+                None => self.values.remove(&setting.number),
+            };
+        }
+    }
+
     /// Takes in a change made on the synth.
     pub fn received(&mut self, change: nrpn::Change) {
         if let Some(place) = arp::place(change.number) {
             self.pattern.received(place, change.value);
             return;
         }
-        let Some((parameter, _)) = param::by_number(change.number) else {
-            return;
-        };
+        let found = param::by_number(change.number)
+            .map(|(parameter, _)| parameter)
+            .or_else(|| global::by_number(change.number));
+        let Some(parameter) = found else { return };
         let held = self.held(change.number);
         if let Some(value) = parameter.from_wire(change.value).filter(|_| !held) {
             self.values.insert(change.number, value);
@@ -215,10 +236,15 @@ pub enum Sent {
 /// A parameter's name within its panel, e.g. "Shape mod".
 fn label(parameter: &Parameter) -> String {
     let last = parameter.name.rsplit('.').next().unwrap_or(&parameter.name);
+    let last = last.strip_prefix("global.").unwrap_or(last);
     match last {
         "fm" | "am" | "lpf" | "hpf" | "bpm" => last.to_uppercase(),
         "fm-mode" => "FM mode".into(),
-        _ => shown(last),
+        "pedal1" => "Pedal 1".into(),
+        "pedal2" => "Pedal 2".into(),
+        _ => shown(last)
+            .replace("Midi", "MIDI")
+            .replace("Sysex", "SysEx"),
     }
 }
 
@@ -266,6 +292,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                 match controls.section {
                     Section::Matrix => return matrix(ui, controls, p, &mut sent),
                     Section::Pattern => return pattern::show(ui, controls, p, &mut sent),
+                    Section::Global => return globals(ui, controls, p, &mut sent),
                     _ => {}
                 }
                 for (title, prefixes) in controls.section.panels() {
@@ -295,6 +322,36 @@ fn panel(ui: &mut Ui, p: &Palette, content: impl FnOnce(&mut Ui)) {
             ui.set_width(ui.available_width());
             content(ui);
         });
+}
+
+/// The Global settings' panels: a title and the dump positions in it.
+const GLOBAL_PANELS: [(&str, &[usize]); 3] = [
+    ("Tuning and sound", &[0, 1, 12, 13]),
+    ("MIDI", &[2, 24, 3, 4, 5, 11, 6, 7, 8, 9, 10]),
+    ("Keyboard and pedals", &[20, 18, 19, 14, 15, 16, 17]),
+];
+
+fn globals(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent>) {
+    for (title, positions) in GLOBAL_PANELS {
+        panel(ui, p, |ui| {
+            ui.label(RichText::new(title).font(style::bold(style::BODY)));
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
+                for &position in positions {
+                    let number = global::NRPN + position as u16;
+                    let Some(setting) = global::by_number(number) else {
+                        continue;
+                    };
+                    let open = !global::cuts_connection(setting);
+                    ui.add_enabled_ui(open, |ui| cell(ui, controls, setting, p, sent));
+                }
+            });
+        });
+    }
+    ui.label(style::muted(
+        "The greyed settings could cut the app off from the synth; change them on its panel.",
+        p,
+    ));
 }
 
 /// The mod matrix as a table: source, amount and destination for each slot.
@@ -589,7 +646,33 @@ mod tests {
     }
 
     #[test]
+    fn every_global_setting_is_on_the_page_once() {
+        let mut shown: Vec<usize> = GLOBAL_PANELS.iter().flat_map(|(_, p)| p.to_vec()).collect();
+        shown.sort_unstable();
+        let all: Vec<usize> = global::settings().iter().map(global::index).collect();
+        assert_eq!(shown, all);
+    }
+
+    #[test]
+    fn global_settings_outlive_the_sound() {
+        let channel = global::by_number(1026).unwrap();
+        let mut dump = [0; 26];
+        dump[2] = 5;
+        let mut controls = Controls::default();
+        controls.load_globals(&dump);
+        controls.forget();
+        assert_eq!(value_of(&controls, channel), Some(5));
+        controls.received(nrpn::Change {
+            channel: 1,
+            number: 1026,
+            value: 3,
+        });
+        assert_eq!(value_of(&controls, channel), Some(3));
+    }
+
+    #[test]
     fn labels_read_well() {
+        assert_eq!(label(global::by_number(1026).unwrap()), "MIDI channel");
         assert_eq!(label(param::find("osc1.shape-mod").unwrap()), "Shape mod");
         assert_eq!(label(param::find("osc1.fm").unwrap()), "FM");
         assert_eq!(shown("red-noise"), "Red noise");

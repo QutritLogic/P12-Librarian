@@ -20,7 +20,7 @@ use p12_core::sysex::{
     os_version_text,
 };
 use p12_core::syx::{self, Entry};
-use p12_core::{Location, Message, Program, arp, name, nrpn, parse_selection};
+use p12_core::{Location, Message, Program, arp, global, name, nrpn, parse_selection};
 use p12_midi::{FromSynth, Synth};
 
 use crate::paths;
@@ -72,6 +72,8 @@ struct Reports {
     selected: Option<Location>,
     /// The edit buffer, as last read for the Controls page.
     sound: Option<Program>,
+    /// The Global parameter dump, read along with it.
+    globals: Option<Vec<u8>>,
     /// How many times another program has taken over the edit buffer.
     generation: u64,
     /// Another program took over the edit buffer.
@@ -98,7 +100,8 @@ enum Outgoing {
 impl Outbox {
     /// Drops what was for a sound that has been replaced.
     fn clear(&mut self) {
-        self.queued.clear();
+        // Global settings aren't part of the sound.
+        self.queued.retain(|&n, _| n >= global::NRPN);
         self.patterns = Default::default();
     }
 
@@ -152,9 +155,6 @@ impl MidiSetup {
         }
     }
 }
-
-/// The first Global parameter's NRPN number.
-const GLOBAL_NRPN: u16 = 1024;
 
 #[derive(Clone, Copy)]
 struct SoundingNote {
@@ -503,10 +503,12 @@ impl Backend {
                     reports.sound = None;
                     reports.changes.clear();
                 }
-                FromSynth::Changed(change) => match change.number.checked_sub(GLOBAL_NRPN) {
-                    Some(index) => lock(&setup).set(index.into(), change.value),
-                    None => lock(&reports).changes.push(change),
-                },
+                FromSynth::Changed(change) => {
+                    if let Some(index) = change.number.checked_sub(global::NRPN) {
+                        lock(&setup).set(index.into(), change.value);
+                    }
+                    lock(&reports).changes.push(change);
+                }
             }
             ctx.request_repaint();
         };
@@ -548,16 +550,19 @@ impl Backend {
         )
     }
 
-    /// Reads the sound being edited on the synth, for `take_sound`. Returns at
-    /// once; an audition note keeps sounding.
+    /// Reads the sound being edited on the synth and the Global settings, for
+    /// `take_sound` and `take_globals`. Returns at once; an audition note keeps
+    /// sounding.
     pub fn read_sound(self: &Arc<Self>) {
         let backend = Arc::clone(self);
         thread::spawn(move || {
             let generation = lock(&backend.reports).generation;
-            let sound = lock(&backend.synth)
-                .as_mut()
-                .and_then(|synth| synth.fetch_edit_buffer().ok());
+            let (sound, globals) = match lock(&backend.synth).as_mut() {
+                Some(synth) => (synth.fetch_edit_buffer().ok(), synth.fetch_globals().ok()),
+                None => (None, None),
+            };
             let mut reports = lock(&backend.reports);
+            reports.globals = globals;
             // Not if another program was selected meanwhile.
             if reports.generation == generation {
                 reports.sound = sound;
@@ -568,6 +573,10 @@ impl Backend {
 
     pub fn take_sound(&self) -> Option<Program> {
         lock(&self.reports).sound.take()
+    }
+
+    pub fn take_globals(&self) -> Option<Vec<u8>> {
+        lock(&self.reports).globals.take()
     }
 
     pub fn midi_setup(&self) -> MidiSetup {
@@ -613,7 +622,14 @@ impl Backend {
                 };
                 // A failure means the synth is gone, which the port watch reports.
                 let _ = match next {
-                    Outgoing::Parameter(number, value) => synth.send_nrpn(channel, number, value),
+                    Outgoing::Parameter(number, value) => {
+                        let sent = synth.send_nrpn(channel, number, value);
+                        // Later changes go by the new channel or setting.
+                        if let Some(index) = number.checked_sub(global::NRPN) {
+                            lock(&backend.setup).set(index.into(), value);
+                        }
+                        sent
+                    }
                     Outgoing::Pattern(layer, pattern) => {
                         synth.fetch_edit_buffer().and_then(|mut sound| {
                             sound.set_arp_pattern(layer, &pattern);

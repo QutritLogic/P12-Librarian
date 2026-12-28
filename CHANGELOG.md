@@ -24,6 +24,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   the synth show on it.
 - An arpeggiator pattern editor on the Controls page: draw the notes, set velocities and rests,
   and add or remove steps.
+- The synth's Global settings on the Controls page. Those that could cut the connection are
+  shown but can't be changed there.
 
 ## [2.2.0] - 2026-12-28
 

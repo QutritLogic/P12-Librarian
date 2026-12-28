@@ -875,6 +875,12 @@ The #ui[Arp pattern] tab shows the notes the synth plays when the arpeggiator's 
 
 Adding or removing steps sends the whole sound back to the synth, since the number of steps can't be sent on its own.
 
+== Global settings <globals>
+
+The #ui[Global] tab shows the synth's own settings, such as tuning, MIDI channel and pedal functions. A change takes
+effect at once and stays, whichever sound is selected. The greyed settings could stop the app and the synth from
+hearing each other, so change those on the synth.
+
 #warning[
   The changes replace the sound currently being edited. Save any unsaved edits on the synth first.
 ]

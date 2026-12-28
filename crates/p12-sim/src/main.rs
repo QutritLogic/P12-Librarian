@@ -21,7 +21,7 @@ use p12_core::location::{BANKS, bank_name};
 use p12_core::nrpn;
 use p12_core::param::{self, Layer};
 use p12_core::syx::{self, Entry};
-use p12_core::{Location, Message, Program, arp};
+use p12_core::{Location, Message, Program, arp, global};
 
 /// A simulated Prophet 12 on virtual MIDI ports, for testing P12 Librarian
 /// without the synth. Start it, then start the app: it connects by itself.
@@ -60,6 +60,7 @@ struct Synth {
     programs: BTreeMap<Location, Program>,
     edit_buffer: Program,
     writes: usize,
+    globals: Vec<u8>,
 }
 
 // ───────────────────────────── Generated programs ─────────────────────────────
@@ -210,8 +211,26 @@ fn typed_knob(line: &str) -> Option<[[u8; 3]; 4]> {
     ))
 }
 
+/// Takes in a parameter change, to the sound or to a Global setting.
+fn apply(synth: &mut Synth, change: nrpn::Change) {
+    let Some(index) = change.number.checked_sub(global::NRPN) else {
+        synth.edit_buffer.apply_nrpn(change.number, change.value);
+        return;
+    };
+    let byte = synth.globals.get_mut(usize::from(index));
+    if let (Some(byte), Ok(value)) = (byte, u8::try_from(change.value)) {
+        *byte = value;
+    }
+}
+
 /// What a received parameter change says, e.g. "Layer A lpf.frequency = 80".
 fn change_text(change: nrpn::Change) -> String {
+    if let Some(setting) = global::by_number(change.number) {
+        let value = setting
+            .from_wire(change.value)
+            .map_or_else(|| change.value.to_string(), |v| setting.describe(v));
+        return format!("{} = {value}", setting.name);
+    }
     if let Some(place) = arp::place(change.number) {
         let what = if place.velocity { "velocity" } else { "note" };
         return format!(
@@ -266,7 +285,7 @@ fn answer(synth: &mut Synth, cli: &Cli, bytes: &[u8]) -> Option<Message> {
         }
         Message::RequestGlobals => {
             println!("Global parameters requested");
-            Some(Message::GlobalsDump(globals()))
+            Some(Message::GlobalsDump(synth.globals.clone()))
         }
         Message::ProgramDump { location, program } => {
             synth.writes += 1;
@@ -326,6 +345,7 @@ fn run(cli: Cli) -> Result<()> {
         programs,
         edit_buffer,
         writes: 0,
+        globals: globals(),
     };
 
     // The simulator's output is the app's input, and the other way round.
@@ -378,7 +398,7 @@ fn run(cli: Cli) -> Result<()> {
     let mut current = Location::new(0, 0).expect("valid");
     for event in incoming {
         match event {
-            Event::Changed(change) => synth.edit_buffer.apply_nrpn(change.number, change.value),
+            Event::Changed(change) => apply(&mut synth, change),
             Event::Sysex(bytes) => {
                 if let Some(reply) = answer(&mut synth, &cli, &bytes) {
                     std::thread::sleep(Duration::from_millis(cli.delay_ms));
@@ -480,7 +500,8 @@ mod tests {
         };
         assert_eq!(change_text(change(602, 80)), "Layer B lpf.frequency = 80");
         assert_eq!(change_text(change(98, 24)), "Layer A feedback.tuning = 24");
-        assert!(change_text(change(1048, 1)).contains("not a sound parameter"));
+        assert_eq!(change_text(change(1048, 1)), "global.program-change = on");
+        assert!(change_text(change(900, 1)).contains("not a sound parameter"));
     }
 
     #[test]
@@ -492,6 +513,7 @@ mod tests {
             programs,
             edit_buffer,
             writes: 0,
+            globals: globals(),
         };
         let ask = |synth: &mut Synth, m: Message| answer(synth, &cli, &m.to_bytes());
 

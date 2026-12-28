@@ -300,6 +300,9 @@ impl App {
         if let Some(sound) = self.backend.take_sound() {
             self.controls.load(&sound);
         }
+        if let Some(globals) = self.backend.take_globals() {
+            self.controls.load_globals(&globals);
+        }
         for change in changes {
             self.controls.received(change);
         }

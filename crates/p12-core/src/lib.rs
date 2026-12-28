@@ -5,6 +5,7 @@
 //! Formats follow the *Prophet 12 Operation Manual v1.1*, Appendix D (p.86–89).
 
 pub mod arp;
+pub mod global;
 pub mod location;
 pub mod name;
 pub mod nrpn;

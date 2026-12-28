@@ -457,13 +457,12 @@ impl App {
             if style::add_button(ui, self.connected, button, tip).clicked() {
                 self.controls.read_again();
             }
-            ui.label(
-                style::muted(
-                    "These change the sound being edited on the synth; nothing is stored.",
-                    &p,
-                )
-                .size(style::SMALL),
-            );
+            let note = if self.controls.section == control::Section::Global {
+                "These are the synth's own settings: they change at once and stay changed."
+            } else {
+                "These change the sound being edited on the synth; nothing is stored."
+            };
+            ui.label(style::muted(note, &p).size(style::SMALL));
         });
         let ready = self.connected && setup.receives_nrpn;
         for sent in control::show(ui, &mut self.controls, &p, ready) {
