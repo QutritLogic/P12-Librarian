@@ -109,6 +109,8 @@ pub struct Settings {
     /// Whether the Controls page's knobs move to a new sound's values rather
     /// than jump.
     pub smooth_knobs: bool,
+    /// Whether the Controls page draws cables from the modulation sources.
+    pub cables: bool,
 }
 
 impl Default for Settings {
@@ -125,6 +127,7 @@ impl Default for Settings {
             recent_files: Vec::new(),
             rearrange: Rearrange::Swap,
             smooth_knobs: true,
+            cables: false,
         }
     }
 }

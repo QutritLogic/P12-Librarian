@@ -27,6 +27,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Modulation can be assigned on the knobs: right-click one to choose a source, which takes a
   free slot of the mod matrix, then drag the ring around the knob, or Ctrl-drag the knob, to set
   the amount.
+- A bar of modulation sources on the Controls page: drag one onto a knob to assign it, holding it
+  over a tab to get there, or click it to have the rings show and set its amounts. Each source has
+  its own colour, and cables from the sources to what they modulate can be switched on.
 - Values can be typed on the Controls page: click the number under a knob. A modulation's amount
   can be typed in the knob's right-click menu.
 - The Controls page's knobs move smoothly to the values of a newly selected sound. This can be

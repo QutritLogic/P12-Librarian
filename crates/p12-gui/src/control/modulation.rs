@@ -63,12 +63,49 @@ pub fn on(controls: &Controls, parameter: &Parameter) -> Vec<Modulation> {
         .collect()
 }
 
-/// Which of `list` the ring sets: the one chosen, or else the first.
+/// Which of `list` the ring sets: one from the source clicked in the bar, or
+/// else the one chosen for the knob, or else the first.
 pub fn active(controls: &Controls, parameter: &Parameter, list: &[Modulation]) -> Option<usize> {
     let chosen = controls.chosen.get(&key(controls, parameter));
+    let picked = |m: &Modulation| chosen == Some(&m.path);
+    let focused = |m: &Modulation| controls.focus == Some(m.source);
     list.iter()
-        .position(|m| chosen == Some(&m.path))
+        .position(|m| focused(m) && picked(m))
+        .or_else(|| list.iter().position(focused))
+        .or_else(|| list.iter().position(picked))
         .or((!list.is_empty()).then_some(0))
+}
+
+/// Something modulated, whether or not its knob is on the page.
+pub struct Assignment {
+    /// Its place in `modulation::paths`.
+    pub path: usize,
+    pub source: i16,
+    pub destination: i16,
+}
+
+/// Everything modulated on the layer shown that some knob shows.
+pub fn assignments(controls: &Controls) -> Vec<Assignment> {
+    let found = |(index, path): (usize, &Path)| {
+        let source = end(controls, path.source).filter(|&s| s != 0)?;
+        let destination = end(controls, path.destination).filter(|&d| d != 0)?;
+        if index >= SLOTS && value_of(controls, path.amount).unwrap_or(0) == 0 {
+            return None;
+        }
+        let shown = p12_core::param::parameters().iter().any(|p| {
+            p.number != path.amount.number && modulation::destinations(p).contains(&destination)
+        });
+        shown.then_some(Assignment {
+            path: index,
+            source,
+            destination,
+        })
+    };
+    modulation::paths()
+        .iter()
+        .enumerate()
+        .filter_map(found)
+        .collect()
 }
 
 /// A matrix slot nothing uses, or else one that leads nowhere.
@@ -117,6 +154,9 @@ pub fn add(
         }
     };
     controls.chosen.insert(key(controls, parameter), index);
+    if controls.focus.is_some() {
+        controls.focus = Some(source);
+    }
     true
 }
 
@@ -232,6 +272,7 @@ pub fn menu(
             {
                 let key = key(controls, parameter);
                 controls.chosen.insert(key, modulation.path);
+                controls.focus = None;
                 ui.close();
             }
             let amount = modulation::paths()[modulation.path].amount;

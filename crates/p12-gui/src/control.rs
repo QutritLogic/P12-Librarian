@@ -7,8 +7,8 @@ use std::f32::consts::PI;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Id, Layout, PointerButton, Popup, PopupCloseBehavior, Pos2, RichText, Sense,
-    Shape, Stroke, Ui, Vec2, epaint::CircleShape,
+    self, Align, Color32, Id, Layout, PointerButton, Popup, PopupCloseBehavior, Pos2, RichText,
+    Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
 };
 use p12_core::param::{self, Layer, Parameter};
 use p12_core::{Program, arp, global, nrpn};
@@ -18,6 +18,7 @@ use crate::themes::Palette;
 
 mod modulation;
 mod pattern;
+mod sources;
 
 /// How long the synth's own report of a parameter is ignored after it was
 /// changed here, so a knob being turned doesn't jump back.
@@ -39,8 +40,11 @@ const LIST_CELL: Vec2 = Vec2::new(170.0, 98.0);
 /// The most either way an amount can be.
 const FULL_AMOUNT: f32 = 127.0;
 
+/// How long a source held over a tab takes to open it.
+const HOVER: Duration = Duration::from_millis(400);
+
 /// A tab of the page.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Section {
     #[default]
     Oscillators,
@@ -172,6 +176,15 @@ pub struct Controls {
     chosen: HashMap<u16, usize>,
     /// The NRPN number whose value is being typed, and what has been.
     typing: Option<(u16, String)>,
+    /// The source clicked in the bar, whose amounts the rings set.
+    focus: Option<i16>,
+    /// Whether cables are drawn from the sources to what they modulate.
+    pub cables: bool,
+    /// When a source was last dropped with every slot in use.
+    notice: Option<Instant>,
+    /// The tab a dragged source is held over, and since when.
+    held_over: Option<(Section, Instant)>,
+    drawn: sources::Drawn,
 }
 
 impl Controls {
@@ -323,6 +336,17 @@ impl Controls {
     }
 }
 
+/// The tab a parameter's knob is on.
+fn section_of(parameter: &Parameter) -> Option<Section> {
+    Section::ALL.into_iter().find(|section| {
+        section.panels().iter().any(|(_, prefixes)| {
+            prefixes
+                .iter()
+                .any(|prefix| parameter.name.starts_with(prefix.as_str()))
+        })
+    })
+}
+
 /// A change made on the page, to be sent.
 #[derive(Debug, PartialEq)]
 pub enum Sent {
@@ -370,6 +394,9 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         _ => controls.glide = None,
     }
     ui.spacing_mut().item_spacing.y = 8.0;
+    controls.drawn = sources::Drawn::default();
+    let dragged = sources::dragged(ui.ctx());
+    let mut over = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         for (layer, name) in [(Layer::A, "Layer A"), (Layer::B, "Layer B")] {
@@ -384,16 +411,62 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         for section in Section::ALL {
             let on = controls.section == section;
             let text = RichText::new(section.title()).color(if on { p.on_accent } else { p.text });
-            if ui.add(style::toggle(text, on, p)).clicked() {
+            let response = ui.add(style::toggle(text, on, p));
+            controls
+                .drawn
+                .tabs
+                .insert(section, response.rect.center_bottom());
+            if dragged.is_some() && response.contains_pointer() {
+                over = Some(section);
+            }
+            if response.clicked() {
                 controls.section = section;
                 controls.typing = None;
             }
         }
     });
+    // A source held over a tab opens it, to be dropped there.
+    controls.held_over = over.map(|section| match controls.held_over {
+        Some((held, since)) if held == section => (held, since),
+        _ => (section, Instant::now()),
+    });
+    if let Some((section, since)) = controls.held_over {
+        if since.elapsed() >= HOVER {
+            controls.section = section;
+        }
+        ui.ctx().request_repaint();
+    }
+    // The Global settings aren't part of the sound.
+    if controls.section != Section::Global {
+        egui::Panel::bottom("sources")
+            .frame(egui::Frame::NONE)
+            .show_separator_line(false)
+            .show(ui, |ui| sources::bar(ui, controls, p, ready));
+    }
     egui::ScrollArea::vertical()
         .id_salt(("controls", controls.section.title()))
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            let view = ui.clip_rect();
+            controls.drawn.view = Some(view);
+            // A source held near the top or bottom scrolls.
+            if dragged.is_some()
+                && let Some(at) = ui.ctx().pointer_interact_pos()
+                && view.contains(at)
+            {
+                const EDGE: f32 = 30.0;
+                let by = if at.y < view.top() + EDGE {
+                    8.0
+                } else if at.y > view.bottom() - EDGE {
+                    -8.0
+                } else {
+                    0.0
+                };
+                if by != 0.0 {
+                    ui.scroll_with_delta(Vec2::new(0.0, by));
+                    ui.ctx().request_repaint();
+                }
+            }
             ui.add_enabled_ui(ready, |ui| {
                 match controls.section {
                     Section::Matrix => return matrix(ui, controls, p, &mut sent),
@@ -414,6 +487,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                 }
             });
         });
+    sources::cables(ui, controls, p);
     // Nothing made from the previous sound is sent to the new one.
     if controls.stale {
         sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
@@ -552,6 +626,11 @@ fn cell(
             if parameter.number >= global::NRPN && global::cuts_connection(parameter) {
                 ui.disable();
             }
+            if sources::dragged(ui.ctx()).is_some()
+                && p12_core::modulation::destinations(parameter).is_empty()
+            {
+                ui.multiply_opacity(0.3);
+            }
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(RichText::new(label(parameter)).size(style::SMALL));
             if is_switch {
@@ -674,10 +753,45 @@ fn dial(
         value: m.amount.unwrap_or(0),
         at: pointing_of(controls, amount).unwrap_or(0.0),
         range: (amount.min, amount.max),
-        others: list.len() - 1,
+        colour: sources::colour(m.source, p),
+        // Set back when another source is being looked at.
+        faded: controls.focus.is_some_and(|source| source != m.source),
+        others: list
+            .iter()
+            .filter(|other| other.path != m.path)
+            .map(|other| sources::colour(other.source, p))
+            .collect(),
     });
     let can = !p12_core::modulation::destinations(parameter).is_empty();
     let turned = knob(ui, parameter, value, at, (can, ring), p, size);
+
+    if can {
+        let response = &turned.response;
+        let rect = response.rect;
+        controls.drawn.knobs.push(sources::Jack {
+            parameter,
+            at: Pos2::new(rect.center().x, rect.center().y + size / 2.0),
+        });
+        if response.contains_pointer() {
+            controls.drawn.hovered_knob = Some(parameter.number);
+        }
+        // While a source is dragged, the knobs that can take it light up.
+        if let Some(source) = sources::dragged(ui.ctx())
+            && ui.is_enabled()
+        {
+            let colour = sources::colour(source, p);
+            let radius = size / 2.0 + 9.0;
+            if response.contains_pointer() {
+                let fill = colour.gamma_multiply(0.25);
+                ui.painter().circle_filled(rect.center(), radius, fill);
+            }
+            ui.painter()
+                .circle_stroke(rect.center(), radius, Stroke::new(1.5, colour));
+            if let Some(source) = response.dnd_release_payload::<sources::Dragged>() {
+                sources::dropped(controls, parameter, source.0, sent);
+            }
+        }
+    }
 
     change(controls, parameter, turned.value, sent);
     if let (Some((modulation, amount)), Some(new)) = (amount, turned.amount) {
@@ -718,7 +832,7 @@ fn dial(
                 modulation::short_name(m.source),
                 modulation::signed(amount)
             );
-            RichText::new(text).color(p.ok)
+            RichText::new(text).color(sources::colour(m.source, p))
         }
         None => {
             let shown = turned.value.or(at.map(|v| v.round() as i16));
@@ -733,8 +847,11 @@ struct Ring {
     /// Where it is drawn, which differs while it moves to a new sound's.
     at: f32,
     range: (i16, i16),
-    /// How many more modulate the knob.
-    others: usize,
+    /// The source's.
+    colour: Color32,
+    faded: bool,
+    /// The colours of the others that modulate the knob.
+    others: Vec<Color32>,
 }
 
 struct Turned {
@@ -878,17 +995,20 @@ fn knob(
             painter.add(arc(PI * 0.75, PI * 2.25, around, Stroke::new(width, track)));
         }
         if let Some(ring) = &ring {
+            let colour = ring
+                .colour
+                .gamma_multiply(if ring.faded { 0.3 } else { 1.0 });
             let top = PI * 1.5;
             let to = top + PI * 0.75 * amount.map_or(ring.at, f32::from) / FULL_AMOUNT;
-            painter.add(arc(top, to, around, Stroke::new(BAND, p.ok)));
+            painter.add(arc(top, to, around, Stroke::new(BAND, colour)));
             let grip = if on_ring { 4.5 } else { 3.5 };
-            painter.circle_filled(point(to, around), grip, p.ok);
+            painter.circle_filled(point(to, around), grip, colour);
             // A dot in the gap below for each of the others.
-            let others = ring.others.min(5);
-            for i in 0..others {
-                let across = (i as f32 - (others - 1) as f32 / 2.0) * 6.0;
+            let shown = ring.others.len().min(5);
+            for (i, &colour) in ring.others.iter().take(shown).enumerate() {
+                let across = (i as f32 - (shown - 1) as f32 / 2.0) * 6.0;
                 let below = Pos2::new(centre.x + across, centre.y + around - 2.0);
-                painter.circle_filled(below, 2.0, p.ok);
+                painter.circle_filled(below, 2.0, colour);
             }
         }
     }

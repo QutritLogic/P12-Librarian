@@ -473,11 +473,16 @@ impl App {
             ui.label(style::muted(note, &p).size(style::SMALL));
         });
         let ready = self.connected && setup.receives_nrpn;
+        self.controls.cables = self.settings.cables;
         for sent in control::show(ui, &mut self.controls, &p, ready) {
             match sent {
                 Sent::Parameter(number, value) => self.backend.set_parameter(number, value),
                 Sent::Pattern(layer, pattern) => self.backend.set_pattern(layer, pattern),
             }
+        }
+        if self.controls.cables != self.settings.cables {
+            let cables = self.controls.cables;
+            self.update_settings(|s| s.cables = cables);
         }
     }
 

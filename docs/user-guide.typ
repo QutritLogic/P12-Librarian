@@ -868,6 +868,15 @@ the ring sets, or to remove one. Some knobs can also be reached through a destin
 _Osc All Shape Mod_, which the menu offers beside their own. With all 16 slots in use, no new source can be
 added. The ring shows the amount as set, not how far the sound will move.
 
+The bar along the bottom holds every source. Drag one onto a knob to assign it: the knobs that can take it light
+up, and holding the source over a tab opens that tab. Each source has its own colour, used for its rings, and the
+number beside its name says how many things it modulates on the layer shown. Click a source to have the rings show
+and set that source's amounts; click it again to let go. Shared destinations, such as _Osc All Shape Mod_, have no
+knob of their own to drop on; choose them in a knob's right-click menu.
+
+#ui[Cables], at the end of the bar, draws a cable from each source to what it modulates, or to the tab where that
+is. Pointing at a source or a knob makes its cables stand out. Thinner ones go through a shared destination.
+
 To type a value, click the number under a knob, type it and press #key("Enter"). #key("Esc") leaves it as it was.
 
 When another sound is selected, the knobs move to its values. To have them jump instead, turn off
