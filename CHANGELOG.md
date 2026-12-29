@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Fixed
+
+- Saving over a `.syx` list or the settings no longer destroys the old file if the save fails
+  part way.
+
 ## [2.2.0] - 2026-12-28
 
 The Prophet 12 pane follows the program selected on the synth.

@@ -19,8 +19,8 @@ use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program, name, parse_selection};
 use p12_midi::Synth;
 
-use crate::paths;
 use crate::settings::Audition;
+use crate::{files, paths};
 
 /// Pause after each write so the synth can store the program (tested with OS 1.x).
 const WRITE_SETTLE: Duration = Duration::from_millis(150);
@@ -220,7 +220,8 @@ fn write_syx(path: &Path, messages: &[Message]) -> CmdResult<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir).map_err(|e| format!("Creating {}: {e}", dir.display()))?;
     }
-    fs::write(path, syx::encode(messages)).map_err(|e| format!("Writing {}: {e}", path.display()))
+    files::write(path, &syx::encode(messages))
+        .map_err(|e| format!("Writing {}: {e}", path.display()))
 }
 
 /// A new backup file name, `<prefix>-<YYYYMMDD-HHMMSS>.syx`, with `-2`, `-3`…
