@@ -37,7 +37,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The cables can be made thicker: Cable thickness in Preferences, 100 to 300 %.
 - Undo and Redo on the Controls page (Ctrl+Z, Ctrl+Shift+Z).
 - Clicking an LFO or envelope in the Controls page's source bar shows its settings above the bar,
-  with a picture of an envelope whose points can be dragged. Its panel is outlined in its colour.
+  with a picture of an envelope whose points can be dragged. Its panel is outlined in its colour, and scrolled into view
+  on its own tab.
 - Values can be typed on the Controls page: click the number under a knob. A modulation's amount
   can be typed in the knob's right-click menu.
 - The Controls page's knobs move smoothly to the values of a newly selected sound. This can be

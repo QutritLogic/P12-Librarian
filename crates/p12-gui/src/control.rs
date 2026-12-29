@@ -191,6 +191,8 @@ pub struct Controls {
     focus: Option<i16>,
     /// The LFO or envelope clicked there, whose settings are above the bar.
     opened: Option<i16>,
+    /// It was just clicked, so its panel on the page is to be scrolled into view.
+    reveal: bool,
     /// Whether cables are drawn from the sources to what they modulate.
     pub cables: bool,
     /// How thick they are, times the usual; less than that counts as it.
@@ -585,6 +587,8 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                 }
                 ui.ctx().request_repaint();
             }
+            // Only for the page shown at the click.
+            let reveal = std::mem::take(&mut controls.reveal);
             ui.add_enabled_ui(ready, |ui| {
                 match controls.section {
                     Section::Matrix => return matrix(ui, controls, p, &mut sent),
@@ -598,7 +602,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                 });
                 for (title, prefixes) in controls.section.panels() {
                     let edge = opened.as_ref().filter(|(t, _)| *t == title);
-                    edged_panel(ui, p, edge.map(|&(_, colour)| colour), |ui| {
+                    let shown = edged_panel(ui, p, edge.map(|&(_, colour)| colour), |ui| {
                         ui.label(RichText::new(title).font(style::bold(style::BODY)));
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
@@ -607,6 +611,9 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                             }
                         });
                     });
+                    if reveal && edge.is_some() {
+                        shown.scroll_to_me(None);
+                    }
                 }
             });
         });
@@ -687,7 +694,12 @@ fn panel(ui: &mut Ui, p: &Palette, content: impl FnOnce(&mut Ui)) {
 }
 
 /// A panel, outlined in a source's colour if it has that source's settings.
-fn edged_panel(ui: &mut Ui, p: &Palette, edge: Option<Color32>, content: impl FnOnce(&mut Ui)) {
+fn edged_panel(
+    ui: &mut Ui,
+    p: &Palette,
+    edge: Option<Color32>,
+    content: impl FnOnce(&mut Ui),
+) -> egui::Response {
     let stroke = edge.map_or(Stroke::new(1.0, p.border), |c| Stroke::new(2.0, c));
     egui::Frame::new()
         .fill(p.surface)
@@ -698,7 +710,8 @@ fn edged_panel(ui: &mut Ui, p: &Palette, edge: Option<Color32>, content: impl Fn
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             content(ui);
-        });
+        })
+        .response
 }
 
 /// The Global settings' panels: a title and the dump positions in it.

@@ -232,6 +232,7 @@ fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Pale
     if response.clicked() {
         controls.focus = (!focused).then_some(source);
         controls.opened = controls.focus.filter(|&s| settings(s).is_some());
+        controls.reveal = controls.opened.is_some();
     }
 }
 
@@ -772,9 +773,19 @@ mod tests {
         controls: &mut Controls,
         events: Vec<egui::Event>,
     ) -> Vec<super::super::Sent> {
+        frame_of_height(ctx, controls, events, 800.0)
+    }
+
+    /// The same in a window of another height.
+    fn frame_of_height(
+        ctx: &egui::Context,
+        controls: &mut Controls,
+        events: Vec<egui::Event>,
+        height: f32,
+    ) -> Vec<super::super::Sent> {
         let palette = Palette::built_in("system", true).expect("built-in theme");
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, height))),
             events,
             ..Default::default()
         };
@@ -861,6 +872,56 @@ mod tests {
         frame(&ctx, &mut controls, Vec::new());
         assert!(controls.swings.is_empty());
         assert_eq!(controls.pinned, None);
+    }
+
+    #[test]
+    fn a_clicked_lfo_is_scrolled_into_view_on_its_tab() {
+        let mut controls = Controls::default();
+        controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
+        controls.section = Section::Lfos;
+
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::style::fonts(
+            crate::settings::Font::Fira,
+            None,
+            false,
+        ));
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        crate::style::apply(&ctx, &palette);
+        // Too low for all four LFOs.
+        let frame = |ctx: &egui::Context, controls: &mut Controls, events| {
+            frame_of_height(ctx, controls, events, 600.0)
+        };
+        for _ in 0..3 {
+            frame(&ctx, &mut controls, Vec::new());
+        }
+
+        let knob = param::find("lfo4.frequency").unwrap().number;
+        let shown = |controls: &Controls| {
+            let view = controls.drawn.view.expect("the page");
+            let mut knobs = controls.drawn.knobs.iter();
+            let jack = knobs.find(|j| j.parameter.number == knob);
+            view.contains(jack.expect("LFO 4’s knob").centre)
+        };
+        assert!(!shown(&controls), "it starts below the page");
+
+        let lfo = paths::source("LFO 4");
+        let at = controls.drawn.chips[&lfo] + Vec2::new(0.0, 8.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut controls, vec![button(true)]);
+        frame(&ctx, &mut controls, vec![button(false)]);
+        assert_eq!(controls.opened, Some(lfo));
+        // The page scrolls smoothly.
+        for _ in 0..120 {
+            frame(&ctx, &mut controls, Vec::new());
+        }
+        assert!(shown(&controls));
     }
 
     #[test]

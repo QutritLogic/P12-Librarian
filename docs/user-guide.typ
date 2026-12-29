@@ -895,7 +895,7 @@ and rings them. Clicking a source keeps its cables. #ui[Cables], at the end of t
 faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them all thicker); click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go, or press
 #key("Delete") or #key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it.
 Thinner cables go through a shared destination.
-The panel of the LFO or envelope clicked is outlined in its colour, above the bar or on its own tab.
+The panel of the LFO or envelope clicked is outlined in its colour, above the bar or on its own tab, where the page also scrolls to it.
 Cables pass behind an LFO's or envelope's settings above the bar, only faintly seen across them, and the Mod matrix
 tab shows none.
 
