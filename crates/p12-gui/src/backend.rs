@@ -240,16 +240,27 @@ fn split_path(dir: &Path, name: &str, data: &[u8], saved: &BTreeSet<PathBuf>) ->
 }
 
 /// A new backup file name, `<prefix>-<YYYYMMDD-HHMMSS>.syx`, with `-2`, `-3`…
-/// added if a backup was already made in the same second.
+/// added if a backup was already made in the same second. The numbers run
+/// across all kinds of backup, so they give the order within that second.
 fn unique_backup_file(dir: &Path, prefix: &str) -> PathBuf {
-    let stamp = timestamp();
-    let mut path = dir.join(format!("{prefix}-{stamp}.syx"));
-    let mut n = 2;
-    while path.exists() {
-        path = dir.join(format!("{prefix}-{stamp}-{n}.syx"));
-        n += 1;
+    backup_file(dir, prefix, &timestamp())
+}
+
+fn backup_file(dir: &Path, prefix: &str, stamp: &str) -> PathBuf {
+    let last = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            name.contains(stamp).then(|| parse_backup_name(&name))?
+        })
+        .map(|(_, _, number)| number)
+        .max();
+    match last {
+        Some(n) => dir.join(format!("{prefix}-{stamp}-{}.syx", n + 1)),
+        None => dir.join(format!("{prefix}-{stamp}.syx")),
     }
-    path
 }
 
 /// The Prophet 12 programs in a .syx file, and how many other messages it has.
@@ -939,9 +950,9 @@ const BACKUP_KINDS: [(&str, &str); 7] = [
     ("before-restore", "Restore"),
 ];
 
-/// The kind and time of a backup from its file name, or None if the file
-/// isn't an automatic backup.
-fn parse_backup_name(file_name: &str) -> Option<(&'static str, String)> {
+/// The kind, time and number within that second of a backup from its file
+/// name, or None if the file isn't an automatic backup.
+fn parse_backup_name(file_name: &str) -> Option<(&'static str, String, u32)> {
     let stem = file_name.strip_suffix(".syx")?;
     let (kind, rest) = BACKUP_KINDS.iter().find_map(|(prefix, kind)| {
         let rest = stem.strip_prefix(prefix)?.strip_prefix('-')?;
@@ -954,6 +965,10 @@ fn parse_backup_name(file_name: &str) -> Option<(&'static str, String)> {
     if !digits(date) || !digits(time) || rest.as_bytes().get(8) != Some(&b'-') {
         return None;
     }
+    let number = rest
+        .get(15..)
+        .and_then(|s| s.strip_prefix('-')?.parse().ok())
+        .unwrap_or(1);
     Some((
         kind,
         format!(
@@ -965,6 +980,7 @@ fn parse_backup_name(file_name: &str) -> Option<(&'static str, String)> {
             &time[2..4],
             &time[4..6]
         ),
+        number,
     ))
 }
 
@@ -986,12 +1002,15 @@ pub fn list_restore_points() -> CmdResult<Vec<RestorePoint>> {
     let Ok(entries) = fs::read_dir(&dir) else {
         return Ok(Vec::new()); // no backups made yet
     };
-    let mut points: Vec<RestorePoint> = entries
+    let mut points: Vec<_> = entries
         .filter_map(|entry| {
             let path = entry.ok()?.path();
-            let (kind, time) = parse_backup_name(path.file_name()?.to_str()?)?;
+            let (kind, time, number) = parse_backup_name(path.file_name()?.to_str()?)?;
+            // Tells apart backups of different kinds that 2.2.0 and earlier
+            // made in the same second, which share a number.
+            let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
             let programs = backup_programs(&path).ok()?;
-            (!programs.is_empty()).then(|| RestorePoint {
+            let point = RestorePoint {
                 path: path.display().to_string(),
                 kind,
                 time,
@@ -1002,11 +1021,12 @@ pub fn list_restore_points() -> CmdResult<Vec<RestorePoint>> {
                         name: program.name(),
                     })
                     .collect(),
-            })
+            };
+            (!programs.is_empty()).then_some(((point.time.clone(), number, modified), point))
         })
         .collect();
-    points.sort_by(|a, b| (&b.time, &b.path).cmp(&(&a.time, &a.path)));
-    Ok(points)
+    points.sort_by(|(a, x), (b, y)| (b, &y.path).cmp(&(a, &x.path)));
+    Ok(points.into_iter().map(|(_, point)| point).collect())
 }
 
 /// Checks that `path` is an automatic backup in the backup folder, so nothing
@@ -1098,22 +1118,40 @@ mod tests {
     fn parses_backup_names() {
         assert_eq!(
             parse_backup_name("before-rename-20261008-210232.syx"),
-            Some(("Rename", "2026-10-08 21:02:32".to_string()))
+            Some(("Rename", "2026-10-08 21:02:32".to_string(), 1))
         );
         assert_eq!(
             parse_backup_name("before-layer-b-20261008-213831-2.syx"),
-            Some(("Layer B copy", "2026-10-08 21:38:31".to_string()))
+            Some(("Layer B copy", "2026-10-08 21:38:31".to_string(), 2))
         );
         assert_eq!(
             parse_backup_name("before-swap-20261010-120000.syx"),
-            Some(("Swap", "2026-10-10 12:00:00".to_string()))
+            Some(("Swap", "2026-10-10 12:00:00".to_string(), 1))
         );
         assert_eq!(
             parse_backup_name("before-move-20261023-120000.syx"),
-            Some(("Move", "2026-10-23 12:00:00".to_string()))
+            Some(("Move", "2026-10-23 12:00:00".to_string(), 1))
         );
         assert_eq!(parse_backup_name("Test.syx"), None);
         assert_eq!(parse_backup_name("before-write-2026.syx"), None);
         assert_eq!(parse_backup_name("before-write-20261008-213831.txt"), None);
+    }
+
+    #[test]
+    fn backups_of_one_second_are_numbered_in_order() {
+        let dir = files::test_dir("backup-numbers");
+        let stamp = "20261229-120000";
+        let next = |prefix| {
+            let path = backup_file(&dir, prefix, stamp);
+            fs::write(&path, "").unwrap();
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        assert_eq!(next("before-write"), format!("before-write-{stamp}.syx"));
+        assert_eq!(next("before-swap"), format!("before-swap-{stamp}-2.syx"));
+        assert_eq!(next("before-write"), format!("before-write-{stamp}-3.syx"));
+        // Deleting an earlier one doesn't hand its number out again.
+        fs::remove_file(dir.join(format!("before-swap-{stamp}-2.syx"))).unwrap();
+        assert_eq!(next("before-move"), format!("before-move-{stamp}-4.syx"));
+        fs::remove_dir_all(dir).unwrap();
     }
 }

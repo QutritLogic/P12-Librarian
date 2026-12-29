@@ -20,6 +20,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   part way.
 - "Save as separate files" no longer overwrites files. Patches with the same slot and name, or
   a different file already in the folder, get a number: `U1-05 Name (2).syx`.
+- Restore points made within the same second are listed in the order they were made.
 
 ## [2.2.0] - 2026-12-28
 
