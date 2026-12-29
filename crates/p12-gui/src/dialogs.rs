@@ -1093,7 +1093,8 @@ fn restore(ctx: &egui::Context, app: &mut App, state: &mut RestoreState) -> bool
                                                 rect.left_top() + Vec2::new(10.0, 24.0),
                                                 Align2::LEFT_TOP,
                                                 format!(
-                                                    "Before {} · {}",
+                                                    "{}Before {} · {}",
+                                                    if point.damaged { "Damaged · " } else { "" },
                                                     point.kind.to_lowercase(),
                                                     point_summary(point)
                                                 ),
@@ -1117,6 +1118,18 @@ fn restore(ctx: &egui::Context, app: &mut App, state: &mut RestoreState) -> bool
                             ui.set_height(height);
                             ui.spacing_mut().item_spacing.y = 8.0;
                             let slots = &point.slots;
+                            let count = plan::count(slots.len(), "slot", "slots");
+                            let mut table_height = height - 80.0;
+                            if point.damaged {
+                                style::problem(
+                                    ui,
+                                    format!(
+                                        "This file is damaged: only {count} can be read. Open it in the File pane to write back the patches you want.",
+                                    ),
+                                    &p,
+                                );
+                                table_height -= 48.0;
+                            }
                             list_table(
                                 ui,
                                 &p,
@@ -1126,7 +1139,7 @@ fn restore(ctx: &egui::Context, app: &mut App, state: &mut RestoreState) -> bool
                                     headings: &["Slot", "Saved", "On the synth now"],
                                 },
                                 slots.len(),
-                                height - 80.0,
+                                table_height,
                                 |ui, i, w| {
                                     let slot = &slots[i];
                                     let now = app
@@ -1145,15 +1158,16 @@ fn restore(ctx: &egui::Context, app: &mut App, state: &mut RestoreState) -> bool
                             );
                             ui.with_layout(Layout::right_to_left(Align::Max), |ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
-                                let count = plan::count(slots.len(), "slot", "slots");
-                                let tip = if app.connected {
+                                let tip = if point.damaged {
+                                    "This restore point is damaged".into()
+                                } else if app.connected {
                                     format!("Write these {count} back to the synth")
                                 } else {
                                     "Connect to the Prophet 12 first".into()
                                 };
                                 if add_button(
                                     ui,
-                                    app.connected,
+                                    app.connected && !point.damaged,
                                     button(format!("Restore {count}"), true, &p),
                                     &tip,
                                 )
@@ -2663,7 +2677,8 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
                     if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         save = true;
                     }
-                    if response.has_focus()
+                    // Esc has already taken the focus from the field when this is reached.
+                    if (response.has_focus() || response.lost_focus())
                         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
                     {
                         cancel = true;
