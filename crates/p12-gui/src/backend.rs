@@ -753,6 +753,8 @@ impl Backend {
         let backend = Arc::clone(self);
         thread::spawn(move || {
             loop {
+                // Of the sound that the changes taken next were made for.
+                let generation = lock(&backend.reports).generation;
                 let next = {
                     let mut outbox = lock(&backend.outbox);
                     let next = outbox.next();
@@ -778,6 +780,10 @@ impl Backend {
                     }
                     Outgoing::Pattern(layer, pattern) => {
                         synth.fetch_edit_buffer().and_then(|mut sound| {
+                            // Another program selected meanwhile keeps its own pattern.
+                            if lock(&backend.reports).generation != generation {
+                                return Ok(());
+                            }
                             sound.set_arp_pattern(layer, &pattern);
                             synth.send_edit_buffer(&sound)
                         })
