@@ -17,6 +17,7 @@ use crate::style;
 use crate::themes::Palette;
 use history::{Edit, History};
 
+pub mod app_lfo;
 mod envelope;
 mod history;
 mod modulation;
@@ -219,6 +220,7 @@ pub struct Controls {
     /// the amount, which is at none meanwhile.
     disabled: HashMap<u16, i16>,
     history: History,
+    pub lfo: app_lfo::State,
     /// Undo, or redo if true, was asked for above the page.
     asked_step: Option<bool>,
 }
@@ -263,6 +265,7 @@ impl Controls {
         self.pinned = None;
         self.disabled.clear();
         self.history.forget_sound();
+        self.lfo.slot = None;
     }
 
     /// Another program took over the edit buffer. The old one stays on the
@@ -377,6 +380,13 @@ impl Controls {
         if glide.is_some() {
             self.glide = glide;
         }
+        // Something else in the LFO's slot, such as a basic patch loaded from
+        // the panel.
+        self.lfo.taken |= self
+            .lfo
+            .expected()
+            .into_iter()
+            .any(|(_, number, value)| !self.held(number) && sound.value(number) != Some(value));
         self.name = Some(sound.name());
         self.name_b = sound.layer_b_name();
         self.pattern.load(sound);
@@ -455,6 +465,14 @@ impl Controls {
             .or_else(|| global::by_number(change.number));
         let Some(parameter) = found else { return };
         let held = self.held(change.number);
+        // Turned on the synth.
+        self.lfo.taken |= self
+            .lfo
+            .expected()
+            .into_iter()
+            .any(|(parameter, number, value)| {
+                number == change.number && parameter.from_wire(change.value) != Some(value)
+            });
         if let Some(value) = parameter.from_wire(change.value).filter(|_| !held) {
             self.values.insert(change.number, value);
             self.arrive(change.number);
@@ -480,6 +498,9 @@ pub enum Sent {
     Parameter(u16, u16),
     /// A pattern with another number of steps.
     Pattern(Layer, arp::Pattern),
+    /// The app's LFO is to start in a slot, or to stop and give it back.
+    LfoStart(crate::lfo::Slot),
+    LfoStop,
 }
 
 /// A parameter's name within its panel, e.g. "Shape mod".
@@ -631,9 +652,21 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                         shown.scroll_to_me(None);
                     }
                 }
+                if controls.section == Section::Lfos {
+                    let on = controls.opened == Some(app_lfo::SOURCE);
+                    let edge = on.then(|| app_lfo::colour(p));
+                    let shown = edged_panel(ui, p, edge, |ui| {
+                        ui.label(RichText::new(app_lfo::NAME).font(style::bold(style::BODY)));
+                        app_lfo::contents(ui, controls, p, ready, &mut sent);
+                    });
+                    if reveal && on {
+                        shown.scroll_to_me(None);
+                    }
+                }
             });
         });
     sources::cables(ui, controls, p, ready, &mut sent);
+    app_lfo::mark(ui, controls, p);
     sources::notice(ui, controls, p);
     // Everything changed while the button is down is one step.
     if !ui.input(|i| i.pointer.any_down()) {
@@ -641,7 +674,11 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
     }
     // Nothing made from the previous sound is sent to the new one.
     if controls.stale {
-        sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
+        sent.retain(|s| match s {
+            Sent::Parameter(number, _) => *number >= global::NRPN,
+            Sent::LfoStop => true,
+            _ => false,
+        });
     }
     sent
 }
@@ -711,6 +748,9 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
                 ui.add_enabled_ui(ready, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
+                        if source == app_lfo::SOURCE {
+                            ui.vertical(|ui| app_lfo::contents(ui, controls, p, ready, sent));
+                        }
                         if knobs {
                             for parameter in in_panel(&prefixes) {
                                 cell(ui, controls, parameter, p, sent);
@@ -810,8 +850,20 @@ fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent
                     ui.label(RichText::new(heading).font(style::bold(style::TABLE)));
                 }
                 ui.end_row();
-                for (slot, prefixes) in Section::Matrix.panels() {
+                for (index, (slot, prefixes)) in Section::Matrix.panels().into_iter().enumerate() {
                     ui.label(style::muted(slot, p));
+                    if controls.lfo.claims(index, controls.layer()) {
+                        let destination = in_panel(&prefixes)
+                            .last()
+                            .and_then(|d| d.values.get(controls.lfo.settings.destination as usize))
+                            .copied()
+                            .unwrap_or_default();
+                        ui.label(app_lfo::NAME);
+                        ui.label(style::muted("moving", p));
+                        ui.label(destination);
+                        ui.end_row();
+                        continue;
+                    }
                     // Source, amount and destination, in the table's order.
                     for parameter in in_panel(&prefixes) {
                         if parameter.values.is_empty() {

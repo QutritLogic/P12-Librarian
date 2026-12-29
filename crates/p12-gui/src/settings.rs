@@ -124,6 +124,8 @@ pub struct Settings {
     pub keyboard_octave: i8,
     /// How hard the panel's keys are played, 1-127.
     pub keyboard_velocity: u8,
+    /// The app's LFO, as last set.
+    pub app_lfo: crate::lfo::Settings,
 }
 
 impl Default for Settings {
@@ -147,6 +149,7 @@ impl Default for Settings {
             keyboard_input: None,
             keyboard_octave: 2,
             keyboard_velocity: 100,
+            app_lfo: crate::lfo::Settings::default(),
         }
     }
 }

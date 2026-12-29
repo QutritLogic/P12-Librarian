@@ -12,7 +12,7 @@ use eframe::egui::{
 use p12_core::modulation as paths;
 use p12_core::param::{self, Parameter};
 
-use super::{Controls, Section, modulation, section_of};
+use super::{Controls, Section, app_lfo, modulation, section_of};
 use crate::style;
 use crate::themes::Palette;
 
@@ -93,6 +93,11 @@ impl Drawn {
             .filter(|panel| cable.key.1 != End::Pointer && !panel.contains(cable.to))
     }
 
+    /// Whether a knob is where it can be seen.
+    pub fn shows(&self, jack: &Jack) -> bool {
+        self.left(jack).is_none()
+    }
+
     /// The part of the page a knob scrolled out of sight has left, if it has.
     fn left(&self, jack: &Jack) -> Option<Rect> {
         self.view
@@ -107,6 +112,9 @@ pub fn dragged(ctx: &egui::Context) -> Option<i16> {
 
 /// A source's colour, the same wherever it is shown.
 pub fn colour(source: i16, p: &Palette) -> Color32 {
+    if source == app_lfo::SOURCE {
+        return app_lfo::colour(p);
+    }
     // As many hues as sources, dealt out along the bar so that neighbours, and
     // the four of a kind, are far apart.
     let sources = GROUPS.iter().copied().flatten();
@@ -121,6 +129,9 @@ pub fn colour(source: i16, p: &Palette) -> Color32 {
 }
 
 fn name(source: i16) -> String {
+    if source == app_lfo::SOURCE {
+        return app_lfo::NAME.into();
+    }
     match modulation::short_name(source).as_str() {
         "AT" => "Aftertouch".into(),
         short => short.into(),
@@ -142,10 +153,15 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                for group in GROUPS {
+                for (at, group) in GROUPS.iter().enumerate() {
                     for source in group.iter().map(|name| paths::source(name)) {
                         let uses = count.get(&source).copied().unwrap_or(0);
                         chip(ui, controls, source, uses, p, ready);
+                    }
+                    // The app's own, after the synth's LFOs.
+                    if at == 1 {
+                        let uses = usize::from(controls.lfo.slot.is_some());
+                        chip(ui, controls, app_lfo::SOURCE, uses, p, ready);
                     }
                     ui.add_space(12.0);
                 }
@@ -204,8 +220,24 @@ fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Pale
             (false, false) => p.surface_2,
         };
         let edge = if uses > 0 { colour } else { p.border };
-        ui.painter()
-            .rect(rect, 4.0, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+        if source == app_lfo::SOURCE {
+            // Dashed: not one of the synth's.
+            ui.painter().rect_filled(rect, 4.0, fill);
+            let inner = rect.shrink(0.5);
+            let corners = [
+                inner.left_top(),
+                inner.right_top(),
+                inner.right_bottom(),
+                inner.left_bottom(),
+                inner.left_top(),
+            ];
+            let stroke = Stroke::new(1.0, if uses > 0 { colour } else { p.muted });
+            ui.painter()
+                .extend(Shape::dashed_line(&corners, stroke, 4.0, 3.0));
+        } else {
+            ui.painter()
+                .rect(rect, 4.0, fill, Stroke::new(1.0, edge), StrokeKind::Inside);
+        }
         let dot = Pos2::new(rect.left() + 12.0, rect.center().y);
         if uses > 0 {
             ui.painter().circle_filled(dot, 8.0, colour);
@@ -239,6 +271,9 @@ fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Pale
 /// An LFO's or envelope's own panel: the tab it is on, its title and the start
 /// of its parameters' names.
 pub fn settings(source: i16) -> Option<(Section, String, Vec<String>)> {
+    if source == app_lfo::SOURCE {
+        return Some((Section::Lfos, app_lfo::NAME.into(), Vec::new()));
+    }
     // In the order the tabs have them.
     let tabs = [
         (Section::Lfos, ["LFO 1", "LFO 2", "LFO 3", "LFO 4"]),
@@ -730,7 +765,13 @@ pub fn dropped(
     let Some(&destination) = paths::destinations(parameter).first() else {
         return;
     };
-    if !modulation::add(controls, parameter, (source, destination), sent) {
+    let taken = if source == app_lfo::SOURCE {
+        controls.lfo.settings.destination = destination;
+        app_lfo::start(controls, sent)
+    } else {
+        modulation::add(controls, parameter, (source, destination), sent)
+    };
+    if !taken {
         controls.notice = Some(Refused {
             when: Instant::now(),
             knob: parameter.number,

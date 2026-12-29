@@ -16,6 +16,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Added
 
+- App LFO: an LFO that runs in the app, on the Controls page. Choose where it goes, or drag it
+  onto a knob. It borrows a free mod matrix slot while it runs and gives it back when stopped.
 - A keyboard panel (Ctrl+K) to play the synth with the mouse or the computer's keys, with
   pitch bend and mod wheel sliders, and Hold to keep notes sounding. Its keys fold away, and Hold carries on. A MIDI keyboard plugged into the computer can be passed
   through to the synth; SysEx, program changes and NRPN from it are left out.

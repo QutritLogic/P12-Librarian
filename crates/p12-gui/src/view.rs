@@ -124,6 +124,7 @@ impl App {
 
     fn menu_bar(&mut self, ui: &mut Ui) {
         let mut chosen = None;
+        let mut app_lfo_off = false;
         let item = |ui: &mut Ui,
                     text: &str,
                     shortcut: &str,
@@ -278,6 +279,18 @@ impl App {
                 {
                     chosen = Some(MenuItem::Keyboard);
                 }
+                // Running, it says so on every page, and stops from here.
+                if self.backend.lfo().is_some() {
+                    ui.add_space(8.0);
+                    let text = RichText::new("App LFO on").color(p.on_accent);
+                    if ui
+                        .add(style::toggle(text, true, &p))
+                        .on_hover_text("The app is moving the sound. Click to stop it")
+                        .clicked()
+                    {
+                        app_lfo_off = true;
+                    }
+                }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.connection_status(ui);
                 });
@@ -285,6 +298,11 @@ impl App {
         });
         if let Some(action) = chosen {
             self.menu_action(action);
+        }
+        if app_lfo_off {
+            self.backend.stop_lfo(true);
+            // The page's values go back with the slot.
+            control::app_lfo::stop(&mut self.controls, &mut Vec::new());
         }
     }
 
@@ -575,11 +593,21 @@ impl App {
         });
         let ready = self.connected && setup.receives_nrpn;
         self.controls.cables = self.settings.cables;
+        self.controls.lfo.settings = self.settings.app_lfo.clamped();
         for sent in control::show(ui, &mut self.controls, &p, ready) {
             match sent {
                 Sent::Parameter(number, value) => self.backend.set_parameter(number, value),
                 Sent::Pattern(layer, pattern) => self.backend.set_pattern(layer, pattern),
+                Sent::LfoStart(slot) => self.backend.start_lfo(slot, self.controls.lfo.settings),
+                Sent::LfoStop => {
+                    self.backend.stop_lfo(true);
+                }
             }
+        }
+        if self.controls.lfo.settings != self.settings.app_lfo {
+            let settings = self.controls.lfo.settings;
+            self.backend.set_lfo(settings);
+            self.update_settings(|s| s.app_lfo = settings);
         }
         if self.controls.cables != self.settings.cables {
             let cables = self.controls.cables;

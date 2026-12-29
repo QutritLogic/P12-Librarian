@@ -14,15 +14,16 @@ use std::thread;
 use std::time::Duration;
 
 use eframe::egui;
-use p12_core::param::Layer;
+use p12_core::param::{self, Layer};
 use p12_core::sysex::{
     GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, GLOBAL_PARAM_SEND, PARAM_NRPN, global_parameter,
     os_version_text,
 };
 use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program, arp, global, name, nrpn, parse_selection};
-use p12_midi::{FromSynth, Synth};
+use p12_midi::{FromSynth, Modulator, Synth};
 
+use crate::lfo;
 use crate::paths;
 use crate::play::{Play, Source};
 use crate::settings::Audition;
@@ -65,6 +66,9 @@ pub struct Backend {
     play: Arc<Mutex<Play>>,
     /// The keyboard plugged into the computer that is listened to.
     keyboard: Mutex<Option<p12_midi::Keyboard>>,
+    /// The app's LFO, while it runs, and what it sends through.
+    lfo: Arc<Mutex<Option<lfo::Running>>>,
+    modulator: Mutex<Option<Modulator>>,
     cancel: AtomicBool,
     /// The audition note that is still sounding, if any.
     sounding: Mutex<Option<SoundingNote>>,
@@ -90,6 +94,9 @@ struct Reports {
     /// The edit buffer, as read again by `poll_sound`.
     polled: Option<Program>,
     changes: Vec<nrpn::Change>,
+    /// The slot the app's LFO had when a program was selected on the synth, and
+    /// the program, to put that slot back as stored.
+    lfo_lost: Option<(lfo::Slot, Location)>,
 }
 
 /// Parameter changes to send: only the latest value of each.
@@ -413,6 +420,8 @@ impl Backend {
             library: Mutex::new(Library::default()),
             play: Arc::default(),
             keyboard: Mutex::new(None),
+            lfo: Arc::default(),
+            modulator: Mutex::new(None),
             cancel: AtomicBool::new(false),
             sounding: Mutex::new(None),
             note_generation: AtomicU64::new(0),
@@ -457,6 +466,8 @@ impl Backend {
 
     /// Closes the connection, stopping any audition note first.
     fn close_synth(&self) {
+        self.stop_lfo(true);
+        *lock(&self.modulator) = None;
         lock(&self.play).disconnect();
         let mut guard = lock(&self.synth);
         if let Some(synth) = guard.as_mut() {
@@ -507,11 +518,17 @@ impl Backend {
         let outbox = Arc::clone(&self.outbox);
         let setup = Arc::clone(&self.setup);
         let ctx = self.ctx.clone();
+        let lfo = Arc::clone(&self.lfo);
         let listener = move |event| {
             match event {
                 FromSynth::Selected(location) => {
                     lock(&outbox).clear();
+                    // Its slot is another sound's now.
+                    let lost = lock(&lfo).take().map(lfo::Running::stop);
                     let mut reports = lock(&reports);
+                    if let Some(slot) = lost {
+                        reports.lfo_lost = Some((slot, location));
+                    }
                     reports.selected = Some(location);
                     reports.replaced = true;
                     reports.generation += 1;
@@ -543,6 +560,7 @@ impl Backend {
             }
         }
         *lock(&self.setup) = setup;
+        *lock(&self.modulator) = Some(synth.modulator());
         let player = synth.player();
         lock(&self.play).connect(Box::new(move |message| {
             // A synth that has gone is noticed by the watch on its ports.
@@ -554,6 +572,87 @@ impl Backend {
 
     pub fn disconnect(&self) {
         self.close_synth();
+    }
+
+    /// Sends a parameter of the sound past whatever else the synth is doing.
+    fn modulator(&self) -> Option<impl FnMut(u16, u16) -> bool + Send + 'static + use<>> {
+        let modulator = lock(&self.modulator).clone()?;
+        let channel = lock(&self.setup).channel;
+        Some(move |number, value| modulator.send_nrpn(channel, number, value).is_ok())
+    }
+
+    /// Starts the app's LFO in a slot, in place of one running.
+    pub fn start_lfo(&self, slot: lfo::Slot, settings: lfo::Settings) {
+        self.stop_lfo(true);
+        if let Some(send) = self.modulator() {
+            *lock(&self.lfo) = lfo::Running::start(send, slot, settings);
+        }
+    }
+
+    pub fn set_lfo(&self, settings: lfo::Settings) {
+        if let Some(running) = lock(&self.lfo).as_ref() {
+            running.set(settings);
+        }
+    }
+
+    /// Stops the LFO and, if `restore`, gives its slot back as it was. Not to be
+    /// restored if something else has put another sound or setting there.
+    pub fn stop_lfo(&self, restore: bool) -> Option<(lfo::Slot, lfo::Settings)> {
+        let running = lock(&self.lfo).take()?;
+        let settings = running.settings();
+        let slot = running.stop();
+        if restore && let Some(mut send) = self.modulator() {
+            // The source first, so that it stops modulating before its amount
+            // goes back.
+            for (number, value) in slot.before {
+                send(number, value);
+            }
+        }
+        Some((slot, settings))
+    }
+
+    /// The slot of the running LFO, and where in its cycle it is.
+    pub fn lfo(&self) -> Option<(lfo::Slot, f32)> {
+        lock(&self.lfo).as_ref().map(|r| (r.slot(), r.phase()))
+    }
+
+    /// Runs `job` with the LFO stopped and its slot given back, so that the
+    /// sound read is the one the user made, then starts it again if the same
+    /// sound is still there.
+    fn without_lfo<T>(&self, job: impl FnOnce() -> CmdResult<T>) -> CmdResult<T> {
+        let generation = self.sound_generation();
+        let paused = self.stop_lfo(true);
+        let result = job();
+        if let Some((slot, settings)) = paused
+            && self.sound_generation() == generation
+        {
+            self.start_lfo(slot, settings);
+        }
+        result
+    }
+
+    /// After a program was selected on the synth while the LFO ran: a change may
+    /// have reached the new sound's slot, so it is set as stored again.
+    pub fn repair_after_lfo(self: &Arc<Self>) {
+        let Some((slot, location)) = lock(&self.reports).lfo_lost.take() else {
+            return;
+        };
+        let backend = Arc::clone(self);
+        thread::spawn(move || {
+            let mut synth = lock(&backend.synth);
+            let Some(synth) = synth.as_mut() else { return };
+            let Ok(program) = synth.fetch_program(location) else {
+                return;
+            };
+            let channel = lock(&backend.setup).channel;
+            // Only the amount is changed while it runs.
+            let (number, _) = slot.before[1];
+            if let Some((parameter, _)) = param::by_number(number)
+                && let Some(value) = program.value(number)
+            {
+                let _ = synth.send_nrpn(channel, number, parameter.to_wire(value));
+            }
+        });
     }
 
     /// Plays a message from the app's keyboard, on the synth's channel.
@@ -865,8 +964,10 @@ impl Backend {
     /// plays a note with it if the audition settings ask for one.
     pub fn audition(self: &Arc<Self>, id: u32, settings: Audition) -> CmdResult<()> {
         let program = lock(&self.library).get(id)?.program.clone();
-        // Changes still waiting were for the sound being replaced.
+        // Changes still waiting were for the sound being replaced, as was the
+        // LFO's slot.
         lock(&self.outbox).clear();
+        self.stop_lfo(true);
         let started = self.with_synth(|synth| {
             synth.send_edit_buffer(&program).str_err()?;
             if !settings.play_note {
@@ -1020,29 +1121,31 @@ impl Backend {
         while lock(&self.outbox).sending {
             thread::sleep(Duration::from_millis(5));
         }
-        self.with_synth(|synth| {
-            let mut sound = synth.fetch_edit_buffer().str_err()?;
-            if sound.name() != was || self.sound_generation() != generation {
-                return Err(
-                    "Another sound is on the synth than when you chose Save. Nothing was written."
-                        .into(),
-                );
-            }
-            if name != was {
-                sound.set_name(name).str_err()?;
-            }
-            let report = self.write_and_verify(
-                synth,
-                &BTreeSet::from([target]),
-                ("Saving", "before-write"),
-                |_, _, _| Ok(sound.clone()),
-            )?;
-            // So that the sound being edited carries the name it was saved under.
-            // It is stored by now, so a failure here isn't one of saving.
-            if name != was {
-                let _ = synth.send_edit_buffer(&sound);
-            }
-            Ok(report)
+        self.without_lfo(|| {
+            self.with_synth(|synth| {
+                let mut sound = synth.fetch_edit_buffer().str_err()?;
+                if sound.name() != was || self.sound_generation() != generation {
+                    return Err(
+                        "Another sound is on the synth than when you chose Save. Nothing was written."
+                            .into(),
+                    );
+                }
+                if name != was {
+                    sound.set_name(name).str_err()?;
+                }
+                let report = self.write_and_verify(
+                    synth,
+                    &BTreeSet::from([target]),
+                    ("Saving", "before-write"),
+                    |_, _, _| Ok(sound.clone()),
+                )?;
+                // So that the sound being edited carries the name it was saved under.
+                // It is stored by now, so a failure here isn't one of saving.
+                if name != was {
+                    let _ = synth.send_edit_buffer(&sound);
+                }
+                Ok(report)
+            })
         })
     }
 
@@ -1135,7 +1238,8 @@ impl Backend {
     /// the synth's Basic Patch into the edit buffer first (Global → Basic Patch
     /// → Write Now).
     pub fn capture_init_template(&self) -> CmdResult<String> {
-        let program = self.with_synth(|synth| synth.fetch_edit_buffer().str_err())?;
+        let program =
+            self.without_lfo(|| self.with_synth(|synth| synth.fetch_edit_buffer().str_err()))?;
         write_syx(
             &init_template_path()?,
             &[Message::EditBufferDump(program.clone())],

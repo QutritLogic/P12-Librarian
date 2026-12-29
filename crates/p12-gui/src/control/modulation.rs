@@ -40,8 +40,9 @@ pub fn on(controls: &Controls, parameter: &Parameter) -> Vec<Modulation> {
     }
     let chosen = controls.chosen.get(&key(controls, parameter));
     let found = |(index, path): (usize, &Path)| {
-        // A knob doesn't modulate itself.
-        if path.amount.number == parameter.number {
+        // A knob doesn't modulate itself; the app's LFO's slot is shown as its
+        // own.
+        if path.amount.number == parameter.number || controls.lfo.claims(index, controls.layer()) {
             return None;
         }
         let source = end(controls, path.source).filter(|&s| s != 0)?;
@@ -91,6 +92,9 @@ pub struct Assignment {
 /// Everything modulated on the layer shown that some knob shows.
 pub fn assignments(controls: &Controls) -> Vec<Assignment> {
     let found = |(index, path): (usize, &Path)| {
+        if controls.lfo.claims(index, controls.layer()) {
+            return None;
+        }
         let source = end(controls, path.source).filter(|&s| s != 0)?;
         let destination = end(controls, path.destination).filter(|&d| d != 0)?;
         let amount = value_of(controls, path.amount).unwrap_or(0);
@@ -149,7 +153,7 @@ pub fn used(controls: &Controls) -> Option<usize> {
 }
 
 /// A matrix slot nothing uses, or else one that leads nowhere.
-fn free_slot(controls: &Controls) -> Option<usize> {
+pub(super) fn free_slot(controls: &Controls) -> Option<usize> {
     let ends = |path: &Path| {
         let source = end(controls, path.source)?;
         Some((source, end(controls, path.destination)?))

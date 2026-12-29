@@ -173,6 +173,7 @@ pub struct App {
 impl Drop for App {
     /// Nothing is left sounding when the app closes.
     fn drop(&mut self) {
+        self.backend.stop_lfo(true);
         self.backend.stop_playing();
     }
 }
@@ -318,6 +319,18 @@ impl App {
             }
         }
         let (replaced, changes) = self.backend.take_changes();
+        self.backend.repair_after_lfo();
+        // Something else has its slot: stop, and leave that as it is.
+        if std::mem::take(&mut self.controls.lfo.taken) {
+            self.backend.stop_lfo(false);
+        }
+        match self.backend.lfo() {
+            Some((slot, phase)) => {
+                self.controls.lfo.slot = Some(slot);
+                self.controls.lfo.phase = phase;
+            }
+            None => self.controls.lfo.slot = None,
+        }
         self.controls.smooth = self.settings.smooth_knobs;
         self.controls.cable_thickness = self.settings.cable_thickness;
         if replaced {

@@ -926,6 +926,29 @@ whole sound has changed like this, #ui[Undo] starts afresh.
 In the synth's Global settings, *MIDI Param Receive* must be NRPN for the changes to take effect, and *MIDI Param
 Send* must be NRPN for knobs turned on the synth to show. The page says so when they aren't.
 
+== The App LFO <app-lfo>
+
+#ui[App LFO] is an LFO that runs in the app, beside the synth's four. It is drawn with dashes to tell it apart. It
+is on the #ui[LFOs] tab, and in the source bar, where clicking it shows its settings.
+
+- Choose a #ui[Destination] and press #ui[Start], or drag #ui[App LFO] from the bar onto a knob. A dashed ring
+  marks the knobs it moves.
+- #ui[Shape] is a sine, triangle, ramp, square, random steps or random drift; #ui[Rate] goes from 0.05 to 20 Hz,
+  and #ui[Depth] is how far it moves the destination to each side of where the knob is.
+- While it runs it uses one of the 16 mod matrix slots of the layer shown, with the source #ui[DC], and the app
+  keeps changing that slot's amount. #ui[Stop] gives the slot back as it was. So does closing the app or
+  disconnecting, and auditioning another patch stops it.
+- #ui[App LFO on] in the menu bar shows that it is running, on either page; click it to stop.
+
+#warning[
+  The App LFO is not part of the sound: a saved sound plays without it. #ui[Save to slot…] in the app pauses it
+  and saves the sound without its slot. Saving with #ui[Write] on the synth itself stores the slot as it is at
+  that moment. Stop the LFO first.
+]
+
+It only runs while the app does, and it moves all voices together. A program selected on the synth stops it; this
+needs #ui[MIDI Program Change] on in the synth's Global settings.
+
 == Arpeggiator pattern <arp-pattern>
 
 The #ui[Arp pattern] tab shows the notes the synth plays when the arpeggiator's #ui[Lock] is on, one pattern of up to

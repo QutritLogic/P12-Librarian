@@ -7,6 +7,7 @@ mod backend;
 mod control;
 mod dialogs;
 mod keyboard;
+mod lfo;
 mod paths;
 mod plan;
 mod play;
