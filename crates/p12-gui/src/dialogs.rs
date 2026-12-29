@@ -508,6 +508,14 @@ fn paragraph(ui: &mut Ui, text: &str, size: f32, colour: Color32) {
     ui.add(egui::Label::new(job).wrap());
 }
 
+/// Why a dialog's action has to wait. Only one job runs at a time, and one
+/// asked for meanwhile is dropped, so the dialog stays open until then.
+fn waiting(app: &App) -> Option<String> {
+    app.busy
+        .as_ref()
+        .map(|job| format!("Wait until “{job}” has finished."))
+}
+
 fn enter_pressed(ctx: &egui::Context) -> bool {
     ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter))
 }
@@ -867,6 +875,11 @@ fn licences(ctx: &egui::Context, app: &mut App, tab: &mut usize) -> bool {
 
 fn confirm_discard(ctx: &egui::Context, app: &mut App, then: &Pending) -> bool {
     let p = app.palette;
+    let opens = matches!(
+        then,
+        Pending::Open | Pending::OpenRecent(_) | Pending::OpenPath(_)
+    );
+    let wait = waiting(app).filter(|_| opens);
     let mut answer = None;
     let (_, close) = modal(ctx, &p, "Unsaved changes", 460.0, |ui| {
         ui.add(
@@ -879,7 +892,9 @@ fn confirm_discard(ctx: &egui::Context, app: &mut App, then: &Pending) -> bool {
             ui,
             |_| {},
             |ui| {
-                if ui.add(button("Discard", true, &p)).clicked() {
+                let tip = wait.as_deref().unwrap_or_default();
+                let discard = button("Discard", wait.is_none(), &p);
+                if add_button(ui, wait.is_none(), discard, tip).clicked() {
                     answer = Some(true);
                 }
                 if ui.button("Keep them").clicked() {
@@ -1158,29 +1173,37 @@ fn restore(ctx: &egui::Context, app: &mut App, state: &mut RestoreState) -> bool
                             );
                             ui.with_layout(Layout::right_to_left(Align::Max), |ui| {
                                 ui.spacing_mut().item_spacing.x = 8.0;
+                                let wait = waiting(app);
                                 let tip = if point.damaged {
                                     "This restore point is damaged".into()
+                                } else if let Some(wait) = &wait {
+                                    wait.clone()
                                 } else if app.connected {
                                     format!("Write these {count} back to the synth")
                                 } else {
                                     "Connect to the Prophet 12 first".into()
                                 };
+                                let ready = app.connected && !point.damaged && wait.is_none();
                                 if add_button(
                                     ui,
-                                    app.connected && !point.damaged,
-                                    button(format!("Restore {count}"), true, &p),
+                                    ready,
+                                    button(format!("Restore {count}"), ready, &p),
                                     &tip,
                                 )
                                 .clicked()
                                 {
                                     act = Some(("restore", point.clone()));
                                 }
-                                if ui
-                                    .button("Open in File pane")
-                                    .on_hover_text(
-                                        "Open it in the File pane, to restore only some patches",
-                                    )
-                                    .clicked()
+                                let tip = wait.as_deref().unwrap_or(
+                                    "Open it in the File pane, to restore only some patches",
+                                );
+                                if add_button(
+                                    ui,
+                                    wait.is_none(),
+                                    egui::Button::new("Open in File pane"),
+                                    tip,
+                                )
+                                .clicked()
                                 {
                                     act = Some(("open", point.clone()));
                                 }
@@ -1272,7 +1295,10 @@ fn bank_sheet(ctx: &egui::Context, app: &mut App, state: &mut SheetState) -> boo
             app.file_patches.len(),
         )
     });
-    let problem = if !state.from_synth {
+    let wait = waiting(app);
+    let problem = if let Some(wait) = &wait {
+        Some(wait.as_str())
+    } else if !state.from_synth {
         file.is_none().then_some("The File pane is empty.")
     } else if read.is_empty() {
         Some("Read a bank from the Prophet 12 first.")
@@ -1392,7 +1418,9 @@ fn write(ctx: &egui::Context, app: &mut App, state: &mut WriteState) -> bool {
             (patch, target)
         })
         .collect();
-    let problem = if !state.keep && !(1..=99).contains(&state.program) {
+    let problem = if let Some(wait) = waiting(app) {
+        Some(wait)
+    } else if !state.keep && !(1..=99).contains(&state.program) {
         Some("Program must be 1–99.".to_string())
     } else if plan.iter().any(|(_, t)| t.is_none()) {
         Some(format!("Not enough slots after {start}."))
@@ -1539,6 +1567,8 @@ fn rename(ctx: &egui::Context, app: &mut App, state: &mut RenameState) -> bool {
         .filter(|(patch, name)| patch.name != **name)
         .count();
     let invalid = problems.iter().any(Option::is_some);
+    let wait = waiting(app);
+    let ready = !invalid && changed > 0 && wait.is_none();
     let mut confirm = false;
     let mut cancel = false;
     let title = state.title.clone();
@@ -1633,7 +1663,7 @@ fn rename(ctx: &egui::Context, app: &mut App, state: &mut RenameState) -> bool {
                 p.muted,
             );
         }
-        if let Some(problem) = problems.iter().flatten().next() {
+        if let Some(problem) = wait.as_ref().or(problems.iter().flatten().next()) {
             style::problem(ui, problem, &p);
         }
         buttons(
@@ -1647,7 +1677,9 @@ fn rename(ctx: &egui::Context, app: &mut App, state: &mut RenameState) -> bool {
                 } else {
                     format!("Rename {changed}")
                 };
-                let tip = if invalid {
+                let tip = if let Some(wait) = &wait {
+                    wait.as_str()
+                } else if invalid {
                     "Fix the highlighted names first"
                 } else if changed == 0 {
                     "No names have been changed"
@@ -1656,7 +1688,7 @@ fn rename(ctx: &egui::Context, app: &mut App, state: &mut RenameState) -> bool {
                 } else {
                     "Apply the new names (Enter)"
                 };
-                if add_primary(ui, !invalid && changed > 0, label, &p, tip).clicked() {
+                if add_primary(ui, ready, label, &p, tip).clicked() {
                     confirm = true;
                 }
                 cancel = ui
@@ -1666,7 +1698,7 @@ fn rename(ctx: &egui::Context, app: &mut App, state: &mut RenameState) -> bool {
             },
         );
     });
-    if confirm && !invalid && changed > 0 {
+    if confirm && ready {
         let renames = state
             .patches
             .iter()
@@ -1812,12 +1844,16 @@ fn init(ctx: &egui::Context, app: &mut App, state: &mut InitState) -> bool {
                     )
                     .clicked();
                 } else {
-                    confirm = ui
-                        .add(button(format!("Initialize {count}"), true, &p))
-                        .on_hover_text(
+                    let wait = waiting(app);
+                    confirm = add_button(
+                        ui,
+                        wait.is_none(),
+                        button(format!("Initialize {count}"), wait.is_none(), &p),
+                        wait.as_deref().unwrap_or(
                             "Back up these slots, write the Init Patch to them and verify",
-                        )
-                        .clicked();
+                        ),
+                    )
+                    .clicked();
                 }
                 cancel = ui
                     .button("Cancel")
@@ -1911,12 +1947,17 @@ fn layer_b(ctx: &egui::Context, app: &mut App, source: &Patch, target: &str) -> 
                 ui,
                 |_| {},
                 |ui| {
-                    confirm = ui
-                        .add(button("Copy into Layer B", true, &p))
-                        .on_hover_text(format!(
-                            "Back up {target}, write the new Layer B and verify it"
-                        ))
-                        .clicked();
+                    let wait = waiting(app);
+                    let tip = wait.clone().unwrap_or_else(|| {
+                        format!("Back up {target}, write the new Layer B and verify it")
+                    });
+                    confirm = add_button(
+                        ui,
+                        wait.is_none(),
+                        button("Copy into Layer B", wait.is_none(), &p),
+                        &tip,
+                    )
+                    .clicked();
                     cancel = ui
                         .button("Cancel")
                         .on_hover_text("Close without changing anything (Esc)")
@@ -1944,6 +1985,8 @@ fn rearrange(ctx: &egui::Context, app: &mut App, state: &mut RearrangeState) -> 
         Rearrange::Move => &state.moves,
     };
     let problem = pairs.as_ref().err().cloned();
+    let wait = waiting(app);
+    let ready = problem.is_none() && wait.is_none();
     let mut confirm = enter_pressed(ctx);
     let mut cancel = false;
     let (_, close) = modal(ctx, &p, "Rearrange on the Prophet 12", 600.0, |ui| {
@@ -2051,6 +2094,9 @@ fn rearrange(ctx: &egui::Context, app: &mut App, state: &mut RearrangeState) -> 
                 &p,
             );
         }
+        if let Some(wait) = &wait {
+            style::problem(ui, wait, &p);
+        }
         buttons(
             ui,
             |_| {},
@@ -2062,8 +2108,8 @@ fn rearrange(ctx: &egui::Context, app: &mut App, state: &mut RearrangeState) -> 
                 };
                 if add_button(
                     ui,
-                    problem.is_none(),
-                    button(label, true, &p),
+                    ready,
+                    button(label, ready, &p),
                     "Back up, rearrange and verify (Enter)",
                 )
                 .clicked()
@@ -2077,7 +2123,10 @@ fn rearrange(ctx: &egui::Context, app: &mut App, state: &mut RearrangeState) -> 
             },
         );
     });
-    if confirm && let Ok(pairs) = pairs {
+    if confirm
+        && wait.is_none()
+        && let Ok(pairs) = pairs
+    {
         app.confirm_rearrange(state.mode, pairs.clone());
         return false;
     }
@@ -2087,6 +2136,7 @@ fn rearrange(ctx: &egui::Context, app: &mut App, state: &mut RearrangeState) -> 
 fn renumber(ctx: &egui::Context, app: &mut App, state: &mut RenumberState) -> bool {
     let p = app.palette;
     let slots = plan::consecutive_user_slots(state.bank, state.start, state.patches.len());
+    let wait = waiting(app);
     let mut confirm = false;
     let mut cancel = false;
     let title = format!(
@@ -2143,12 +2193,16 @@ fn renumber(ctx: &egui::Context, app: &mut App, state: &mut RenumberState) -> bo
                 &p,
             ),
         }
+        if let Some(wait) = &wait {
+            style::problem(ui, wait, &p);
+        }
         buttons(
             ui,
             |_| {},
             |ui| {
+                let ready = slots.is_some() && wait.is_none();
                 confirm = ui
-                    .add_enabled(slots.is_some(), button("Renumber", true, &p))
+                    .add_enabled(ready, button("Renumber", ready, &p))
                     .clicked();
                 cancel = ui
                     .button("Cancel")
@@ -2157,7 +2211,10 @@ fn renumber(ctx: &egui::Context, app: &mut App, state: &mut RenumberState) -> bo
             },
         );
     });
-    if confirm && let Some(slots) = slots {
+    if confirm
+        && wait.is_none()
+        && let Some(slots) = slots
+    {
         let changes = state.patches.iter().map(|p| p.id).zip(slots).collect();
         app.confirm_renumber(changes);
         return false;

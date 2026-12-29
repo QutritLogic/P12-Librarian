@@ -21,6 +21,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A patch can no longer be renamed to nothing, or to spaces only.
 - `p12 --timeout` with a negative number or `nan` says what it needs instead of crashing.
 - `p12 list` piped into a program that stops reading, such as `head`, no longer crashes.
+- Confirming a dialog while another job runs no longer closes it and does nothing. The button
+  waits until the job has finished.
 
 ## [2.2.1] - 2026-12-29
 
