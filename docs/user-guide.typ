@@ -930,7 +930,7 @@ When another sound is selected, the knobs move to its values. To have them jump 
 #ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
 
 #ui[Save to slot…] stores the sound being edited in a User slot, under a name you can change. It starts at the slot
-selected on the synth, when that is a User slot. As with other writes, the slot's contents are backed up first, the
+selected on the synth, when that is a User slot, and shows what the slot holds before #ui[Save] can be used. As with other writes, the slot's contents are backed up first, the
 sound is read back and checked, and #ui[Undo] restores the slot.
 
 The page shows the values of the sound being edited, read from the synth when the page is opened and when a program

@@ -1195,6 +1195,16 @@ impl App {
         });
     }
 
+    /// Reads one slot, so that a dialog can show what it holds.
+    pub fn read_slot(&mut self, slot: String) {
+        self.run("Reading", false, move |b| {
+            let (patches, _) = b.read_programs(&slot)?;
+            Ok(Box::new(move |app: &mut App| {
+                app.take_read(patches);
+            }))
+        });
+    }
+
     /// Reads the selected slots again, e.g. after saving an edit on the synth.
     pub fn re_read(&mut self, patches: &[Patch]) {
         let locations: Vec<String> = patches.iter().map(|p| p.slot().to_string()).collect();
