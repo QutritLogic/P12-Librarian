@@ -23,6 +23,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Restore points made within the same second are listed in the order they were made.
 - A damaged or cut-off restore point is marked as damaged and can't be restored as if it were
   whole. Before, only the patches that could still be read were written back, without a warning.
+- `p12 send` and `p12 backup` no longer overwrite an earlier backup made in the same second.
 
 ## [2.2.0] - 2026-12-28
 
