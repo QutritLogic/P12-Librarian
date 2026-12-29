@@ -1525,7 +1525,13 @@ fn write(ctx: &egui::Context, app: &mut App, state: &mut WriteState) -> bool {
 fn rename(ctx: &egui::Context, app: &mut App, state: &mut RenameState) -> bool {
     let p = app.palette;
     let on_synth = state.pane == Pane::Synth;
-    let problems: Vec<Option<String>> = state.names.iter().map(|n| plan::name_problem(n)).collect();
+    // A name that is left as it is isn't written, whatever it holds.
+    let problems: Vec<Option<String>> = state
+        .patches
+        .iter()
+        .zip(&state.names)
+        .map(|(patch, name)| plan::name_problem(name).filter(|_| patch.name != *name))
+        .collect();
     let changed = state
         .patches
         .iter()

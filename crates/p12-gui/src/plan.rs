@@ -117,6 +117,9 @@ pub fn consecutive_user_slots(bank: &str, start: usize, count: usize) -> Option<
 
 /// Why a name can't be stored on a Prophet 12 (manual p.82), or None if it can.
 pub fn name_problem(name: &str) -> Option<String> {
+    if name.trim().is_empty() {
+        return Some("A patch needs a name".into());
+    }
     if name.chars().count() > MAX_NAME_LENGTH {
         return Some(format!("Longer than {MAX_NAME_LENGTH} characters"));
     }
@@ -387,6 +390,7 @@ mod tests {
     fn names() {
         assert_eq!(name_problem("Big Dirty Choir"), None);
         assert!(name_problem("a/b").is_some());
+        assert!(name_problem("").is_some() && name_problem("  ").is_some());
         assert!(name_problem(&"x".repeat(21)).is_some());
         assert_eq!(note_name(60), "C3");
         assert_eq!(note_name(36), "C1");
