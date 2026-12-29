@@ -6,6 +6,7 @@ mod app;
 mod backend;
 mod control;
 mod dialogs;
+mod files;
 mod keyboard;
 mod paths;
 mod plan;

@@ -67,6 +67,25 @@ impl Program {
         decode_name(&self.data[LAYER_B_NAME])
     }
 
+    /// What the edit buffer should hold after programs have been stored. The
+    /// synth loads every program it receives into the edit buffer, so `self`,
+    /// the edit buffer as read before the writes, has to be sent back. `slots`
+    /// is what each written slot held and what it holds now. If `self` was an
+    /// unchanged copy of one of them there were no edits to keep, and that
+    /// slot's new program is used, so that a rename or a swap doesn't leave the
+    /// old sound behind.
+    pub fn edit_buffer_after<'a>(&'a self, slots: &[(&Program, &'a Program)]) -> &'a Program {
+        let mut new = slots
+            .iter()
+            .filter(|(held, _)| *held == self)
+            .map(|&(_, holds)| holds);
+        match new.next() {
+            // Copies that now differ: no telling which one was being played.
+            Some(first) if new.all(|other| other == first) => first,
+            _ => self,
+        }
+    }
+
     /// This program with its Layer B replaced by `source`'s Layer A (sound and
     /// name), like the synth's "Copy A -> B" across two programs. Layer A is
     /// unchanged.
@@ -233,6 +252,27 @@ pub(crate) fn named(name: &str) -> Program {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edit_buffer_after_writes() {
+        let named = |name: &str| {
+            let mut p = Program::from_bytes(&[0; PROGRAM_SIZE]).unwrap();
+            p.set_name(name).unwrap();
+            p
+        };
+        let (a, b, c, edited) = (named("A"), named("B"), named("C"), named("Edited"));
+        // Edits that are in no slot stay.
+        assert_eq!(edited.edit_buffer_after(&[(&a, &b)]), &edited);
+        // An unchanged copy of a written slot follows it.
+        assert_eq!(a.edit_buffer_after(&[(&a, &b), (&b, &a)]), &b);
+        // So do several copies that were given the same program.
+        assert_eq!(a.edit_buffer_after(&[(&a, &b), (&a, &b)]), &b);
+        // Copies given different programs can't be told apart.
+        assert_eq!(a.edit_buffer_after(&[(&a, &b), (&a, &c)]), &a);
+        // A slot that wasn't the one being played doesn't matter.
+        assert_eq!(a.edit_buffer_after(&[(&b, &c)]), &a);
+        assert_eq!(a.edit_buffer_after(&[]), &a);
+    }
 
     #[test]
     fn reads_padded_name() {
