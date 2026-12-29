@@ -372,7 +372,10 @@ impl App {
                 let width = (ui.available_width() - right_width - undo_width).max(40.0);
                 ui.allocate_ui_with_layout(Vec2::new(width, 18.0), Layout::left_to_right(Align::Center), |ui| {
                     ui.set_width(width);
-                    ui.add(egui::Label::new(text).truncate()).on_hover_text(full);
+                    // An error is shown whole: it may say where a backup is.
+                    let label = egui::Label::new(text);
+                    let label = if status.error { label.wrap() } else { label.truncate() };
+                    ui.add(label).on_hover_text(full);
                 });
                 if let Some(path) = undo {
                     let tip = if self.connected {

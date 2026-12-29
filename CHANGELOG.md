@@ -26,6 +26,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   favourites to the wrong sound. `p12 send` also names the backup.
 - Closing the app while it is writing to the synth no longer stops the write half way: the app
   closes when the write has finished, or stays open to say what went wrong.
+- Long error messages in the status bar wrap instead of being cut off.
 
 ## [2.2.0] - 2026-12-28
 
