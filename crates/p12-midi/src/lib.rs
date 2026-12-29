@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use p12_core::sysex::{SYSEX_END, SYSEX_START};
-use p12_core::{Location, Message, Program, channel, nrpn};
+use p12_core::{Location, Message, Program, channel, global, nrpn};
 
 const CLIENT_NAME: &str = "p12-librarian";
 /// Pause after each parameter change, so a long list doesn't flood the synth.
@@ -220,6 +220,31 @@ impl Player {
     }
 }
 
+/// Changes parameters of the sound being edited, also while the synth is being
+/// read or written, for modulation that has to keep time.
+#[derive(Clone)]
+pub struct Modulator(Output);
+
+impl Modulator {
+    /// Sets a parameter of the sound by NRPN on `channel` (1-16). The Global
+    /// settings are left alone, and nothing is stored.
+    pub fn send_nrpn(&self, channel: u8, number: u16, value: u16) -> Result<()> {
+        if number >= global::NRPN {
+            return Ok(());
+        }
+        send_nrpn_to(&self.0, channel, number, value)
+    }
+}
+
+/// An NRPN's messages, with nothing else that uses the connection between them.
+fn send_nrpn_to(output: &Output, channel: u8, number: u16, value: u16) -> Result<()> {
+    let mut output = output.lock().unwrap_or_else(PoisonError::into_inner);
+    for message in nrpn::messages(channel, number, value) {
+        output.send(&message)?;
+    }
+    Ok(())
+}
+
 /// A keyboard or controller being listened to; dropping it stops.
 pub struct Keyboard {
     _connection: MidiInputConnection<()>,
@@ -318,6 +343,10 @@ impl Synth {
         Player(Arc::clone(&self.output))
     }
 
+    pub fn modulator(&self) -> Modulator {
+        Modulator(Arc::clone(&self.output))
+    }
+
     /// Sends `request` and waits for the first reply that `accept` maps to a value.
     fn request<T>(
         &mut self,
@@ -409,9 +438,7 @@ impl Synth {
     /// Sets a parameter by NRPN on `channel` (1-16). This changes the sound
     /// being edited on the synth; nothing is stored.
     pub fn send_nrpn(&mut self, channel: u8, number: u16, value: u16) -> Result<()> {
-        for message in nrpn::messages(channel, number, value) {
-            send_to(&self.output, &message)?;
-        }
+        send_nrpn_to(&self.output, channel, number, value)?;
         thread::sleep(NRPN_PACE);
         Ok(())
     }
