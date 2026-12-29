@@ -402,7 +402,8 @@ Select patches in either pane, then:
 
 - #ui[Save selected…] saves them into *one* `.syx` file;
 - #ui[Save as separate files…] (right-click the selection in the Prophet 12 pane) saves *one file per
-  patch* into a folder you choose, named after slot and name, e.g. `U1-05 BOF Cascade 5th.syx`.
+  patch* into a folder you choose, named after slot and name, e.g. `U1-05 BOF Cascade 5th.syx`. A
+  different file of that name is never overwritten: the new one is saved as `U1-05 BOF Cascade 5th (2).syx`.
 
 The files are ordinary SysEx: other librarians and SysEx tools can read them, and each one remembers which
 slot it came from.
@@ -717,6 +718,9 @@ the synth now. From there you can:
 - #ui[Restore] all its slots to the synth;
 - #ui[Open in File pane], to restore only some of the patches by writing them as usual;
 - #ui[Show in folder] or #ui[Delete] it (click #ui[Delete] twice).
+
+A restore point marked #emph[Damaged] is a file that can only partly be read, so #ui[Restore] is turned off.
+#ui[Open in File pane] still gives you the patches that can be read.
 
 #example[undoing a rename from yesterday][
   + #ui[File → Restore points…] and select the one marked #emph[Before rename] at the right time.

@@ -27,6 +27,14 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Closing the app while it is writing to the synth no longer stops the write half way: the app
   closes when the write has finished, or stays open to say what went wrong.
 - Long error messages in the status bar wrap instead of being cut off.
+- Saving over a `.syx` list or the settings no longer destroys the old file if the save fails
+  part way.
+- "Save as separate files" no longer overwrites files. Patches with the same slot and name, or
+  a different file already in the folder, get a number: `U1-05 Name (2).syx`.
+- Restore points made within the same second are listed in the order they were made.
+- A damaged or cut-off restore point is marked as damaged and can't be restored as if it were
+  whole. Before, only the patches that could still be read were written back, without a warning.
+- `p12 send` and `p12 backup` no longer overwrite an earlier backup made in the same second.
 
 ## [2.2.0] - 2026-12-28
 

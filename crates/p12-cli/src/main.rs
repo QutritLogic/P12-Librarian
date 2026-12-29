@@ -191,6 +191,18 @@ fn timestamp() -> String {
     chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
+/// `<dir>/<stem><extension>`, with `-2`, `-3`… added to the stem while that
+/// name is taken, so a second run in the same second keeps the first's files.
+fn unused_path(dir: &Path, stem: &str, extension: &str) -> PathBuf {
+    let mut path = dir.join(format!("{stem}{extension}"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{stem}-{n}{extension}"));
+        n += 1;
+    }
+    path
+}
+
 fn progress(done: usize, total: usize, text: &str) {
     eprint!("\r\x1b[2K[{done}/{total}] {text}");
     let _ = io::stderr().flush();
@@ -230,12 +242,16 @@ fn backup(
     split: bool,
 ) -> Result<()> {
     let programs = fetch_all(synth, select)?;
-    let default_name = format!(
-        "p12-backup-{}{}",
-        timestamp(),
-        if split { "" } else { ".syx" }
+    let output = output.map_or_else(
+        || {
+            unused_path(
+                Path::new(""),
+                &format!("p12-backup-{}", timestamp()),
+                if split { "" } else { ".syx" },
+            )
+        },
+        Path::to_path_buf,
     );
-    let output = output.map_or_else(|| PathBuf::from(default_name), Path::to_path_buf);
 
     if split {
         for (location, program) in &programs {
@@ -408,7 +424,7 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
                 targets.len()
             );
             let current = fetch_all(synth, &targets)?;
-            let path = dir.join(format!("before-send-{}.syx", timestamp()));
+            let path = unused_path(dir, &format!("before-send-{}", timestamp()), ".syx");
             let messages: Vec<_> = current
                 .iter()
                 .map(|(location, program)| Message::ProgramDump {
@@ -522,6 +538,18 @@ fn ask(question: &str) -> Result<bool> {
 mod tests {
     use super::*;
     use clap::CommandFactory;
+
+    #[test]
+    fn an_existing_backup_keeps_its_name() {
+        let dir = std::env::temp_dir().join(format!("p12-test-{}-unused", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["a.syx", "a-2.syx", "a-3.syx"] {
+            let path = unused_path(&dir, "a", ".syx");
+            assert_eq!(path, dir.join(name));
+            fs::write(path, "").unwrap();
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn cli_definition_is_valid() {
