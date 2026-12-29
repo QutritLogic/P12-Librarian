@@ -823,6 +823,7 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   [#key("Ctrl") + drag], [Copy patches instead of moving them],
   [#key("Ctrl", ",")], [Preferences (audition, controls, appearance)],
   [#key("Ctrl", "Shift", "A")], [Preferences at Appearance (theme and font)],
+  [#key("Ctrl", "K")], [Show or hide the keyboard panel],
   [#key("F1")], [Open this guide],
   [#key("Ctrl", "+") #key("Ctrl", "−") #key("Ctrl", "0")], [Zoom in, out, actual size],
   [#key("Esc")], [Close a dialog or menu; clear a search; clear the selection],
@@ -936,6 +937,24 @@ The #ui[Arp pattern] tab shows the notes the synth plays when the arpeggiator's 
 - #ui[+] and #ui[−] add and remove steps at the end; right-click a step in the roll to insert or delete one there.
 
 Adding or removing steps sends the whole sound back to the synth, since the number of steps can't be sent on its own.
+
+== The keyboard panel <keyboard-panel>
+
+#ui[Keyboard] in the menu bar, #ui[View → Keyboard] or #key("Ctrl", "K") shows a keyboard above the status bar, on
+both pages, and hides it again. So does the × on the panel.
+
+- Click a key, or drag across them. The computer's keys #key("A") to #key("P") also play, laid out as on a piano,
+  with the black keys in the row above the white. #key("Z") and #key("X") go down and up an octave, #key("C") and
+  #key("V") change the velocity. While the panel is shown, these keys play instead of their other shortcuts.
+- #ui[PW] bends the pitch and springs back when let go. #ui[MW] is the mod wheel, which stays where it is left.
+  Both follow a keyboard passed through.
+- #ui[Input] passes a MIDI keyboard or controller plugged into the computer through to the synth, on the synth's
+  MIDI channel: notes, pressure, pitch bend and controllers such as the mod wheel and sustain pedal. It stays on
+  while the panel is hidden, and picks the keyboard up again when it is plugged back in. SysEx, program changes,
+  bank selection, NRPN and clock from it are not passed on, so it can't change what the synth has stored or
+  selected.
+
+Nothing is stored by playing.
 
 == Global settings <globals>
 

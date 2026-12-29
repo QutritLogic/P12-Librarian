@@ -14,6 +14,7 @@ use crate::app::{App, ContextMenu, Drag, OFFLINE, Page, Pane};
 use crate::backend::Patch;
 use crate::control::{self, Sent};
 use crate::dialogs::{Dialog, MenuItem};
+use crate::keyboard;
 use crate::plan::{self, ALL_BANKS};
 use crate::settings;
 use crate::style::{self, add_button, add_primary, button};
@@ -54,6 +55,8 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.tick(&ctx);
         self.close_request(&ctx);
+        // Before the shortcuts, which don't get the keys that play.
+        keyboard::computer_keys(&ctx, self);
         if self.dialog.is_none() && self.context_menu.is_none() {
             self.keys(&ctx);
         }
@@ -84,6 +87,7 @@ impl eframe::App for App {
                     .inner_margin(Margin::symmetric(16, 8)),
             )
             .show(ui, |ui| self.status_bar(ui));
+        keyboard::panel(ui, self);
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.bg).inner_margin(16))
             .show(ui, |ui| match self.page {
@@ -213,6 +217,7 @@ impl App {
                         &mut chosen,
                     );
                     ui.separator();
+                    item(ui, "Keyboard", "Ctrl+K", MenuItem::Keyboard, &mut chosen);
                     item(
                         ui,
                         "Appearance…",
@@ -254,6 +259,18 @@ impl App {
                     {
                         self.show_page(page);
                     }
+                }
+                ui.add_space(16.0);
+                let on = self.settings.keyboard_shown;
+                let text = RichText::new("Keyboard").color(if on { p.on_accent } else { p.text });
+                let tip =
+                    "Keys to play the synth with, and a MIDI keyboard passed through (Ctrl+K)";
+                if ui
+                    .add(style::toggle(text, on, &p))
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    chosen = Some(MenuItem::Keyboard);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.connection_status(ui);
@@ -1485,6 +1502,7 @@ impl App {
             ),
             (Key::S, Modifiers::COMMAND, MenuItem::Save),
             (Key::B, Modifiers::COMMAND, MenuItem::Backup),
+            (Key::K, Modifiers::COMMAND, MenuItem::Keyboard),
             (Key::Comma, Modifiers::COMMAND, MenuItem::Preferences),
             (Key::Q, Modifiers::COMMAND, MenuItem::Quit),
             (

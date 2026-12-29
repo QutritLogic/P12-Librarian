@@ -113,6 +113,15 @@ pub struct Settings {
     pub cables: bool,
     /// How thick those cables are, times the usual.
     pub cable_thickness: f32,
+    /// Whether the keyboard panel is shown.
+    pub keyboard_shown: bool,
+    /// The MIDI input played through to the synth, by its name without the
+    /// numbers the system adds.
+    pub keyboard_input: Option<String>,
+    /// The octave of the panel's lowest C; 3 has the synth's middle C.
+    pub keyboard_octave: i8,
+    /// How hard the panel's keys are played, 1-127.
+    pub keyboard_velocity: u8,
 }
 
 impl Default for Settings {
@@ -131,6 +140,10 @@ impl Default for Settings {
             smooth_knobs: true,
             cables: false,
             cable_thickness: 1.0,
+            keyboard_shown: false,
+            keyboard_input: None,
+            keyboard_octave: 2,
+            keyboard_velocity: 100,
         }
     }
 }

@@ -15,6 +15,7 @@ use p12_core::Location;
 use crate::backend::{self, Backend, Patch, Ports};
 use crate::control::Controls;
 use crate::dialogs::{self, Dialog, Pending};
+use crate::keyboard;
 use crate::plan::{self, ALL_BANKS, PROGRAMS_PER_BANK, Pairs, Query, SearchFilter, USER_BANKS};
 use crate::settings::{self, Font, Rearrange, Settings};
 use crate::sheet::{Sheet, SheetRow, SheetSection};
@@ -123,6 +124,13 @@ pub struct App {
     /// A freshly plugged-in synth may need a moment before it answers.
     connect_at: Option<Instant>,
 
+    /// What the keyboard panel holds down.
+    pub keyboard: keyboard::State,
+    /// The MIDI input passed through to the synth, if it is plugged in.
+    listening: Option<String>,
+    /// Why that input couldn't be opened.
+    pub keyboard_error: Option<String>,
+
     // Synth side: patches read from the synth, by slot.
     pub synth_patches: BTreeMap<String, Patch>,
     pub bank: &'static str,
@@ -160,6 +168,13 @@ pub struct App {
     pub may_close: bool,
     /// The zoom the window's minimum size was last set for.
     window_zoom: Option<f64>,
+}
+
+impl Drop for App {
+    /// Nothing is left sounding when the app closes.
+    fn drop(&mut self) {
+        self.backend.stop_playing();
+    }
 }
 
 impl App {
@@ -206,6 +221,9 @@ impl App {
             seen_ports: Vec::new(),
             next_port_check: Instant::now() + Duration::from_secs(2),
             connect_at: None,
+            keyboard: keyboard::State::default(),
+            listening: None,
+            keyboard_error: None,
             synth_patches: BTreeMap::new(),
             bank: "U1",
             synth_table: TableState::default(),
@@ -330,6 +348,9 @@ impl App {
         if Instant::now() >= self.next_port_check {
             self.next_port_check = Instant::now() + Duration::from_secs(2);
             self.watch_ports();
+        }
+        if !self.must_accept {
+            self.sync_keyboard();
         }
         ctx.request_repaint_after(Duration::from_millis(500));
     }
@@ -517,6 +538,30 @@ impl App {
                 });
             }))
         });
+    }
+
+    /// Listens to the chosen keyboard while it is plugged in.
+    fn sync_keyboard(&mut self) {
+        let chosen = self.settings.keyboard_input.as_deref();
+        let wanted = chosen.and_then(|name| {
+            let mut inputs = self.ports.inputs.iter();
+            inputs.find(|port| keyboard::port_stem(port) == name)
+        });
+        if wanted == self.listening.as_ref() {
+            return;
+        }
+        self.listening = wanted.cloned();
+        self.keyboard_error = self.backend.listen_to(self.listening.as_deref()).err();
+    }
+
+    /// The MIDI inputs there are.
+    pub fn input_names(&self) -> impl Iterator<Item = &String> {
+        self.ports.inputs.iter()
+    }
+
+    /// Whether key presses are the page's: no dialog or menu is open.
+    pub fn takes_keys(&self) -> bool {
+        self.dialog.is_none() && self.context_menu.is_none()
     }
 
     pub fn disconnect(&mut self) {
@@ -1924,6 +1969,9 @@ impl App {
         change(&mut self.settings);
         self.settings.audition = self.settings.audition.clamped();
         self.settings.split = self.settings.split.clamp(0.25, 0.75);
+        let (low, high) = keyboard::OCTAVES.into_inner();
+        self.settings.keyboard_octave = self.settings.keyboard_octave.clamp(low, high);
+        self.settings.keyboard_velocity = self.settings.keyboard_velocity.clamp(1, 127);
         settings::save(&self.settings);
         if (self.settings.zoom - before).abs() > 0.001 {
             self.info(format!("Zoom {}%", (self.settings.zoom * 100.0).round()));
@@ -2012,6 +2060,10 @@ impl App {
             return;
         }
         match action {
+            M::Keyboard => {
+                let shown = !self.settings.keyboard_shown;
+                self.update_settings(|s| s.keyboard_shown = shown);
+            }
             M::About => self.dialog = Some(Dialog::About),
             M::Disclaimer => self.dialog = Some(Dialog::disclaimer(false)),
             M::Licences => self.dialog = Some(Dialog::licences()),

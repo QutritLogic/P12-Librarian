@@ -24,6 +24,7 @@ use p12_core::{Location, Message, Program, arp, global, name, nrpn, parse_select
 use p12_midi::{FromSynth, Synth};
 
 use crate::paths;
+use crate::play::{Play, Source};
 use crate::settings::Audition;
 
 /// Pause after each write so the synth can store the program (tested with OS 1.x).
@@ -59,6 +60,11 @@ pub struct Backend {
     /// The synth's MIDI settings, from its Global parameters.
     setup: Arc<Mutex<MidiSetup>>,
     library: Mutex<Library>,
+    /// What is being played. Not behind the synth's lock, so that it can be
+    /// played while it is read or written.
+    play: Arc<Mutex<Play>>,
+    /// The keyboard plugged into the computer that is listened to.
+    keyboard: Mutex<Option<p12_midi::Keyboard>>,
     cancel: AtomicBool,
     /// The audition note that is still sounding, if any.
     sounding: Mutex<Option<SoundingNote>>,
@@ -405,6 +411,8 @@ impl Backend {
             outbox: Arc::default(),
             setup: Arc::default(),
             library: Mutex::new(Library::default()),
+            play: Arc::default(),
+            keyboard: Mutex::new(None),
             cancel: AtomicBool::new(false),
             sounding: Mutex::new(None),
             note_generation: AtomicU64::new(0),
@@ -449,6 +457,7 @@ impl Backend {
 
     /// Closes the connection, stopping any audition note first.
     fn close_synth(&self) {
+        lock(&self.play).disconnect();
         let mut guard = lock(&self.synth);
         if let Some(synth) = guard.as_mut() {
             self.stop_note(synth);
@@ -534,12 +543,63 @@ impl Backend {
             }
         }
         *lock(&self.setup) = setup;
+        let player = synth.player();
+        lock(&self.play).connect(Box::new(move |message| {
+            // A synth that has gone is noticed by the watch on its ports.
+            let _ = player.send(message);
+        }));
         *lock(&self.synth) = Some(synth);
         Ok(os_version_text(&version))
     }
 
     pub fn disconnect(&self) {
         self.close_synth();
+    }
+
+    /// Plays a message from the app's keyboard, on the synth's channel.
+    pub fn play(&self, message: &[u8]) {
+        let channel = lock(&self.setup).channel;
+        lock(&self.play).send(Source::App, message, channel);
+    }
+
+    /// The notes being held, from the app or a keyboard.
+    pub fn held_notes(&self) -> BTreeSet<u8> {
+        lock(&self.play).notes()
+    }
+
+    /// Where the pitch bend and mod wheel are, as last moved from either.
+    pub fn wheels(&self) -> (u16, u8) {
+        lock(&self.play).wheels()
+    }
+
+    /// Lets go of everything being played, as when the app closes.
+    pub fn stop_playing(&self) {
+        let mut play = lock(&self.play);
+        play.release(Source::App);
+        play.release(Source::Keyboard);
+    }
+
+    /// Passes what the MIDI input named `port` plays through to the synth, in
+    /// place of the one listened to before.
+    pub fn listen_to(&self, port: Option<&str>) -> CmdResult<()> {
+        // Stopped before what it held is let go; its thread takes these locks.
+        let before = lock(&self.keyboard).take();
+        drop(before);
+        lock(&self.play).release(Source::Keyboard);
+        let Some(port) = port else {
+            return Ok(());
+        };
+        let play = Arc::clone(&self.play);
+        let setup = Arc::clone(&self.setup);
+        let ctx = self.ctx.clone();
+        let keyboard = p12_midi::listen(port, move |message| {
+            let channel = lock(&setup).channel;
+            lock(&play).send(Source::Keyboard, message, channel);
+            ctx.request_repaint();
+        })
+        .str_err()?;
+        *lock(&self.keyboard) = Some(keyboard);
+        Ok(())
     }
 
     /// The program selected on the synth since this was last asked, if any.
