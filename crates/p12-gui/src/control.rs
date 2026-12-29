@@ -396,8 +396,6 @@ impl Controls {
     /// synth changed without saying so is brought up to date; if that is much
     /// of it, or the name, it is another sound, such as a basic patch.
     pub fn polled(&mut self, sound: &Program) {
-        use p12_core::modulation::{End, paths};
-
         if self.stale || self.name.is_none() {
             return;
         }
@@ -411,21 +409,30 @@ impl Controls {
             // Nothing more to ask for.
             self.asked = true;
         } else {
-            // A modulation changed on the synth isn't the one disabled here.
-            for (path, layer) in paths()
-                .iter()
-                .flat_map(|path| [(path, Layer::A), (path, Layer::B)])
-            {
-                let amount = path.amount.number_in(layer);
-                let moved = [path.source, path.destination].iter().any(
-                    |end| matches!(end, End::Chosen(p) if changed.contains(&p.number_in(layer))),
-                );
-                if moved || changed.contains(&amount) {
-                    self.disabled.remove(&amount);
-                }
-            }
+            self.changed_on_synth(|n| changed.contains(&n));
         }
         self.load(sound);
+    }
+
+    /// A modulation changed on the synth isn't the one disabled here.
+    fn changed_on_synth(&mut self, changed: impl Fn(u16) -> bool) {
+        use p12_core::modulation::{End, paths};
+
+        if self.disabled.is_empty() {
+            return;
+        }
+        for (path, layer) in paths()
+            .iter()
+            .flat_map(|path| [(path, Layer::A), (path, Layer::B)])
+        {
+            let amount = path.amount.number_in(layer);
+            let moved = [path.source, path.destination]
+                .iter()
+                .any(|end| matches!(end, End::Chosen(p) if changed(p.number_in(layer))));
+            if moved || changed(amount) {
+                self.disabled.remove(&amount);
+            }
+        }
     }
 
     /// Shows the synth's Global settings.
@@ -456,7 +463,9 @@ impl Controls {
         let Some(parameter) = found else { return };
         let held = self.held(change.number);
         if let Some(value) = parameter.from_wire(change.value).filter(|_| !held) {
-            self.values.insert(change.number, value);
+            if self.values.insert(change.number, value) != Some(value) {
+                self.changed_on_synth(|n| n == change.number);
+            }
             self.arrive(change.number);
         }
     }
@@ -1599,6 +1608,27 @@ mod tests {
         assert_eq!(value_of(&controls, cutoff), None);
         assert_eq!((&controls.name, controls.split_mode()), (&None, None));
         assert!(controls.wants_sound());
+    }
+
+    #[test]
+    fn a_slot_changed_on_the_synth_is_no_longer_disabled() {
+        let amount = param::find("mod1.amount").unwrap().number;
+        let destination = param::find("mod1.destination").unwrap().number;
+        let cutoff = param::find("lpf.frequency").unwrap().number;
+        let mut controls = Controls::default();
+        controls.load(&Program::from_bytes(&[0; 1024]).unwrap());
+        controls.disabled.insert(amount, 40);
+        let change = |number, value| nrpn::Change {
+            channel: 1,
+            number,
+            value,
+        };
+        // Another knob, or the same destination again: still disabled.
+        controls.received(change(cutoff, 50));
+        controls.received(change(destination, 0));
+        assert_eq!(controls.disabled.get(&amount), Some(&40));
+        controls.received(change(destination, 1));
+        assert!(controls.disabled.is_empty());
     }
 
     #[test]

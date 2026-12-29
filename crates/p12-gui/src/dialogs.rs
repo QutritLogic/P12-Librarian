@@ -89,6 +89,8 @@ pub struct SaveState {
     was: (String, u64),
     bank: &'static str,
     program: u32,
+    /// The slot last asked for, to show what it holds.
+    asked: Option<String>,
     focused: bool,
 }
 
@@ -254,6 +256,7 @@ impl Dialog {
             name,
             bank,
             program,
+            asked: None,
             focused: false,
         })
     }
@@ -381,6 +384,26 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
     let p = app.palette;
     let target = plan::slot(state.bank, state.program as usize);
     let location: Option<Location> = target.parse().ok();
+    // What would be replaced is read and shown before Save can be used. Not
+    // while the program number is being dragged past other slots.
+    if location.is_some()
+        && !app.synth_patches.contains_key(&target)
+        && state.asked.as_ref() != Some(&target)
+        && app.busy.is_none()
+        && !ctx.input(|i| i.pointer.any_down())
+    {
+        state.asked = Some(target.clone());
+        app.read_slot(target.clone());
+    }
+    let shown = app.synth_patches.get(&target).map(|x| x.name.clone());
+    let read = shown.is_some();
+    let replaces = shown.unwrap_or_else(|| {
+        if state.asked.as_ref() == Some(&target) && app.busy.is_none() {
+            "couldn’t be read".to_string()
+        } else {
+            "reading…".to_string()
+        }
+    });
     let problem = if location.is_none() {
         Some("Program must be 1–99.".to_string())
     } else if app.backend.sound_generation() != state.was.1 {
@@ -423,10 +446,6 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
             )
             .on_hover_text("Program number (1–99)");
         });
-        let replaces = app
-            .synth_patches
-            .get(&target)
-            .map_or("not read yet".to_string(), |x| x.name.clone());
         ui.label(style::muted(format!("Replaces: {replaces}"), &p));
         style::note(
             ui,
@@ -452,10 +471,12 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
             ui,
             |_| {},
             |ui| {
-                let tip = problem
-                    .as_deref()
-                    .unwrap_or("Back up the slot, save the sound and verify it");
-                confirm = add_primary(ui, problem.is_none(), "Save", &p, tip).clicked();
+                let tip = problem.as_deref().unwrap_or(if read {
+                    "Back up the slot, save the sound and verify it"
+                } else {
+                    "The slot hasn’t been read"
+                });
+                confirm = add_primary(ui, problem.is_none() && read, "Save", &p, tip).clicked();
                 cancel = ui
                     .button("Cancel")
                     .on_hover_text("Close without writing anything (Esc)")
@@ -465,6 +486,7 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
     });
     if confirm
         && problem.is_none()
+        && read
         && let Some(location) = location
     {
         let name = state.name.trim_end().to_string();
