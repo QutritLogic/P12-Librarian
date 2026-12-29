@@ -421,7 +421,8 @@ fn slider(
         style::body(style::SMALL),
         p.muted,
     );
-    let to = held
+    // As with the keys, a tap may be over before it is seen as held.
+    let to = (held || response.clicked())
         .then(|| response.interact_pointer_pos())
         .flatten()
         .map(|pointer| ((travel.bottom() - pointer.y) / travel.height()).clamp(0.0, 1.0));
@@ -475,11 +476,15 @@ fn keys(ui: &mut Ui, app: &mut App, p: &Palette) {
     let drawn = layout(from, area);
 
     // Dragging across the keys plays each in turn.
-    let under = response
-        .is_pointer_button_down_on()
+    // A tap can be down and up again within one frame: it plays until the next.
+    let tapped = response.clicked() && app.keyboard.mouse.is_none();
+    let under = (response.is_pointer_button_down_on() || tapped)
         .then(|| response.interact_pointer_pos())
         .flatten()
         .and_then(|at| note_at(&drawn, at));
+    if tapped {
+        ui.ctx().request_repaint();
+    }
     if under != app.keyboard.mouse {
         let before = std::mem::replace(&mut app.keyboard.mouse, under);
         if let Some(note) = before {
