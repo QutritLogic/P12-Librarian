@@ -14,6 +14,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Fixed
+
+- Esc closes the name field of Save current theme as…; it did nothing before.
+
 ## [2.2.0] - 2026-12-28
 
 The Prophet 12 pane follows the program selected on the synth.
