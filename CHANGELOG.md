@@ -33,7 +33,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   its own colour. Pointing at a source or a knob shows cables to what it is connected with, and
   all cables can be switched on, faintly. Delete removes the modulation of a clicked cable, and D
   disables it for the time being, shown as a dotted cable. Cables pass behind the settings
-  above the bar, and the Mod matrix tab shows none.
+  above the bar, and the Mod matrix and Arp pattern tabs show
+  none.
 - The cables can be made thicker: Cable thickness in Preferences, 100 to 300 %.
 - Undo and Redo on the Controls page (Ctrl+Z, Ctrl+Shift+Z).
 - Clicking an LFO or envelope in the Controls page's source bar slides its settings open above the bar,

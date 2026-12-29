@@ -539,16 +539,13 @@ pub fn cables(
     ready: bool,
     sent: &mut Vec<super::Sent>,
 ) {
-    // The matrix tab lists what the cables show, and is easier read without them.
-    let matrix = controls.section == Section::Matrix;
-    if matrix {
+    // The matrix tab lists what the cables show, and the arpeggiator's pattern has
+    // nothing they go to: both are easier read without them.
+    let bare = matches!(controls.section, Section::Matrix | Section::Pattern);
+    if bare {
         controls.pinned = None;
     }
-    let mut cables = if matrix {
-        Vec::new()
-    } else {
-        assigned(controls)
-    };
+    let mut cables = if bare { Vec::new() } else { assigned(controls) };
     let dragging = dragged(ui.ctx());
     if let Some(source) = dragging
         && let (Some(&from), Some(to)) = (
@@ -808,7 +805,7 @@ mod tests {
     }
 
     #[test]
-    fn cables_keep_out_of_the_way_of_settings_and_the_matrix() {
+    fn cables_keep_out_of_the_way_of_settings_and_editors() {
         let knob = param::find("osc1.shape-mod").unwrap();
         let mut controls = Controls::default();
         controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
@@ -818,7 +815,8 @@ mod tests {
         let lfo = paths::source("LFO 1");
         dropped(&mut controls, knob, Pos2::ZERO, lfo, &mut Vec::new());
         controls.cables = true;
-        controls.section = section_of(knob).unwrap();
+        let knob_tab = section_of(knob).unwrap();
+        controls.section = knob_tab;
         controls.opened = Some(lfo);
 
         let ctx = egui::Context::default();
@@ -867,11 +865,16 @@ mod tests {
         frame(&ctx, &mut controls, vec![button(false)]);
         assert_eq!(controls.pinned, None);
 
-        controls.pinned = Some(key);
-        controls.section = Section::Matrix;
-        frame(&ctx, &mut controls, Vec::new());
-        assert!(controls.swings.is_empty());
-        assert_eq!(controls.pinned, None);
+        for section in [Section::Matrix, Section::Pattern] {
+            controls.section = knob_tab;
+            frame(&ctx, &mut controls, Vec::new());
+            assert!(!controls.swings.is_empty());
+            controls.pinned = Some(key);
+            controls.section = section;
+            frame(&ctx, &mut controls, Vec::new());
+            assert!(controls.swings.is_empty());
+            assert_eq!(controls.pinned, None);
+        }
     }
 
     #[test]

@@ -897,7 +897,7 @@ faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them all thi
 Thinner cables go through a shared destination.
 The panel of the LFO or envelope clicked is outlined in its colour, above the bar or on its own tab, where the page also scrolls to it.
 Cables pass behind an LFO's or envelope's settings above the bar, only faintly seen across them, and the Mod matrix
-tab shows none.
+and Arp pattern tabs show none.
 
 A disabled modulation has its amount at none until it is enabled, which gives the amount back. Its cable is dotted,
 and dots on the knob's ring show where the amount returns to. It can also be done from the knob's right-click menu.
