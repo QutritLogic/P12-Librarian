@@ -950,6 +950,7 @@ The #ui[Arp pattern] tab shows the notes the synth plays when the arpeggiator's 
 - Drag across the bars below it to set velocities.
 - Click a square in the #ui[Rest] row to make a step a rest, or a note again.
 - #ui[+] and #ui[−] add and remove steps at the end; right-click a step in the roll to insert or delete one there.
+  A pattern keeps at least one step.
 
 Adding or removing steps sends the whole sound back to the synth, since the number of steps can't be sent on its own.
 

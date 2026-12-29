@@ -171,7 +171,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Se
             ui.label(RichText::new(format!("{length} of {STEPS} steps")).font(style::bold(14.0)));
             if style::add_button(
                 ui,
-                length > 0,
+                length > 1,
                 egui::Button::new("−"),
                 "Remove the last step",
             )
@@ -262,7 +262,8 @@ fn roll(
             ui.close();
         }
         if ui
-            .add_enabled(there, egui::Button::new("Delete this step"))
+            // The synth keeps a step when told there are none.
+            .add_enabled(there && length > 1, egui::Button::new("Delete this step"))
             .clicked()
         {
             pattern.steps.remove(step);
