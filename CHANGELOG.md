@@ -19,6 +19,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A Prophet 12 that is plugged in again but doesn't answer at once is tried a few more times,
   and if the app was busy just then, it connects when it is free. Before, it was tried once.
 - A patch can no longer be renamed to nothing, or to spaces only.
+- `p12 --timeout` with a negative number or `nan` says what it needs instead of crashing.
 
 ## [2.2.1] - 2026-12-29
 

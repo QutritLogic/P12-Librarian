@@ -34,8 +34,8 @@ struct Cli {
     #[arg(long = "out", global = true)]
     out_port: Option<String>,
     /// Seconds to wait for each reply from the synth.
-    #[arg(long, global = true, default_value_t = 2.0)]
-    timeout: f64,
+    #[arg(long, global = true, default_value = "2", value_parser = parse_timeout)]
+    timeout: Duration,
 
     #[command(subcommand)]
     command: Command,
@@ -104,13 +104,23 @@ enum Command {
     Disclaimer,
 }
 
+/// A wait in seconds: `Duration` can't hold a negative one, and `nan` or 0 is
+/// no wait at all.
+fn parse_timeout(text: &str) -> Result<Duration, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|seconds| *seconds > 0.0 && *seconds <= 3600.0)
+        .map(Duration::from_secs_f64)
+        .ok_or_else(|| "give a number of seconds above 0, at most 3600".into())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let connect = || -> Result<Synth> {
         let input = cli.in_port.as_deref().unwrap_or(&cli.port);
         let output = cli.out_port.as_deref().unwrap_or(&cli.port);
         let mut synth = Synth::connect(input, output)?;
-        synth.timeout = Duration::from_secs_f64(cli.timeout);
+        synth.timeout = cli.timeout;
         Ok(synth)
     };
 
@@ -549,6 +559,14 @@ mod tests {
             fs::write(path, "").unwrap();
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_timeout_that_is_no_wait_is_refused() {
+        assert_eq!(parse_timeout("0.5"), Ok(Duration::from_millis(500)));
+        for bad in ["-1", "0", "nan", "inf", "1e30", "soon"] {
+            assert!(parse_timeout(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
