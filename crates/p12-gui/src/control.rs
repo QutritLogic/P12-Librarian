@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Color32, Id, Key, Layout, Modifiers, PointerButton, Popup, PopupCloseBehavior,
-    Pos2, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
+    Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
 };
 use p12_core::param::{self, Layer, Parameter};
 use p12_core::{Program, arp, global, nrpn};
@@ -30,6 +30,10 @@ const HOLD: Duration = Duration::from_millis(500);
 const TRAVEL: f32 = 200.0;
 /// How long knobs take to move to a new sound's values.
 const GLIDE: Duration = Duration::from_millis(300);
+/// Seconds for the settings above the source bar to slide open or shut.
+const SLIDE: f32 = 0.18;
+/// The room between those settings and the bar.
+const SETTINGS_GAP: f32 = 8.0;
 const FINE_TRAVEL: f32 = 1200.0;
 /// More values than this changed without the synth saying so, and it is taken
 /// to be another sound.
@@ -191,6 +195,7 @@ pub struct Controls {
     focus: Option<i16>,
     /// The LFO or envelope clicked there, whose settings are above the bar.
     opened: Option<i16>,
+    drawer: Drawer,
     /// It was just clicked, so its panel on the page is to be scrolled into view.
     reveal: bool,
     /// Whether cables are drawn from the sources to what they modulate.
@@ -216,6 +221,17 @@ pub struct Controls {
     history: History,
     /// Undo, or redo if true, was asked for above the page.
     asked_step: Option<bool>,
+}
+
+/// The settings above the source bar, as they slide.
+#[derive(Default)]
+struct Drawer {
+    /// Whose they are, kept while they slide shut.
+    source: Option<i16>,
+    /// Their height when fully open, as last drawn.
+    height: f32,
+    /// The tab they were last drawn over.
+    section: Option<Section>,
 }
 
 impl Controls {
@@ -633,7 +649,26 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
 /// The settings of the LFO or envelope clicked in the bar, above it: its knobs,
 /// unless the tab shown has them already, and an envelope's picture.
 fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent: &mut Vec<Sent>) {
-    let Some(source) = controls.opened else {
+    // None for an LFO on its own tab, which shows it already.
+    let wanted = controls.opened.filter(|&source| {
+        sources::settings(source).is_some_and(|(section, ..)| {
+            section == Section::Envelopes || section != controls.section
+        })
+    });
+    if wanted.is_some() {
+        controls.drawer.source = wanted;
+    }
+    // It slides open and shut; another tab has it as it is at once.
+    let same_tab = controls.drawer.section.replace(controls.section) == Some(controls.section);
+    let time = if same_tab { SLIDE } else { 0.0 };
+    let id = Id::unique("opened settings");
+    let open = ui.ctx().animate_bool_with_time_and_easing(
+        id,
+        wanted.is_some(),
+        time,
+        egui::emath::easing::cubic_out,
+    );
+    let Some(source) = controls.drawer.source.filter(|_| open > 0.0) else {
         return;
     };
     let Some((section, title, prefixes)) = sources::settings(source) else {
@@ -641,20 +676,30 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
     };
     let envelope = section == Section::Envelopes;
     let knobs = section != controls.section;
-    if !knobs && !envelope {
-        return;
-    }
-    let above = egui::Margin {
-        bottom: 8,
-        ..Default::default()
+    // Its height isn't known before it has been drawn once; an LFO's and an
+    // envelope's differ, and one gives way to the other smoothly.
+    let measured = controls.drawer.height;
+    let full = if measured > 0.0 {
+        ui.ctx()
+            .animate_value_with_time(id.with("height"), measured, time)
+    } else {
+        0.0
     };
     let before = controls.drawn.knobs.len();
-    let shown = egui::Panel::bottom("opened")
-        .frame(egui::Frame::NONE.inner_margin(above))
+    egui::Panel::bottom("opened")
+        .frame(egui::Frame::NONE)
         .show_separator_line(false)
+        .resizable(false)
+        .exact_size(full * open)
         .show(ui, |ui| {
+            let size = Vec2::new(ui.available_width(), full * open);
+            let (space, _) = ui.allocate_exact_size(size, Sense::hover());
+            // Drawn whole from the top of the space, and cut off at its bottom.
+            let whole = Rect::from_min_size(space.min, Vec2::new(space.width(), 2000.0));
+            let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(whole));
+            inside.set_clip_rect(space.intersect(ui.clip_rect()));
             let edge = sources::colour(source, p);
-            edged_panel(ui, p, Some(edge), |ui| {
+            edged_panel(&mut inside, p, Some(edge), |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&title).font(style::bold(style::BODY)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -681,11 +726,22 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
                     });
                 });
             });
+            controls.drawer.height = inside.min_rect().height() + SETTINGS_GAP;
+            let bottom = (space.max.y - SETTINGS_GAP).max(space.min.y);
+            controls.drawn.settings = Some(space.with_max_y(bottom));
         });
-    controls.drawn.settings = Some(shown.response.rect - above);
-    for jack in &mut controls.drawn.knobs[before..] {
+    if controls.drawer.height != measured {
+        ui.ctx().request_repaint();
+    }
+    // No cables to knobs not yet slid into sight.
+    let mut inside = controls.drawn.knobs.split_off(before);
+    if let Some(shown) = controls.drawn.settings {
+        inside.retain(|jack| shown.contains(jack.centre));
+    }
+    for jack in &mut inside {
         jack.fixed = true;
     }
+    controls.drawn.knobs.append(&mut inside);
 }
 
 /// A framed box across the page.

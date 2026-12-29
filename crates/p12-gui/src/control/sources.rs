@@ -875,6 +875,48 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_slide_open_and_shut() {
+        let mut controls = Controls::default();
+        controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
+
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::style::fonts(
+            crate::settings::Font::Fira,
+            None,
+            false,
+        ));
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        crate::style::apply(&ctx, &palette);
+        for _ in 0..3 {
+            frame(&ctx, &mut controls, Vec::new());
+        }
+        // Frame by frame, how much of the settings shows.
+        let heights = |controls: &mut Controls| -> Vec<f32> {
+            (0..30)
+                .map(|_| {
+                    controls.drawn.settings = None;
+                    frame(&ctx, controls, Vec::new());
+                    controls.drawn.settings.map_or(0.0, |r| r.height())
+                })
+                .collect()
+        };
+
+        controls.opened = Some(paths::source("LFO 1"));
+        let opening = heights(&mut controls);
+        let full = opening[opening.len() - 1];
+        assert!(full > 100.0, "{opening:?}");
+        assert!(opening.is_sorted(), "{opening:?}");
+        let part_way = |h: &&f32| **h > 1.0 && **h < full - 1.0;
+        assert!(opening.iter().filter(part_way).count() > 3, "{opening:?}");
+
+        controls.opened = None;
+        let closing = heights(&mut controls);
+        assert!(closing.is_sorted_by(|a, b| a >= b), "{closing:?}");
+        assert!(closing.iter().filter(part_way).count() > 3, "{closing:?}");
+        assert_eq!(closing.last(), Some(&0.0));
+    }
+
+    #[test]
     fn a_clicked_lfo_is_scrolled_into_view_on_its_tab() {
         let mut controls = Controls::default();
         controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
@@ -1034,7 +1076,10 @@ mod tests {
         frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(at)]);
         frame(&ctx, &mut controls, vec![button(true)]);
         frame(&ctx, &mut controls, vec![button(false)]);
-        frame(&ctx, &mut controls, Vec::new());
+        // Until they have slid open.
+        for _ in 0..30 {
+            frame(&ctx, &mut controls, Vec::new());
+        }
 
         let rates = |controls: &Controls| {
             let knobs = controls.drawn.knobs.iter();
