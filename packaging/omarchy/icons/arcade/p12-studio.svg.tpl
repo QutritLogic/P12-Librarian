@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" shape-rendering="crispEdges">
-  <title>P12 Librarian</title>
-  <desc>P12 Librarian in pixels: four piano keys with three black keys between them, and a bookmark ribbon in red hanging over the middle one.</desc>
+  <title>P12 Studio</title>
+  <desc>P12 Studio in pixels: four piano keys with three black keys between them, and a bookmark ribbon in red hanging over the middle one.</desc>
   <!-- A grid of 28 unit pixels, 15 wide so the four keys are even, set half a pixel in to stay
        centred. Each color is one path of rectangles, with a hairline stroke of its own so no seam
        shows between neighbors. The grid: E edge, B body, L key (paper), K black key (contrast),

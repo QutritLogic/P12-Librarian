@@ -13,7 +13,7 @@ use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnec
 use p12_core::sysex::{SYSEX_END, SYSEX_START};
 use p12_core::{Location, Message, Program, channel, nrpn};
 
-const CLIENT_NAME: &str = "p12-librarian";
+const CLIENT_NAME: &str = "p12-studio";
 /// Pause after each parameter change, so a long list doesn't flood the synth.
 const NRPN_PACE: Duration = Duration::from_millis(5);
 /// Port name pattern used when the caller doesn't specify one.

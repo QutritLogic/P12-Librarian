@@ -1,5 +1,5 @@
 # cargo-about configuration for the third-party licence list (see licenses/generate.sh).
-# Only permissive licences, compatible with P12 Librarian's MIT License, are accepted;
+# Only permissive licences, compatible with P12 Studio's MIT License, are accepted;
 # a dependency under any other licence makes the generation fail.
 accepted = [
     "MIT",
@@ -17,11 +17,11 @@ accepted = [
     "0BSD",
     "Unlicense",
 ]
-# Every platform P12 Librarian is built for, so the list covers each build.
+# Every platform P12 Studio is built for, so the list covers each build.
 targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
-# P12 Librarian's own packages are not third-party code.
+# P12 Studio's own packages are not third-party code.
 private = { ignore = true }
 
 # egui's built-in fonts (used by crates/p12-gui): Ubuntu Light under the Ubuntu Font

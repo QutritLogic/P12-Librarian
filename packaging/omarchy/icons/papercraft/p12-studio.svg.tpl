@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <title>P12 Librarian</title>
+  <title>P12 Studio</title>
   <desc>Four piano keys with three black keys between them in a dark frame, and a bookmark ribbon in red hanging over the middle black key, each piece with a hard shadow.</desc>
   <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
     <!-- The frame; one hard shadow, as the terminals. -->

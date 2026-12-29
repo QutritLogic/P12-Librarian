@@ -7,7 +7,7 @@
 # should run on (Linux Mint 22 / Ubuntu 24.04 for the releases). No libraries are bundled: the
 # app links only to glibc, libgcc and ALSA, and loads OpenGL, X11 or Wayland and xkbcommon from
 # the system when it starts, as it must for the graphics driver.
-#   packaging/appimage/build.sh    ->  target/appimage/P12-Librarian_<version>_x86_64.AppImage
+#   packaging/appimage/build.sh    ->  target/appimage/P12-Studio_<version>_x86_64.AppImage
 set -e
 cd "$(dirname "$0")/../.."
 
@@ -36,14 +36,14 @@ chmod +x "$tools/appimagetool-x86_64.AppImage"
 sh packaging/linux/build-binaries.sh
 
 rm -rf "$appdir"
-install -Dm755 target/linux/release/p12-librarian-egui "$appdir/usr/bin/p12-librarian"
-strip --strip-unneeded "$appdir/usr/bin/p12-librarian"
-ln -s usr/bin/p12-librarian "$appdir/AppRun"
-install -Dm644 packaging/linux/p12-librarian.desktop "$appdir/p12-librarian.desktop"
-install -Dm644 assets/icons/128x128@2x.png "$appdir/p12-librarian.png"
-ln -s p12-librarian.png "$appdir/.DirIcon"
+install -Dm755 target/linux/release/p12-studio "$appdir/usr/bin/p12-studio"
+strip --strip-unneeded "$appdir/usr/bin/p12-studio"
+ln -s usr/bin/p12-studio "$appdir/AppRun"
+install -Dm644 packaging/linux/p12-studio.desktop "$appdir/p12-studio.desktop"
+install -Dm644 assets/icons/128x128@2x.png "$appdir/p12-studio.png"
+ln -s p12-studio.png "$appdir/.DirIcon"
 
-doc=$appdir/usr/share/doc/p12-librarian
+doc=$appdir/usr/share/doc/p12-studio
 install -Dm644 -t "$doc" LICENSE DISCLAIMER.md THIRD-PARTY-NOTICES.md
 install -Dm644 licenses/rust.md "$doc/licenses/rust.md"
 install -Dm644 crates/p12-gui/assets/fonts/fira-code/OFL.txt "$doc/fonts/FiraCode-OFL.txt"
@@ -51,7 +51,7 @@ install -Dm644 assets/fonts/jetbrains-mono/OFL.txt "$doc/fonts/JetBrainsMono-OFL
 install -Dm644 assets/fonts/hack/LICENSE.md "$doc/fonts/Hack-LICENSE.md"
 
 # Extract-and-run, so appimagetool works without FUSE.
-appimage=$out/P12-Librarian_${version}_x86_64.AppImage
+appimage=$out/P12-Studio_${version}_x86_64.AppImage
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tools/appimagetool-x86_64.AppImage" --no-appstream \
   --runtime-file "$tools/runtime-x86_64" "$appdir" "$appimage"
 echo "Wrote $appimage"

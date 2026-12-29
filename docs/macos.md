@@ -1,6 +1,6 @@
-# Building P12 Librarian on macOS
+# Building P12 Studio on macOS
 
-P12 Librarian isn't released for macOS, but it builds there from source. These steps are written
+P12 Studio isn't released for macOS, but it builds there from source. These steps are written
 for macOS 11 Big Sur (tested target: 11.7) and also work on newer versions. No Prophet 12 is
 needed: the simulator in `crates/p12-sim` stands in for the synth.
 

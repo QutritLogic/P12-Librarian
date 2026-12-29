@@ -1,4 +1,4 @@
-//! P12 Librarian: a patch librarian for the Sequential Prophet 12, drawn with egui.
+//! P12 Studio: an editor and patch librarian for the Sequential Prophet 12, drawn with egui.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -49,8 +49,8 @@ fn run(
     // within the screen.
     let zoom = settings::load().zoom as f32;
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("P12 Librarian")
-        .with_app_id("p12-librarian")
+        .with_title("P12 Studio")
+        .with_app_id("p12-studio")
         .with_inner_size(app::WINDOW_SIZE * zoom)
         .with_min_inner_size(app::MIN_WINDOW_SIZE * zoom);
     if let Some(icon) = icon {
@@ -63,7 +63,7 @@ fn run(
     };
     let started = std::sync::Arc::clone(started);
     eframe::run_native(
-        "P12 Librarian",
+        "P12 Studio",
         options,
         Box::new(move |cc| {
             started.store(true, std::sync::atomic::Ordering::Relaxed);

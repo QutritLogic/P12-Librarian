@@ -238,7 +238,7 @@ impl App {
                     item(ui, "Disclaimer", "", MenuItem::Disclaimer, &mut chosen);
                     item(ui, "Licences", "", MenuItem::Licences, &mut chosen);
                     ui.separator();
-                    item(ui, "About P12 Librarian", "", MenuItem::About, &mut chosen);
+                    item(ui, "About P12 Studio", "", MenuItem::About, &mut chosen);
                 });
                 ui.add_space(24.0);
                 let p = self.palette;
@@ -437,7 +437,7 @@ impl App {
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(style::muted(&version, &p).size(13.0))
-                    .on_hover_text(format!("P12 Librarian {}", env!("CARGO_PKG_VERSION")));
+                    .on_hover_text(format!("P12 Studio {}", env!("CARGO_PKG_VERSION")));
             });
         });
     }

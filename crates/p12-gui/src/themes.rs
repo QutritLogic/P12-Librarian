@@ -1014,7 +1014,7 @@ fn slug(name: &str) -> String {
 /// A theme file with the colours given by CSS variable, each with a word on what it colours.
 fn theme_text(name: &str, dark: bool, vars: &HashMap<String, String>) -> String {
     let mut out = format!(
-        "# A P12 Librarian theme. Change a colour and save: the app shows it at once.\n\
+        "# A P12 Studio theme. Change a colour and save: the app shows it at once.\n\
          # Leave a colour out and it is mixed from text, accent and panel.\n\
          name = {name:?}\ndark = {dark}\n\n"
     );

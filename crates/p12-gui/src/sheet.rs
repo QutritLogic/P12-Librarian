@@ -232,7 +232,7 @@ fn page_content(page: &PageText, note: &str, number: usize, count: usize) -> Vec
     }
 
     c.set_fill_gray(GREY);
-    let footer = format!("P12 Librarian \u{b7} page {number} of {count}");
+    let footer = format!("P12 Studio \u{b7} page {number} of {count}");
     text(
         &mut c,
         SANS,
@@ -274,7 +274,7 @@ fn to_pdf(sheet: &Sheet) -> Vec<u8> {
     }
     pdf.document_info(info)
         .title(pdf_writer::TextStr(&sheet.title))
-        .creator(pdf_writer::TextStr("P12 Librarian"));
+        .creator(pdf_writer::TextStr("P12 Studio"));
 
     for (number, (text, (page_id, content_id))) in pages.iter().zip(&ids).enumerate() {
         let mut page = pdf.page(*page_id);

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to P12 Librarian are listed here, newest first.
+All notable changes to P12 Studio (called P12 Librarian up to 2.2.0) are listed here, newest first.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [Semantic Versioning](https://semver.org/): changes that break existing files or
@@ -58,6 +58,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Changed
 
+- The app is now called P12 Studio. The program, the packages and the installer are renamed, and
+  installing one replaces P12 Librarian. Settings, favourites, tags, themes and backups are kept;
+  their folders keep the old name.
 - The app opens on the Controls page. Ctrl+1 or Patches shows the patch lists, which also come up
   when a file is opened or added, or a new list started.
 - Preferences is in three sections, Audition, Controls and Appearance, listed on the left. View →

@@ -1,14 +1,14 @@
 # Third-Party Notices
 
-P12 Librarian includes libraries, colour themes and fonts made by others,
-under their own licences. P12 Librarian itself is under the MIT License (see LICENSE);
+P12 Studio includes libraries, colour themes and fonts made by others,
+under their own licences. P12 Studio itself is under the MIT License (see LICENSE);
 nothing in its licence limits the rights these licences give you.
 
 ## Libraries
 
 The licences of the Rust libraries built into the app and the
 `p12` tool are listed in full in `licenses/rust.md` (in the app: Help → Licences; the Debian package
-installs them in `/usr/share/doc/p12-librarian/licenses/`). The library
+installs them in `/usr/share/doc/p12-studio/licenses/`). The library
 under the Mozilla Public License 2.0 (option-ext) is used unmodified; its source code is
 available from crates.io.
 
@@ -119,7 +119,7 @@ SOFTWARE.
 JetBrains Mono and Hack are the unmodified [Nerd Fonts](https://www.nerdfonts.com) v3.5.1
 builds; Fira Code comes from the `@fontsource/fira-code` package. The full licence texts
 are next to the font files, and the Debian package installs them in
-`/usr/share/doc/p12-librarian/fonts/`.
+`/usr/share/doc/p12-studio/fonts/`.
 
 | Font | Copyright | Licence | Files |
 |---|---|---|---|

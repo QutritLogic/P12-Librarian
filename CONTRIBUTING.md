@@ -1,4 +1,4 @@
-# Contributing to P12 Librarian
+# Contributing to P12 Studio
 
 Thank you for helping. Bug reports, testing on macOS and pull requests are all welcome. The
 project is maintained by Qutrit (qutritlogic@proton.me), who reviews pull requests and makes the
@@ -8,7 +8,7 @@ releases.
 
 Open an issue on GitHub and include:
 
-- the P12 Librarian version (bottom right of the window) and how you got it (download or own build)
+- the P12 Studio version (bottom right of the window) and how you got it (download or own build)
 - your operating system and version; on a Mac, whether it has an Intel or Apple chip
 - the synth model and OS version shown in the header, or that you used the simulator
 - what you did, what you expected and what happened instead
@@ -61,6 +61,6 @@ The maintainer may ask for changes, and decides what is merged and when it is re
 
 ## Licence
 
-P12 Librarian is under the [MIT License](LICENSE). By opening a pull request you agree that your
+P12 Studio is under the [MIT License](LICENSE). By opening a pull request you agree that your
 contribution is licensed under the same terms. The app and its documentation credit Daniel Sandberg (QutritLogic);
 contributors are credited by the git history and GitHub's list of contributors.

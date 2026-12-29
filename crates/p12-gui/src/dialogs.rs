@@ -739,14 +739,18 @@ fn about(ctx: &egui::Context, app: &mut App) -> bool {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     ui.label(
-                        RichText::new("P12 Librarian")
+                        RichText::new("P12 Studio")
                             .font(style::bold(18.0))
                             .color(p.text),
                     );
                     ui.label(style::muted(env!("CARGO_PKG_VERSION"), &p));
                 });
                 ui.add(
-                    egui::Label::new(style::muted("Patch librarian for the Prophet 12", &p)).wrap(),
+                    egui::Label::new(style::muted(
+                        "Editor and patch librarian for the Prophet 12",
+                        &p,
+                    ))
+                    .wrap(),
                 );
             });
         });
@@ -945,7 +949,7 @@ fn disclaimer(ctx: &egui::Context, app: &mut App, accept: bool, agreed: &mut boo
 }
 
 const LICENCE_TEXTS: [(&str, &str); 3] = [
-    ("P12 Librarian", include_str!("../../../LICENSE")),
+    ("P12 Studio", include_str!("../../../LICENSE")),
     (
         "Themes and fonts",
         include_str!("../../../THIRD-PARTY-NOTICES.md"),
@@ -958,7 +962,7 @@ fn licences(ctx: &egui::Context, app: &mut App, tab: &mut usize) -> bool {
     let mut done = false;
     let (_, close) = modal(ctx, &p, "Licences", 820.0, |ui| {
         ui.add(egui::Label::new(style::muted(
-            "P12 Librarian is under the MIT License. It includes libraries, fonts and colour themes by other authors under their own licences, which this licence doesn't limit.",
+            "P12 Studio is under the MIT License. It includes libraries, fonts and colour themes by other authors under their own licences, which this licence doesn't limit.",
             &p,
         )).wrap());
         ui.horizontal_wrapped(|ui| {

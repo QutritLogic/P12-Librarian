@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=P12 Studio
+Comment=Editor and patch librarian for the Sequential Prophet 12
+Exec=p12-studio
+Icon=p12-studio
+StartupWMClass=p12-studio
+Categories=AudioVideo;Audio;Music;
+Terminal=false
