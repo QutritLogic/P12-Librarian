@@ -262,7 +262,13 @@ impl App {
                 }
                 ui.add_space(16.0);
                 let on = self.settings.keyboard_shown;
-                let text = RichText::new("Keyboard").color(if on { p.on_accent } else { p.text });
+                // Closed, this is all that says why notes are still sounding.
+                let name = if !on && self.backend.holding() {
+                    "Keyboard (Hold)"
+                } else {
+                    "Keyboard"
+                };
+                let text = RichText::new(name).color(if on { p.on_accent } else { p.text });
                 let tip =
                     "Keys to play the synth with, and a MIDI keyboard passed through (Ctrl+K)";
                 if ui

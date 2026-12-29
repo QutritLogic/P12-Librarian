@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Event, Id, Key, Layout, Pos2, Rect, RichText,
-    Sense, Stroke, Ui, Vec2,
+    Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
 use crate::app::App;
@@ -16,6 +16,8 @@ use crate::themes::Palette;
 
 /// The panel's height.
 const HEIGHT: f32 = 184.0;
+/// And with the keys folded away.
+const FOLDED: f32 = 42.0;
 /// The width of the pitch bend and mod wheel sliders, and the room between them.
 const WHEEL: f32 = 30.0;
 /// The keys' own colours, the same in every theme.
@@ -122,17 +124,17 @@ fn bend(app: &App, to: u16) {
         .play(&[0xE0, (to & 0x7F) as u8, (to >> 7 & 0x7F) as u8]);
 }
 
-/// Plays from the computer's keyboard while the panel is shown, taking those
+/// Whether the keys are there to be played.
+fn keys_out(app: &App) -> bool {
+    app.settings.keyboard_shown && !app.settings.keyboard_folded
+}
+
+/// Plays from the computer's keyboard while the keys are out, taking those
 /// keys from the shortcuts. Ctrl, Alt and Command shortcuts work as always.
 pub fn computer_keys(ctx: &egui::Context, app: &mut App) {
-    let shown = app.settings.keyboard_shown;
     // Their release isn't told to a window that has lost the focus.
-    if !shown || !ctx.input(|i| i.focused) {
+    if !keys_out(app) || !ctx.input(|i| i.focused) {
         lift_all(app);
-        // Hidden, nothing would show what Hold keeps sounding, or stop it.
-        if !shown {
-            app.backend.set_hold(false);
-        }
         return;
     }
     // Not while typing somewhere, nor over a dialog or menu.
@@ -194,14 +196,20 @@ pub fn computer_keys(ctx: &egui::Context, app: &mut App) {
     }
 }
 
-/// The panel, sliding up from above the status bar when asked for.
+/// The panel, sliding up from above the status bar when asked for. Its keys fold
+/// away downwards.
 pub fn panel(ui: &mut Ui, app: &mut App) {
-    let open = ui.ctx().animate_bool_with_time_and_easing(
-        Id::unique("keyboard slide"),
-        app.settings.keyboard_shown,
-        SLIDE,
-        egui::emath::easing::cubic_out,
-    );
+    let slide = |id: &str, on: bool| {
+        ui.ctx().animate_bool_with_time_and_easing(
+            Id::unique(id),
+            on,
+            SLIDE,
+            egui::emath::easing::cubic_out,
+        )
+    };
+    let open = slide("keyboard slide", app.settings.keyboard_shown);
+    let out = slide("keyboard fold", !app.settings.keyboard_folded);
+    let height = FOLDED + (HEIGHT - FOLDED) * out;
     if open <= 0.0 {
         return;
     }
@@ -209,9 +217,9 @@ pub fn panel(ui: &mut Ui, app: &mut App) {
     egui::Panel::bottom("keyboard")
         .frame(egui::Frame::NONE.fill(p.surface))
         .resizable(false)
-        .exact_size(HEIGHT * open)
+        .exact_size(height * open)
         .show(ui, |ui| {
-            let size = Vec2::new(ui.available_width(), HEIGHT * open);
+            let size = Vec2::new(ui.available_width(), height * open);
             let (space, _) = ui.allocate_exact_size(size, Sense::hover());
             // Drawn whole from the top of the space, and cut off at its bottom.
             let whole = Rect::from_min_size(space.min, Vec2::new(space.width(), HEIGHT));
@@ -219,12 +227,14 @@ pub fn panel(ui: &mut Ui, app: &mut App) {
             let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inside));
             ui.set_clip_rect(space.intersect(ui.clip_rect()));
             controls(&mut ui, app, &p);
-            ui.add_space(8.0);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                wheels(ui, app, &p);
-                keys(ui, app, &p);
-            });
+            if out > 0.0 {
+                ui.add_space(8.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    wheels(ui, app, &p);
+                    keys(ui, app, &p);
+                });
+            }
         });
 }
 
@@ -237,27 +247,12 @@ fn controls(ui: &mut Ui, app: &mut App, p: &Palette) {
         input_choice(ui, app);
         ui.add_space(8.0);
 
-        let mut octave = app.settings.keyboard_octave;
-        ui.label("Octave");
-        let lower = ui.small_button("−").on_hover_text("An octave down (Z)");
-        ui.label(format!("C{octave}"));
-        let higher = ui.small_button("+").on_hover_text("An octave up (X)");
-        octave += i8::from(higher.clicked()) - i8::from(lower.clicked());
-        if octave != app.settings.keyboard_octave {
-            app.update_settings(|s| s.keyboard_octave = octave);
+        // These say how the keys here play, so they fold away with them.
+        let folded = app.settings.keyboard_folded;
+        if !folded {
+            octave_and_velocity(ui, app);
+            ui.add_space(8.0);
         }
-        ui.add_space(8.0);
-
-        ui.label("Velocity");
-        let mut velocity = app.settings.keyboard_velocity;
-        let value = egui::DragValue::new(&mut velocity).range(1..=127);
-        ui.add(value)
-            .on_hover_text("How hard these keys are played (C and V)");
-        if velocity != app.settings.keyboard_velocity {
-            app.update_settings(|s| s.keyboard_velocity = velocity);
-        }
-
-        ui.add_space(8.0);
         let on = app.backend.holding();
         let tip = "Notes let go keep sounding until Hold is turned off.\n\
                    This is the app's own, not the synth's Hold button";
@@ -271,22 +266,73 @@ fn controls(ui: &mut Ui, app: &mut App, p: &Palette) {
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui
-                .small_button("×")
-                .on_hover_text("Close (Ctrl+K)")
-                .clicked()
-            {
-                app.update_settings(|s| s.keyboard_shown = false);
+            let tip = if folded {
+                "Bring the keys back"
+            } else {
+                "Fold the keys away; Hold and Input carry on (Ctrl+K closes)"
+            };
+            if fold_button(ui, folded).on_hover_text(tip).clicked() {
+                app.update_settings(|s| s.keyboard_folded = !folded);
             }
             let (hint, colour) = match &app.keyboard_error {
                 Some(error) => (error.as_str(), p.danger),
                 None if !app.connected => ("Connect to the synth to play.", p.muted),
+                None if folded => ("", p.muted),
                 None => ("Play with A to P; Z X octave, C V velocity.", p.muted),
             };
             let hint = RichText::new(hint).size(style::SMALL).color(colour);
             ui.add(egui::Label::new(hint).truncate());
         });
     });
+}
+
+/// The octave the keys start at and how hard they are played.
+fn octave_and_velocity(ui: &mut Ui, app: &mut App) {
+    let mut octave = app.settings.keyboard_octave;
+    ui.label("Octave");
+    let lower = ui.small_button("−").on_hover_text("An octave down (Z)");
+    ui.label(format!("C{octave}"));
+    let higher = ui.small_button("+").on_hover_text("An octave up (X)");
+    octave += i8::from(higher.clicked()) - i8::from(lower.clicked());
+    if octave != app.settings.keyboard_octave {
+        app.update_settings(|s| s.keyboard_octave = octave);
+    }
+    ui.add_space(8.0);
+
+    ui.label("Velocity");
+    let mut velocity = app.settings.keyboard_velocity;
+    let value = egui::DragValue::new(&mut velocity).range(1..=127);
+    ui.add(value)
+        .on_hover_text("How hard these keys are played (C and V)");
+    if velocity != app.settings.keyboard_velocity {
+        app.update_settings(|s| s.keyboard_velocity = velocity);
+    }
+}
+
+/// A button with two chevrons, pointing down to fold the keys away and up to
+/// bring them back.
+fn fold_button(ui: &mut Ui, folded: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(28.0, 20.0), Sense::click());
+    let look = ui.style().interact(&response);
+    ui.painter().rect(
+        rect,
+        look.corner_radius,
+        look.weak_bg_fill,
+        look.bg_stroke,
+        StrokeKind::Inside,
+    );
+    let down = if folded { -2.5 } else { 2.5 };
+    for middle in [-3.0, 3.0] {
+        let at = rect.center() + Vec2::new(0.0, middle);
+        let chevron = vec![
+            at + Vec2::new(-5.0, -down),
+            at + Vec2::new(0.0, down),
+            at + Vec2::new(5.0, -down),
+        ];
+        ui.painter()
+            .line(chevron, Stroke::new(1.5, look.fg_stroke.color));
+    }
+    response
 }
 
 /// The keyboard passed through to the synth.
@@ -433,7 +479,8 @@ fn slider(
 /// stays. Both also follow the keyboard passed through.
 fn wheels(ui: &mut Ui, app: &mut App, p: &Palette) {
     let (bent, wheel) = app.backend.wheels();
-    let (response, to) = slider(ui, "PW", f32::from(bent) / 16383.0, app.connected, p);
+    let live = app.connected && keys_out(app);
+    let (response, to) = slider(ui, "PW", f32::from(bent) / 16383.0, live, p);
     response.on_hover_text("Pitch bend; it springs back when let go");
     match to {
         Some(to) => {
@@ -454,7 +501,7 @@ fn wheels(ui: &mut Ui, app: &mut App, p: &Palette) {
         }
         None => {}
     }
-    let (response, to) = slider(ui, "MW", f32::from(wheel) / 127.0, app.connected, p);
+    let (response, to) = slider(ui, "MW", f32::from(wheel) / 127.0, live, p);
     response.on_hover_text("Mod wheel, a modulation source on the synth");
     if let Some(to) = to {
         let value = (to * 127.0).round() as u8;
@@ -466,7 +513,7 @@ fn wheels(ui: &mut Ui, app: &mut App, p: &Palette) {
 
 fn keys(ui: &mut Ui, app: &mut App, p: &Palette) {
     let size = Vec2::new(ui.available_width(), ui.available_height().max(48.0));
-    let sense = if app.connected {
+    let sense = if app.connected && keys_out(app) {
         Sense::click_and_drag()
     } else {
         Sense::hover()

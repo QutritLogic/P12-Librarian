@@ -115,6 +115,8 @@ pub struct Settings {
     pub cable_thickness: f32,
     /// Whether the keyboard panel is shown.
     pub keyboard_shown: bool,
+    /// Whether its keys are folded away, leaving the row above them.
+    pub keyboard_folded: bool,
     /// The MIDI input played through to the synth, by its name without the
     /// numbers the system adds.
     pub keyboard_input: Option<String>,
@@ -141,6 +143,7 @@ impl Default for Settings {
             cables: false,
             cable_thickness: 1.0,
             keyboard_shown: false,
+            keyboard_folded: false,
             keyboard_input: None,
             keyboard_octave: 2,
             keyboard_velocity: 100,

@@ -2062,7 +2062,11 @@ impl App {
         match action {
             M::Keyboard => {
                 let shown = !self.settings.keyboard_shown;
-                self.update_settings(|s| s.keyboard_shown = shown);
+                self.update_settings(|s| {
+                    s.keyboard_shown = shown;
+                    // Asked for, it comes with its keys.
+                    s.keyboard_folded &= !shown;
+                });
             }
             M::About => self.dialog = Some(Dialog::About),
             M::Disclaimer => self.dialog = Some(Dialog::disclaimer(false)),
