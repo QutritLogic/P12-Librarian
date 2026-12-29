@@ -14,6 +14,13 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Fixed
+
+- Writing, renaming, swapping, moving, initializing, Layer B copies, restoring and `p12 send` no
+  longer replace the sound being edited on the synth, so unsaved edits are kept. The synth loads
+  every program it receives; the app reads the sound first and sends it back afterwards. If it was
+  an unchanged copy of one of the slots written, it now holds that slot's new program.
+
 ## [2.2.0] - 2026-12-28
 
 The Prophet 12 pane follows the program selected on the synth.

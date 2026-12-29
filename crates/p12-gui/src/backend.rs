@@ -593,6 +593,8 @@ impl Backend {
             })
             .collect();
         write_syx(&backup, &previous)?;
+        // The synth loads every program it receives into the edit buffer.
+        let edited = synth.fetch_edit_buffer().str_err()?;
 
         let all_current: BTreeMap<Location, Program> = current.iter().cloned().collect();
         let plan = current
@@ -610,14 +612,26 @@ impl Backend {
             );
         }
 
+        let mut read_back = BTreeMap::new();
+        self.fetch(synth, targets, "Verifying", |location, program| {
+            read_back.insert(location, program);
+        })?;
+        let slots: Vec<_> = read_back
+            .iter()
+            .map(|(location, now)| (&all_current[location], now))
+            .collect();
+        synth
+            .send_edit_buffer(edited.edit_buffer_after(&slots))
+            .str_err()?;
+
         let mut written = Vec::new();
         let mut mismatches = Vec::new();
-        self.fetch(synth, targets, "Verifying", |location, program| {
+        for (location, program) in read_back {
             if plan.iter().any(|(t, p)| *t == location && *p != program) {
                 mismatches.push(location.to_string());
             }
             written.push(lock(&self.library).insert(Origin::Synth, Some(location), program));
-        })?;
+        }
         if !mismatches.is_empty() {
             return Err(format!(
                 "Verification failed for {}. The previous contents are saved in {}",

@@ -442,6 +442,8 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
         return Ok(());
     }
 
+    // The synth loads every program it receives into the edit buffer.
+    let edited = synth.fetch_edit_buffer()?;
     for (i, w) in plan.iter().enumerate() {
         synth.write_program(w.target, &w.program, options.delay)?;
         progress(
@@ -451,8 +453,23 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
         );
     }
 
-    if options.verify {
-        let read_back = fetch_all(synth, &targets)?;
+    let read_back = if options.verify {
+        Some(fetch_all(synth, &targets)?)
+    } else {
+        None
+    };
+    // What each slot held, when it was backed up, and what it holds now.
+    let slots: Vec<_> = plan
+        .iter()
+        .filter_map(|w| {
+            let (_, held) = current.iter().find(|(l, _)| *l == w.target)?;
+            let holds = read_back.iter().flatten().find(|(l, _)| *l == w.target);
+            Some((held, holds.map_or(&w.program, |(_, p)| p)))
+        })
+        .collect();
+    synth.send_edit_buffer(edited.edit_buffer_after(&slots))?;
+
+    if let Some(read_back) = read_back {
         let mismatches: Vec<_> = plan
             .iter()
             .filter(|w| {
