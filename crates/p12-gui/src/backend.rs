@@ -224,6 +224,21 @@ fn write_syx(path: &Path, messages: &[Message]) -> CmdResult<()> {
         .map_err(|e| format!("Writing {}: {e}", path.display()))
 }
 
+/// Where to save `data` as `name` in `dir`: `name` itself, else with `(2)`,
+/// `(3)`… added. A file is only reused when it already holds `data` and wasn't
+/// `saved` just now, so every patch saved gets a file of its own.
+fn split_path(dir: &Path, name: &str, data: &[u8], saved: &BTreeSet<PathBuf>) -> PathBuf {
+    let stem = name.strip_suffix(".syx").unwrap_or(name);
+    let mut path = dir.join(name);
+    let mut n = 2;
+    while saved.contains(&path) || (path.exists() && fs::read(&path).ok().as_deref() != Some(data))
+    {
+        path = dir.join(format!("{stem} ({n}).syx"));
+        n += 1;
+    }
+    path
+}
+
 /// A new backup file name, `<prefix>-<YYYYMMDD-HHMMSS>.syx`, with `-2`, `-3`…
 /// added if a backup was already made in the same second.
 fn unique_backup_file(dir: &Path, prefix: &str) -> PathBuf {
@@ -508,18 +523,21 @@ impl Backend {
         write_syx(path, &messages)
     }
 
-    /// Saves each patch as its own .syx file in `dir`.
+    /// Saves each patch as its own .syx file in `dir`. No file is replaced by
+    /// a different one: the new file gets a number instead.
     pub fn save_syx_split(&self, ids: &[u32], dir: &Path) -> CmdResult<()> {
+        let mut saved = BTreeSet::new();
         for message in lock(&self.library).messages(ids)? {
             let location = match &message {
                 Message::ProgramDump { location, .. } => Some(*location),
                 _ => None,
             };
             let program = message.program().expect("library messages are dumps");
-            write_syx(
-                &dir.join(syx::file_name(location, program)),
-                std::slice::from_ref(&message),
-            )?;
+            let name = syx::file_name(location, program);
+            let data = syx::encode(std::slice::from_ref(&message));
+            let path = split_path(dir, &name, &data, &saved);
+            write_syx(&path, std::slice::from_ref(&message))?;
+            saved.insert(path);
         }
         Ok(())
     }
@@ -1024,6 +1042,26 @@ mod tests {
         list.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn separate_files_never_replace_others() {
+        let dir = files::test_dir("split");
+        let mut saved = BTreeSet::new();
+        let save = |data: &[u8], saved: &mut BTreeSet<PathBuf>| {
+            let path = split_path(&dir, "U1-01 A.syx", data, saved);
+            fs::write(&path, data).unwrap();
+            saved.insert(path.clone());
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        assert_eq!(save(b"one", &mut saved), "U1-01 A.syx");
+        assert_eq!(save(b"two", &mut saved), "U1-01 A (2).syx");
+        // The same patch twice in one save still gets two files.
+        assert_eq!(save(b"two", &mut saved), "U1-01 A (3).syx");
+        // Saving again later reuses the file that already holds it.
+        assert_eq!(save(b"two", &mut BTreeSet::new()), "U1-01 A (2).syx");
+        assert_eq!(fs::read(dir.join("U1-01 A.syx")).unwrap(), b"one");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

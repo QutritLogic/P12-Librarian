@@ -18,6 +18,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 - Saving over a `.syx` list or the settings no longer destroys the old file if the save fails
   part way.
+- "Save as separate files" no longer overwrites files. Patches with the same slot and name, or
+  a different file already in the folder, get a number: `U1-05 Name (2).syx`.
 
 ## [2.2.0] - 2026-12-28
 

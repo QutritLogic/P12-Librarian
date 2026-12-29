@@ -402,7 +402,8 @@ Select patches in either pane, then:
 
 - #ui[Save selected…] saves them into *one* `.syx` file;
 - #ui[Save as separate files…] (right-click the selection in the Prophet 12 pane) saves *one file per
-  patch* into a folder you choose, named after slot and name, e.g. `U1-05 BOF Cascade 5th.syx`.
+  patch* into a folder you choose, named after slot and name, e.g. `U1-05 BOF Cascade 5th.syx`. A
+  different file of that name is never overwritten: the new one is saved as `U1-05 BOF Cascade 5th (2).syx`.
 
 The files are ordinary SysEx: other librarians and SysEx tools can read them, and each one remembers which
 slot it came from.
