@@ -1041,7 +1041,7 @@ company is now called Sequential:
 This project is not affiliated with Sequential or Dave Smith Instruments. Prophet 12 is a trademark of its owner.
 
 P12 Studio is free and open source under the *MIT License*: you may use, change and share it, including for
-professional work. The source code is on GitHub: #link("https://github.com/QutritLogic/P12-Librarian"). The full licence, and the licences of the libraries, fonts and themes it includes, are
+professional work. The source code is on GitHub: #link("https://github.com/QutritLogic/P12-Studio"). The full licence, and the licences of the libraries, fonts and themes it includes, are
 under #ui[Help → Licences].
 
 // The text comes from DISCLAIMER.md, the same file the app shows.

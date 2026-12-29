@@ -183,7 +183,7 @@ settings, tags, themes and backups, and no longer needs WebKitGTK or WebView2.
 ### Changed
 
 - P12 Librarian is now open source under the MIT License, replacing the freeware licence. The source code is on
-  GitHub: <https://github.com/QutritLogic/P12-Librarian>. The disclaimer names the new licence, so the app asks
+  GitHub: <https://github.com/QutritLogic/P12-Studio>. The disclaimer names the new licence, so the app asks
   to accept it again.
 
 ## [1.0.0] - 2026-10-28
@@ -373,24 +373,24 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v2.2.0...HEAD
-[2.2.0]: https://github.com/QutritLogic/P12-Librarian/compare/v2.1.0...v2.2.0
-[2.1.0]: https://github.com/QutritLogic/P12-Librarian/compare/v2.0.0...v2.1.0
-[2.0.0]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.2...v2.0.0
-[1.1.2]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/QutritLogic/P12-Librarian/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/QutritLogic/P12-Librarian/compare/v1.0.1...v1.1.0
-[1.0.1]: https://github.com/QutritLogic/P12-Librarian/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.11.0...v1.0.0
-[0.11.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.10.0...v0.11.0
-[0.10.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.9.0...v0.10.0
-[0.9.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.8.2...v0.9.0
-[0.8.2]: https://github.com/QutritLogic/P12-Librarian/compare/v0.8.1...v0.8.2
-[0.8.1]: https://github.com/QutritLogic/P12-Librarian/compare/v0.8.0...v0.8.1
-[0.8.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.7.1...v0.8.0
-[0.7.1]: https://github.com/QutritLogic/P12-Librarian/compare/v0.7.0...v0.7.1
-[0.7.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.6.0...v0.7.0
-[0.6.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.4.0...v0.5.0
-[0.4.0]: https://github.com/QutritLogic/P12-Librarian/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/QutritLogic/P12-Librarian/releases/tag/v0.3.0
+[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.1.0...v2.2.0
+[2.1.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.0.0...v2.1.0
+[2.0.0]: https://github.com/QutritLogic/P12-Studio/compare/v1.1.2...v2.0.0
+[1.1.2]: https://github.com/QutritLogic/P12-Studio/compare/v1.1.1...v1.1.2
+[1.1.1]: https://github.com/QutritLogic/P12-Studio/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/QutritLogic/P12-Studio/compare/v1.0.1...v1.1.0
+[1.0.1]: https://github.com/QutritLogic/P12-Studio/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/QutritLogic/P12-Studio/compare/v0.11.0...v1.0.0
+[0.11.0]: https://github.com/QutritLogic/P12-Studio/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/QutritLogic/P12-Studio/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/QutritLogic/P12-Studio/compare/v0.8.2...v0.9.0
+[0.8.2]: https://github.com/QutritLogic/P12-Studio/compare/v0.8.1...v0.8.2
+[0.8.1]: https://github.com/QutritLogic/P12-Studio/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/QutritLogic/P12-Studio/compare/v0.7.1...v0.8.0
+[0.7.1]: https://github.com/QutritLogic/P12-Studio/compare/v0.7.0...v0.7.1
+[0.7.0]: https://github.com/QutritLogic/P12-Studio/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/QutritLogic/P12-Studio/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/QutritLogic/P12-Studio/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/QutritLogic/P12-Studio/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/QutritLogic/P12-Studio/releases/tag/v0.3.0

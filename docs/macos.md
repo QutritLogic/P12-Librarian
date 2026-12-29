@@ -30,13 +30,13 @@ rustc --version     # 1.88 or newer
 ## 2. Get the code and build
 
 ```bash
-git clone https://github.com/QutritLogic/P12-Librarian.git
-cd P12-Librarian
+git clone https://github.com/QutritLogic/P12-Studio.git
+cd P12-Studio
 ```
 
 ## 3. Run with the simulator
 
-In one Terminal window, from the `P12-Librarian` folder, start the simulated Prophet 12:
+In one Terminal window, from the `P12-Studio` folder, start the simulated Prophet 12:
 
 ```bash
 cargo run --release -p p12-sim -- --state ~/p12-sim.syx
@@ -49,7 +49,7 @@ each time. Ctrl+C stops it (the app then shows the synth as disconnected, like u
 In a second Terminal window, start the app (the first build takes several minutes):
 
 ```bash
-cd P12-Librarian
+cd P12-Studio
 cargo run --release -p p12-gui
 ```
 
