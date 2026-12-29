@@ -63,10 +63,6 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Preferences is in three sections, Audition, Controls and Appearance, listed on the left. View →
   Appearance… (Ctrl+Shift+A) opens it at Appearance.
 
-### Fixed
-
-- Esc closes the name field of Save current theme as…; it did nothing before.
-
 ## [2.2.1] - 2026-12-29
 
 Fixes for writing to the synth and for keeping backups and files.
