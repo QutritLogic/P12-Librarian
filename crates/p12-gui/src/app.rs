@@ -149,6 +149,13 @@ pub struct App {
     window_zoom: Option<f64>,
 }
 
+/// Brings the window up, when it stayed open for something that has to be seen.
+/// Wayland lets an app do no such thing.
+pub fn show_window(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = cc.egui_ctx.clone();
@@ -228,9 +235,9 @@ impl App {
 
     // ───────────────────────────── Frame upkeep ─────────────────────────────
 
-    /// Picks up finished jobs, theme file changes and port changes; keeps the
-    /// look in step with the settings.
-    pub fn tick(&mut self, ctx: &egui::Context) {
+    /// Picks up a finished job. For `App::logic`, so that it also happens while
+    /// the window is hidden: a quit may be waiting for it.
+    pub fn finish_job(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.job
             && let Some(result) = match rx.try_recv() {
                 Ok(result) => Some(result),
@@ -249,13 +256,24 @@ impl App {
                 Ok(apply) => apply(self),
                 Err(e) => self.error(e),
             }
-            // Stay open if it failed, so that the message can be read.
-            if std::mem::take(&mut self.close_when_done)
-                && !self.status.as_ref().is_some_and(|s| s.error)
-            {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            if std::mem::take(&mut self.close_when_done) {
+                // Stay open if it failed, so that the message can be read.
+                if self.status.as_ref().is_some_and(|s| s.error) {
+                    show_window(ctx);
+                } else {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         }
+        // Nothing else asks for another look while the window is hidden.
+        if self.job.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
+    /// Picks up theme file changes and port changes; keeps the look in step
+    /// with the settings.
+    pub fn tick(&mut self, ctx: &egui::Context) {
         if self.themes_changed.swap(false, Ordering::Relaxed) {
             self.reload_themes();
         }
