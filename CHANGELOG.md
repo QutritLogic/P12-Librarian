@@ -20,6 +20,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   and if the app was busy just then, it connects when it is free. Before, it was tried once.
 - A patch can no longer be renamed to nothing, or to spaces only.
 - `p12 --timeout` with a negative number or `nan` says what it needs instead of crashing.
+- `p12 list` piped into a program that stops reading, such as `head`, no longer crashes.
 
 ## [2.2.1] - 2026-12-29
 

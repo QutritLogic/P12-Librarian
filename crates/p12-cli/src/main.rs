@@ -297,8 +297,21 @@ fn read_entries(path: &Path) -> Result<Vec<Entry>> {
 }
 
 fn list(files: &[PathBuf], layers: bool) -> Result<()> {
+    match write_list(&mut io::stdout().lock(), files, layers) {
+        // Whoever was reading has what they wanted, as with `p12 list … | head`.
+        Err(e)
+            if e.downcast_ref::<io::Error>()
+                .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe) =>
+        {
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+fn write_list(out: &mut impl Write, files: &[PathBuf], layers: bool) -> Result<()> {
     for path in files {
-        println!("{}:", path.display());
+        writeln!(out, "{}:", path.display())?;
         for entry in read_entries(path)? {
             match entry {
                 Entry::Message(message) => {
@@ -306,22 +319,23 @@ fn list(files: &[PathBuf], layers: bool) -> Result<()> {
                         Message::ProgramDump { location, .. } => location.to_string(),
                         Message::EditBufferDump(_) => "edit".to_string(),
                         other => {
-                            println!("  {other:?}");
+                            writeln!(out, "  {other:?}")?;
                             continue;
                         }
                     };
                     let program = message.program().expect("dump messages carry a program");
                     match layers {
-                        true => println!(
+                        true => writeln!(
+                            out,
                             "  {slot:>5}  {:<20}  B: {}",
                             program.name(),
                             program.layer_b_name()
-                        ),
-                        false => println!("  {slot:>5}  {}", program.name()),
+                        )?,
+                        false => writeln!(out, "  {slot:>5}  {}", program.name())?,
                     }
                 }
                 Entry::Unknown { raw, reason } => {
-                    println!("  (skipped {} bytes: {reason})", raw.len())
+                    writeln!(out, "  (skipped {} bytes: {reason})", raw.len())?
                 }
             }
         }
