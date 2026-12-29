@@ -855,7 +855,8 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
 
 #ui[Controls] in the menu bar (#key("Ctrl", "2")) shows the synth's parameters, in tabs for the oscillators, filter
 and amplifier, envelopes, LFOs, delay, modulation matrix, and unison and arpeggiator, for Layer A or Layer B.
-#ui[Patches] (#key("Ctrl", "1")) goes back to the lists.
+#ui[Patches] (#key("Ctrl", "1")) goes to the patch lists. The app opens on the Controls page; opening or adding a
+file, or starting a new list, shows the lists.
 
 The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B, and
 whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name

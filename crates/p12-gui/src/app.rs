@@ -73,9 +73,9 @@ pub struct SheetChoice {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
     /// The Prophet 12 and File panes.
-    #[default]
     Patches,
-    /// The synth's parameters.
+    /// The synth's parameters. The app opens on these.
+    #[default]
     Controls,
 }
 
@@ -1437,6 +1437,7 @@ impl App {
         self.file_path = None;
         self.file_table.clear_selection();
         self.file_dirty = false;
+        self.page = Page::Patches;
         self.info(
             "New, empty list. Drag patches here from the Prophet 12 pane, or add a .syx file.",
         );
@@ -1453,6 +1454,7 @@ impl App {
                 let count = result.patches.len();
                 app.file_patches.extend(result.patches);
                 app.file_dirty = true;
+                app.page = Page::Patches;
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -1614,6 +1616,7 @@ impl App {
                     app.file_patches = opened.patches;
                     app.file_table.clear_selection();
                     app.file_dirty = false;
+                    app.page = Page::Patches;
                     let skipped = if opened.skipped > 0 {
                         format!(" ({} other SysEx messages skipped)", opened.skipped)
                     } else {
