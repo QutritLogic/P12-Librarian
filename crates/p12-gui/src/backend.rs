@@ -183,12 +183,21 @@ pub struct WriteReport {
     pub backup_path: String,
     /// The written slots as read back from the synth.
     pub written: Vec<Patch>,
+    /// Slots that couldn't be read back, so what they hold isn't known.
+    pub unread: Vec<String>,
+    /// What to tell the user when the change didn't go through as asked. The
+    /// synth may have changed all the same, so this isn't an `Err`.
+    pub failure: Option<String>,
 }
 
 pub struct RenameReport {
     /// Set when patches on the synth were renamed.
     pub backup_path: Option<String>,
     pub patches: Vec<Patch>,
+    /// As in `WriteReport`.
+    pub unread: Vec<String>,
+    /// As in `WriteReport`.
+    pub failure: Option<String>,
 }
 
 /// An automatic backup made before a change on the synth.
@@ -602,6 +611,9 @@ impl Backend {
     /// of `targets` and saves them as a backup, writes `make(slot, current,
     /// all_current)` to each slot, then reads every slot back and checks it
     /// matches. `all_current` holds what was just read from every target.
+    ///
+    /// An `Err` means nothing was written. Once writing has started, what went
+    /// wrong is in the report, with what the slots hold now and the backup.
     fn write_and_verify(
         &self,
         synth: &mut Synth,
@@ -625,16 +637,22 @@ impl Backend {
             })
             .collect();
         write_syx(&backup, &previous)?;
+        // The synth loads every program it receives into the edit buffer.
+        let edited = synth.fetch_edit_buffer().str_err()?;
 
         let all_current: BTreeMap<Location, Program> = current.iter().cloned().collect();
         let plan = current
             .iter()
             .map(|(location, program)| Ok((*location, make(*location, program, &all_current)?)))
             .collect::<CmdResult<Vec<_>>>()?;
+        // From here on the synth may have changed, so carry on as far as
+        // possible and keep the first thing that went wrong.
+        let mut failure = None;
         for (i, (target, program)) in plan.iter().enumerate() {
-            synth
-                .write_program(*target, program, WRITE_SETTLE)
-                .str_err()?;
+            if let Err(e) = synth.write_program(*target, program, WRITE_SETTLE) {
+                failure = Some(format!("Writing stopped at {target}: {e}."));
+                break;
+            }
             self.report(
                 format!("{verb} {target} {}", program.name()),
                 i + 1,
@@ -642,24 +660,51 @@ impl Backend {
             );
         }
 
+        let mut read_back = BTreeMap::new();
+        let checked = self.fetch(synth, targets, "Verifying", |location, program| {
+            read_back.insert(location, program);
+        });
+        let unread: Vec<String> = targets
+            .iter()
+            .filter(|location| !read_back.contains_key(location))
+            .map(Location::to_string)
+            .collect();
+        if let Err(e) = checked {
+            failure.get_or_insert(format!("The slots couldn't be checked after writing: {e}."));
+        }
+        let slots: Vec<_> = read_back
+            .iter()
+            .map(|(location, now)| (&all_current[location], now))
+            .collect();
+        let put_back = synth.send_edit_buffer(edited.edit_buffer_after(&slots));
+
         let mut written = Vec::new();
         let mut mismatches = Vec::new();
-        self.fetch(synth, targets, "Verifying", |location, program| {
+        for (location, program) in read_back {
             if plan.iter().any(|(t, p)| *t == location && *p != program) {
                 mismatches.push(location.to_string());
             }
             written.push(lock(&self.library).insert(Origin::Synth, Some(location), program));
-        })?;
+        }
         if !mismatches.is_empty() {
-            return Err(format!(
-                "Verification failed for {}. The previous contents are saved in {}",
-                mismatches.join(", "),
-                backup.display()
+            failure.get_or_insert(format!(
+                "Verification failed for {}.",
+                mismatches.join(", ")
             ));
         }
+        if let Err(e) = put_back {
+            failure.get_or_insert(format!("The sound being edited couldn't be put back: {e}."));
+        }
         Ok(WriteReport {
+            failure: failure.map(|why| {
+                format!(
+                    "{why} The previous contents are saved in {}",
+                    backup.display()
+                )
+            }),
             backup_path: backup.display().to_string(),
             written,
+            unread,
         })
     }
 
@@ -727,7 +772,7 @@ impl Backend {
             }
         }
 
-        let mut backup_path = None;
+        let (mut backup_path, mut unread, mut failure) = (None, Vec::new(), None);
         if !on_synth.is_empty() {
             let targets: BTreeSet<Location> = on_synth.keys().copied().collect();
             let report = self.with_synth(|synth| {
@@ -744,10 +789,13 @@ impl Backend {
             })?;
             backup_path = Some(report.backup_path);
             patches.extend(report.written);
+            (unread, failure) = (report.unread, report.failure);
         }
         Ok(RenameReport {
             backup_path,
             patches,
+            unread,
+            failure,
         })
     }
 
