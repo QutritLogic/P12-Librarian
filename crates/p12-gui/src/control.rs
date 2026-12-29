@@ -592,8 +592,13 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                     Section::Global => return globals(ui, controls, p, &mut sent),
                     _ => {}
                 }
+                let opened = controls.opened.and_then(|source| {
+                    let (section, title, _) = sources::settings(source)?;
+                    (section == controls.section).then(|| (title, sources::colour(source, p)))
+                });
                 for (title, prefixes) in controls.section.panels() {
-                    panel(ui, p, |ui| {
+                    let edge = opened.as_ref().filter(|(t, _)| *t == title);
+                    edged_panel(ui, p, edge.map(|&(_, colour)| colour), |ui| {
                         ui.label(RichText::new(title).font(style::bold(style::BODY)));
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
@@ -641,7 +646,8 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
         .frame(egui::Frame::NONE.inner_margin(above))
         .show_separator_line(false)
         .show(ui, |ui| {
-            panel(ui, p, |ui| {
+            let edge = sources::colour(source, p);
+            edged_panel(ui, p, Some(edge), |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&title).font(style::bold(style::BODY)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -677,11 +683,18 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
 
 /// A framed box across the page.
 fn panel(ui: &mut Ui, p: &Palette, content: impl FnOnce(&mut Ui)) {
+    edged_panel(ui, p, None, content);
+}
+
+/// A panel, outlined in a source's colour if it has that source's settings.
+fn edged_panel(ui: &mut Ui, p: &Palette, edge: Option<Color32>, content: impl FnOnce(&mut Ui)) {
+    let stroke = edge.map_or(Stroke::new(1.0, p.border), |c| Stroke::new(2.0, c));
     egui::Frame::new()
         .fill(p.surface)
-        .stroke(Stroke::new(1.0, p.border))
+        .stroke(stroke)
         .corner_radius(6)
-        .inner_margin(10)
+        // What is in it stays in place, however thick the outline.
+        .inner_margin(11.0 - stroke.width)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             content(ui);
