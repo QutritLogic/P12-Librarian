@@ -16,6 +16,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Fixed
 
+- Quitting while the app is writing to the synth now waits for the write also when the window is
+  minimised or on another workspace. In 2.2.1 the app closed at once and left the write half done.
+  A list with unsaved changes could be closed there without asking, too.
 - A Prophet 12 that is plugged in again but doesn't answer at once is tried a few more times,
   and if the app was busy just then, it connects when it is free. Before, it was tried once.
 - A patch can no longer be renamed to nothing, or to spaces only.
