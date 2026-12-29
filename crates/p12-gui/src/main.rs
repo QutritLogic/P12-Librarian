@@ -5,6 +5,7 @@
 mod app;
 mod backend;
 mod dialogs;
+mod files;
 mod paths;
 mod plan;
 mod settings;
