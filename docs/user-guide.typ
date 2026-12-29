@@ -685,8 +685,19 @@ started; a change made while the app was closed gives an untagged patch.
 Every operation that changes the synth (writing, renaming, initializing and Layer B copies) works the same way:
 
 + The slots about to change are *read from the synth* and saved to a backup file.
++ The sound being edited is read too.
 + The new programs are written, one at a time, with a short pause after each so the synth can store it.
 + Every slot is *read back* and compared with what was sent. A mismatch is reported, with the backup's location.
++ The sound being edited is *sent back*. The synth loads every program it receives into its edit buffer, so
+  without this, unsaved edits would be lost. If the sound had no edits and was a copy of one of the slots just
+  written, the synth gets that slot's new program instead.
+
+If something goes wrong after writing has started, such as a failed check or the synth being unplugged, the
+status bar says what, names the backup and offers #ui[Undo]. The Prophet 12 pane shows what the slots hold now;
+a slot that couldn't be read is left empty until you read it again.
+
+If you close the app while it is writing, it finishes first and then closes. If something went wrong, it stays
+open to say what.
 
 Backups go to `~/Documents/Prophet 12 Backups/` (on Windows: `Documents\Prophet 12 Backups`) and are named after what was done and when, e.g.
 `before-rename-20261008-210232.syx`. The app never deletes them unless you ask it to.
@@ -864,7 +875,8 @@ p12 send mine.syx --select U1:05 --audition  # play without storing
 p12 send mine.syx --select U1:05 --to U4:99 --verify
 ```
 
-`send` backs up the slots it will overwrite, shows what will be replaced and asks before writing.
+`send` backs up the slots it will overwrite, shows what will be replaced and asks before writing. Like the app,
+it puts the sound being edited back afterwards; with `--no-backup` it always puts back exactly what was there.
 
 = Technical notes
 

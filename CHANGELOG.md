@@ -14,6 +14,20 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Fixed
+
+- Writing, renaming, swapping, moving, initializing, Layer B copies, restoring and `p12 send` no
+  longer replace the sound being edited on the synth, so unsaved edits are kept. The synth loads
+  every program it receives; the app reads the sound first and sends it back afterwards. If it was
+  an unchanged copy of one of the slots written, it now holds that slot's new program.
+- When a write fails part way, or verification fails, the Prophet 12 pane now shows what the slots
+  really hold (empty where they couldn't be read), the message says where the backup is, and Undo
+  is offered. Before, the pane kept the old contents, and reading again could move tags and
+  favourites to the wrong sound. `p12 send` also names the backup.
+- Closing the app while it is writing to the synth no longer stops the write half way: the app
+  closes when the write has finished, or stays open to say what went wrong.
+- Long error messages in the status bar wrap instead of being cut off.
+
 ## [2.2.0] - 2026-12-28
 
 The Prophet 12 pane follows the program selected on the synth.
