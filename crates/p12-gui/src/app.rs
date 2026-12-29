@@ -23,6 +23,11 @@ use crate::tags::{self, Change, Tags};
 use crate::themes::{self, FileTheme, Palette};
 
 /// The window's size at 100% zoom when the app starts, and the smallest it can be.
+/// How often, and how far apart, connecting is tried again after the synth
+/// comes back and doesn't answer.
+const RETRIES: u8 = 4;
+const RETRY_AFTER: Duration = Duration::from_secs(3);
+
 pub const WINDOW_SIZE: egui::Vec2 = egui::vec2(1280.0, 820.0);
 pub const MIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(960.0, 600.0);
 
@@ -105,6 +110,8 @@ pub struct App {
     next_port_check: Instant,
     /// A freshly plugged-in synth may need a moment before it answers.
     connect_at: Option<Instant>,
+    /// Further attempts to connect if the synth that came back doesn't answer.
+    retries_left: u8,
 
     // Synth side: patches read from the synth, by slot.
     pub synth_patches: BTreeMap<String, Patch>,
@@ -189,6 +196,7 @@ impl App {
             seen_ports: Vec::new(),
             next_port_check: Instant::now() + Duration::from_secs(2),
             connect_at: None,
+            retries_left: 0,
             synth_patches: BTreeMap::new(),
             bank: "U1",
             synth_table: TableState::default(),
@@ -290,11 +298,12 @@ impl App {
         } else {
             self.fit_window(ctx);
         }
-        if let Some(at) = self.connect_at
-            && Instant::now() >= at
-        {
-            self.connect_at = None;
-            if !self.connected && self.busy.is_none() {
+        // An attempt that falls due while something else runs waits for it.
+        if let Some(at) = self.connect_at {
+            if self.connected || !self.auto_connect {
+                self.connect_at = None;
+            } else if Instant::now() >= at && self.busy.is_none() {
+                self.connect_at = None;
                 self.connect(true);
             }
         }
@@ -499,23 +508,34 @@ impl App {
             return;
         };
         self.connected = false;
+        self.connect_at = None;
         let names = (
             self.ports.inputs.get(input).cloned().unwrap_or_default(),
             self.ports.outputs.get(output).cloned().unwrap_or_default(),
         );
         self.run("Connecting", false, move |b| {
-            let version = b.connect(input, output)?;
-            Ok(Box::new(move |app: &mut App| {
-                app.os_version = version;
-                app.connected = true;
-                app.auditioned = None;
-                app.auto_connect = true;
-                app.connected_ports = Some(names);
-                app.info(if quiet {
-                    "The Prophet 12 is back; connected again."
-                } else {
-                    "Connected to the Prophet 12."
-                });
+            let result = b.connect(input, output);
+            Ok(Box::new(move |app: &mut App| match result {
+                Ok(version) => {
+                    app.os_version = version;
+                    app.connected = true;
+                    app.auditioned = None;
+                    app.auto_connect = true;
+                    app.connected_ports = Some(names);
+                    app.info(if quiet {
+                        "The Prophet 12 is back; connected again."
+                    } else {
+                        "Connected to the Prophet 12."
+                    });
+                }
+                Err(e) => {
+                    app.error(e);
+                    // Just switched on, it may not answer yet.
+                    if quiet && app.retries_left > 0 {
+                        app.retries_left -= 1;
+                        app.connect_at = Some(Instant::now() + RETRY_AFTER);
+                    }
+                }
             }))
         });
     }
@@ -573,7 +593,10 @@ impl App {
             && is_p12(self.input.and_then(|i| self.ports.inputs.get(i)))
             && is_p12(self.output.and_then(|i| self.ports.outputs.get(i)))
         {
+            self.retries_left = RETRIES;
             self.connect_at = Some(Instant::now() + Duration::from_millis(1500));
+        } else {
+            self.connect_at = None;
         }
     }
 

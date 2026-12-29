@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Fixed
+
+- A Prophet 12 that is plugged in again but doesn't answer at once is tried a few more times,
+  and if the app was busy just then, it connects when it is free. Before, it was tried once.
+
 ## [2.2.1] - 2026-12-29
 
 Fixes for writing to the synth and for keeping backups and files.
