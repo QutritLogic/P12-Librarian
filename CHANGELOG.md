@@ -14,6 +14,12 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Fixed
+
+- Quitting while the app is writing to the synth now waits for the write also when the window is
+  minimised or on another workspace. In 2.2.1 the app closed at once and left the write half done.
+  A list with unsaved changes could be closed there without asking, too.
+
 ## [2.2.1] - 2026-12-29
 
 Fixes for writing to the synth and for keeping backups and files.
