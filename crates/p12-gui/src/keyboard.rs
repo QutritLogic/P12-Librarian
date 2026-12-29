@@ -129,6 +129,16 @@ fn keys_out(app: &App) -> bool {
     app.settings.keyboard_shown && !app.settings.keyboard_folded
 }
 
+/// Lets go of what is held here once the window has lost the focus. For
+/// `App::logic`: on another workspace the window isn't drawn, so
+/// `computer_keys` doesn't run until it is back.
+pub fn lift_unfocused(ctx: &egui::Context, app: &mut App) {
+    // `raw`: the rest of the input is that of the last frame drawn.
+    if !ctx.input(|i| i.raw.focused) {
+        lift_all(app);
+    }
+}
+
 /// Plays from the computer's keyboard while the keys are out, taking those
 /// keys from the shortcuts. Ctrl, Alt and Command shortcuts work as always.
 pub fn computer_keys(ctx: &egui::Context, app: &mut App) {
