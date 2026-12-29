@@ -7,7 +7,7 @@ pkgver=1.1.2
 pkgrel=1
 pkgdesc="Editor and patch librarian for the Sequential Prophet 12"
 arch=('x86_64')
-# The app's name up to 2.2.0.
+# The app's name up to 2.2.1.
 conflicts=('p12-librarian')
 replaces=('p12-librarian')
 url="https://qutrit.se/p12-librarian/"

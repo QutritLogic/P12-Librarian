@@ -15,7 +15,7 @@ RequestExecutionLevel user
 !define EXE "p12-studio.exe"
 !define PUBLISHER "Daniel Sandberg"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
-; The app's name up to 2.2.0.
+; The app's name up to 2.2.1.
 !define OLDPRODUCT "P12 Librarian"
 !define OLDEXE "p12-librarian.exe"
 !define OLDUNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OLDPRODUCT}"

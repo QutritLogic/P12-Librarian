@@ -1,7 +1,7 @@
 # P12 Studio
 
 An editor and patch librarian for the Sequential (Dave Smith Instruments) Prophet 12, called
-P12 Librarian up to version 2.2.0.
+P12 Librarian up to version 2.2.1.
 
 Edit the synth's parameters and play it from the app, and back up, browse, search, rename and rearrange the programs on a Prophet 12 over MIDI SysEx, compare
 the synth with a backup and edit `.syx` files. Every write to the synth is backed up first and

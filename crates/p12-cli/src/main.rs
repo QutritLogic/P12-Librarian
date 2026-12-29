@@ -4,7 +4,7 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Parser, Subcommand};
 use p12_core::param::{self, Layer, Parameter};
 use p12_core::sysex::{
@@ -234,6 +234,18 @@ fn timestamp() -> String {
     chrono::Local::now().format("%Y%m%d-%H%M%S").to_string()
 }
 
+/// `<dir>/<stem><extension>`, with `-2`, `-3`… added to the stem while that
+/// name is taken, so a second run in the same second keeps the first's files.
+fn unused_path(dir: &Path, stem: &str, extension: &str) -> PathBuf {
+    let mut path = dir.join(format!("{stem}{extension}"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{stem}-{n}{extension}"));
+        n += 1;
+    }
+    path
+}
+
 fn progress(done: usize, total: usize, text: &str) {
     eprint!("\r\x1b[2K[{done}/{total}] {text}");
     let _ = io::stderr().flush();
@@ -273,12 +285,16 @@ fn backup(
     split: bool,
 ) -> Result<()> {
     let programs = fetch_all(synth, select)?;
-    let default_name = format!(
-        "p12-backup-{}{}",
-        timestamp(),
-        if split { "" } else { ".syx" }
+    let output = output.map_or_else(
+        || {
+            unused_path(
+                Path::new(""),
+                &format!("p12-backup-{}", timestamp()),
+                if split { "" } else { ".syx" },
+            )
+        },
+        Path::to_path_buf,
     );
-    let output = output.map_or_else(|| PathBuf::from(default_name), Path::to_path_buf);
 
     if split {
         for (location, program) in &programs {
@@ -529,6 +545,7 @@ struct SendOptions<'a> {
 fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Result<()> {
     let targets: BTreeSet<_> = plan.iter().map(|w| w.target).collect();
 
+    let mut backup = None;
     let current = match options.backup_dir {
         Some(dir) => {
             eprintln!(
@@ -536,7 +553,7 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
                 targets.len()
             );
             let current = fetch_all(synth, &targets)?;
-            let path = dir.join(format!("before-send-{}.syx", timestamp()));
+            let path = unused_path(dir, &format!("before-send-{}", timestamp()), ".syx");
             let messages: Vec<_> = current
                 .iter()
                 .map(|(location, program)| Message::ProgramDump {
@@ -546,6 +563,7 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
                 .collect();
             write_syx(&path, &messages)?;
             eprintln!("Backup saved to {}", path.display());
+            backup = Some(path);
             current
         }
         None => Vec::new(),
@@ -571,31 +589,66 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
         return Ok(());
     }
 
-    for (i, w) in plan.iter().enumerate() {
-        synth.write_program(w.target, &w.program, options.delay)?;
+    // The synth loads every program it receives into the edit buffer.
+    let edited = synth.fetch_edit_buffer()?;
+    // From here on the synth may have changed: put the edit buffer back
+    // whatever happens, and say where the backup is.
+    let written = plan.iter().enumerate().try_for_each(|(i, w)| {
+        synth
+            .write_program(w.target, &w.program, options.delay)
+            .with_context(|| format!("writing stopped at {}", w.target))?;
         progress(
             i + 1,
             plan.len(),
             &format!("{} {}", w.target, w.program.name()),
         );
-    }
+        anyhow::Ok(())
+    });
+    let read_back = (options.verify && written.is_ok()).then(|| fetch_all(synth, &targets));
+    let (read_back, unchecked) = match read_back {
+        Some(Ok(programs)) => (Some(programs), None),
+        Some(Err(e)) => (None, Some(e.context("the slots couldn't be checked"))),
+        None => (None, None),
+    };
+    // What each slot held, when it was backed up, and what it holds now.
+    let slots: Vec<_> = plan
+        .iter()
+        .filter_map(|w| {
+            let (_, held) = current.iter().find(|(l, _)| *l == w.target)?;
+            let holds = read_back.iter().flatten().find(|(l, _)| *l == w.target);
+            Some((held, holds.map_or(&w.program, |(_, p)| p)))
+        })
+        .collect();
+    let put_back = synth.send_edit_buffer(edited.edit_buffer_after(&slots));
 
-    if options.verify {
-        let read_back = fetch_all(synth, &targets)?;
-        let mismatches: Vec<_> = plan
-            .iter()
-            .filter(|w| {
-                read_back
-                    .iter()
-                    .any(|(l, p)| *l == w.target && *p != w.program)
-            })
-            .map(|w| w.target.to_string())
-            .collect();
-        ensure!(
-            mismatches.is_empty(),
-            "verification failed for: {}",
-            mismatches.join(", ")
-        );
+    let mismatches: Vec<_> = plan
+        .iter()
+        .filter(|w| {
+            read_back
+                .iter()
+                .flatten()
+                .any(|(l, p)| *l == w.target && *p != w.program)
+        })
+        .map(|w| w.target.to_string())
+        .collect();
+    let failure = written
+        .err()
+        .or(unchecked)
+        .or_else(|| {
+            (!mismatches.is_empty())
+                .then(|| anyhow!("verification failed for: {}", mismatches.join(", ")))
+        })
+        .or_else(|| put_back.err().map(Into::into));
+    if let Some(e) = failure {
+        match backup {
+            Some(path) => bail!(
+                "{e:#}\nThe previous contents are saved in {}",
+                path.display()
+            ),
+            None => bail!("{e:#}\nNo backup was made (--no-backup)"),
+        }
+    }
+    if read_back.is_some() {
         println!("Verified {} program(s)", plan.len());
     }
     println!("Done.");
@@ -614,6 +667,18 @@ fn ask(question: &str) -> Result<bool> {
 mod tests {
     use super::*;
     use clap::CommandFactory;
+
+    #[test]
+    fn an_existing_backup_keeps_its_name() {
+        let dir = std::env::temp_dir().join(format!("p12-test-{}-unused", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["a.syx", "a-2.syx", "a-3.syx"] {
+            let path = unused_path(&dir, "a", ".syx");
+            assert_eq!(path, dir.join(name));
+            fs::write(path, "").unwrap();
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn cli_definition_is_valid() {

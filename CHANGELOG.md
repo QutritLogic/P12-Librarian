@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to P12 Studio (called P12 Librarian up to 2.2.0) are listed here, newest first.
+All notable changes to P12 Studio (called P12 Librarian up to 2.2.1) are listed here, newest first.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [Semantic Versioning](https://semver.org/): changes that break existing files or
@@ -68,6 +68,33 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Fixed
 
+- Esc closes the name field of Save current theme as…; it did nothing before.
+
+## [2.2.1] - 2026-12-29
+
+Fixes for writing to the synth and for keeping backups and files.
+
+### Fixed
+
+- Writing, renaming, swapping, moving, initializing, Layer B copies, restoring and `p12 send` no
+  longer replace the sound being edited on the synth, so unsaved edits are kept. The synth loads
+  every program it receives; the app reads the sound first and sends it back afterwards. If it was
+  an unchanged copy of one of the slots written, it now holds that slot's new program.
+- When a write fails part way, or verification fails, the Prophet 12 pane now shows what the slots
+  really hold (empty where they couldn't be read), the message says where the backup is, and Undo
+  is offered. Before, the pane kept the old contents, and reading again could move tags and
+  favourites to the wrong sound. `p12 send` also names the backup.
+- Closing the app while it is writing to the synth no longer stops the write half way: the app
+  closes when the write has finished, or stays open to say what went wrong.
+- Long error messages in the status bar wrap instead of being cut off.
+- Saving over a `.syx` list or the settings no longer destroys the old file if the save fails
+  part way.
+- "Save as separate files" no longer overwrites files. Patches with the same slot and name, or
+  a different file already in the folder, get a number: `U1-05 Name (2).syx`.
+- Restore points made within the same second are listed in the order they were made.
+- A damaged or cut-off restore point is marked as damaged and can't be restored as if it were
+  whole. Before, only the patches that could still be read were written back, without a warning.
+- `p12 send` and `p12 backup` no longer overwrite an earlier backup made in the same second.
 - Esc closes the name field of Save current theme as…; it did nothing before.
 
 ## [2.2.0] - 2026-12-28
@@ -373,7 +400,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.1...HEAD
+[2.2.1]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/QutritLogic/P12-Studio/compare/v1.1.2...v2.0.0
