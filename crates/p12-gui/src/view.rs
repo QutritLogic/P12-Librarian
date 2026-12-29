@@ -401,8 +401,12 @@ impl App {
                 let width = (ui.available_width() - right_width).max(40.0);
                 ui.allocate_ui_with_layout(Vec2::new(width, 18.0), Layout::left_to_right(Align::Center), |ui| {
                     ui.set_width(width);
+                    let hint = match self.page {
+                        Page::Patches => "Double-click a patch, or press Space, to audition it. Right-click for more, e.g. Cleanify names. Press F1 for the user guide.",
+                        Page::Controls => "Turn a knob by dragging it, or drag a source onto one to modulate it. Press F1 for the user guide.",
+                    };
                     ui.add(egui::Label::new(style::muted(
-                        "Double-click a patch, or press Space, to audition it. Right-click for more, e.g. Cleanify names. Press F1 for the user guide.",
+                        hint,
                         &p,
                     ).size(13.0))
                     .truncate());

@@ -55,6 +55,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Changed
 
+- The app opens on the Controls page. Ctrl+1 or Patches shows the patch lists, which also come up
+  when a file is opened or added, or a new list started.
 - Preferences is in three sections, Audition, Controls and Appearance, listed on the left. View →
   Appearance… (Ctrl+Shift+A) opens it at Appearance.
 
