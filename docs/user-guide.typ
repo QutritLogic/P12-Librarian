@@ -2,7 +2,7 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // docs/user-guide.pdf, which the app opens on F1.
 
-#let version = "2.2.0"
+#let version = "2.2.1"
 // Nord (nordtheme.com), as the icon and the QutritLogic mark use it on light backgrounds, and as
 // Qommander's guide does: Polar Night for text, Snow Storm for fills and rules, Frost #5E81AC for
 // accents (the mark's lit top run), and Aurora for the callouts' stripes. Frost's lighter blues
@@ -402,7 +402,8 @@ Select patches in either pane, then:
 
 - #ui[Save selected…] saves them into *one* `.syx` file;
 - #ui[Save as separate files…] (right-click the selection in the Prophet 12 pane) saves *one file per
-  patch* into a folder you choose, named after slot and name, e.g. `U1-05 BOF Cascade 5th.syx`.
+  patch* into a folder you choose, named after slot and name, e.g. `U1-05 BOF Cascade 5th.syx`. A
+  different file of that name is never overwritten: the new one is saved as `U1-05 BOF Cascade 5th (2).syx`.
 
 The files are ordinary SysEx: other librarians and SysEx tools can read them, and each one remembers which
 slot it came from.
@@ -688,8 +689,19 @@ started; a change made while the app was closed gives an untagged patch.
 Every operation that changes the synth (writing, renaming, initializing and Layer B copies) works the same way:
 
 + The slots about to change are *read from the synth* and saved to a backup file.
++ The sound being edited is read too.
 + The new programs are written, one at a time, with a short pause after each so the synth can store it.
 + Every slot is *read back* and compared with what was sent. A mismatch is reported, with the backup's location.
++ The sound being edited is *sent back*. The synth loads every program it receives into its edit buffer, so
+  without this, unsaved edits would be lost. If the sound had no edits and was a copy of one of the slots just
+  written, the synth gets that slot's new program instead.
+
+If something goes wrong after writing has started, such as a failed check or the synth being unplugged, the
+status bar says what, names the backup and offers #ui[Undo]. The Prophet 12 pane shows what the slots hold now;
+a slot that couldn't be read is left empty until you read it again.
+
+If you close the app while it is writing, it finishes first and then closes. If something went wrong, it stays
+open to say what.
 
 Backups go to `~/Documents/Prophet 12 Backups/` (on Windows: `Documents\Prophet 12 Backups`) and are named after what was done and when, e.g.
 `before-rename-20261008-210232.syx`. The app never deletes them unless you ask it to.
@@ -709,6 +721,9 @@ the synth now. From there you can:
 - #ui[Restore] all its slots to the synth;
 - #ui[Open in File pane], to restore only some of the patches by writing them as usual;
 - #ui[Show in folder] or #ui[Delete] it (click #ui[Delete] twice).
+
+A restore point marked #emph[Damaged] is a file that can only partly be read, so #ui[Restore] is turned off.
+#ui[Open in File pane] still gives you the patches that can be read.
 
 #example[undoing a rename from yesterday][
   + #ui[File → Restore points…] and select the one marked #emph[Before rename] at the right time.
@@ -974,7 +989,8 @@ Add #raw("--layer b") for Layer B. Nothing is stored: selecting a program on the
 #ui[Write] on the synth keeps them. *MIDI Param Receive* must be set to NRPN in the synth's Global settings; `set` checks this first and sends
 nothing otherwise.
 
-`send` backs up the slots it will overwrite, shows what will be replaced and asks before writing.
+`send` backs up the slots it will overwrite, shows what will be replaced and asks before writing. Like the app,
+it puts the sound being edited back afterwards; with `--no-backup` it always puts back exactly what was there.
 
 = Technical notes
 

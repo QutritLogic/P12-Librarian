@@ -23,8 +23,8 @@ use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program, arp, global, name, nrpn, parse_selection};
 use p12_midi::{FromSynth, Synth};
 
-use crate::paths;
 use crate::settings::Audition;
+use crate::{files, paths};
 
 /// Pause after each write so the synth can store the program (tested with OS 1.x).
 const WRITE_SETTLE: Duration = Duration::from_millis(150);
@@ -286,12 +286,21 @@ pub struct WriteReport {
     pub backup_path: String,
     /// The written slots as read back from the synth.
     pub written: Vec<Patch>,
+    /// Slots that couldn't be read back, so what they hold isn't known.
+    pub unread: Vec<String>,
+    /// What to tell the user when the change didn't go through as asked. The
+    /// synth may have changed all the same, so this isn't an `Err`.
+    pub failure: Option<String>,
 }
 
 pub struct RenameReport {
     /// Set when patches on the synth were renamed.
     pub backup_path: Option<String>,
     pub patches: Vec<Patch>,
+    /// As in `WriteReport`.
+    pub unread: Vec<String>,
+    /// As in `WriteReport`.
+    pub failure: Option<String>,
 }
 
 /// An automatic backup made before a change on the synth.
@@ -304,6 +313,8 @@ pub struct RestorePoint {
     pub time: String,
     /// The slots it holds, with the names they had then.
     pub slots: Vec<RestoreSlot>,
+    /// Part of the file can't be read, so it holds more slots than `slots`.
+    pub damaged: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -323,20 +334,47 @@ fn write_syx(path: &Path, messages: &[Message]) -> CmdResult<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         fs::create_dir_all(dir).map_err(|e| format!("Creating {}: {e}", dir.display()))?;
     }
-    fs::write(path, syx::encode(messages)).map_err(|e| format!("Writing {}: {e}", path.display()))
+    files::write(path, &syx::encode(messages))
+        .map_err(|e| format!("Writing {}: {e}", path.display()))
 }
 
-/// A new backup file name, `<prefix>-<YYYYMMDD-HHMMSS>.syx`, with `-2`, `-3`…
-/// added if a backup was already made in the same second.
-fn unique_backup_file(dir: &Path, prefix: &str) -> PathBuf {
-    let stamp = timestamp();
-    let mut path = dir.join(format!("{prefix}-{stamp}.syx"));
+/// Where to save `data` as `name` in `dir`: `name` itself, else with `(2)`,
+/// `(3)`… added. A file is only reused when it already holds `data` and wasn't
+/// `saved` just now, so every patch saved gets a file of its own.
+fn split_path(dir: &Path, name: &str, data: &[u8], saved: &BTreeSet<PathBuf>) -> PathBuf {
+    let stem = name.strip_suffix(".syx").unwrap_or(name);
+    let mut path = dir.join(name);
     let mut n = 2;
-    while path.exists() {
-        path = dir.join(format!("{prefix}-{stamp}-{n}.syx"));
+    while saved.contains(&path) || (path.exists() && fs::read(&path).ok().as_deref() != Some(data))
+    {
+        path = dir.join(format!("{stem} ({n}).syx"));
         n += 1;
     }
     path
+}
+
+/// A new backup file name, `<prefix>-<YYYYMMDD-HHMMSS>.syx`, with `-2`, `-3`…
+/// added if a backup was already made in the same second. The numbers run
+/// across all kinds of backup, so they give the order within that second.
+fn unique_backup_file(dir: &Path, prefix: &str) -> PathBuf {
+    backup_file(dir, prefix, &timestamp())
+}
+
+fn backup_file(dir: &Path, prefix: &str, stamp: &str) -> PathBuf {
+    let last = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            name.contains(stamp).then(|| parse_backup_name(&name))?
+        })
+        .map(|(_, _, number)| number)
+        .max();
+    match last {
+        Some(n) => dir.join(format!("{prefix}-{stamp}-{}.syx", n + 1)),
+        None => dir.join(format!("{prefix}-{stamp}.syx")),
+    }
 }
 
 /// The Prophet 12 programs in a .syx file, and how many other messages it has.
@@ -778,18 +816,21 @@ impl Backend {
         write_syx(path, &messages)
     }
 
-    /// Saves each patch as its own .syx file in `dir`.
+    /// Saves each patch as its own .syx file in `dir`. No file is replaced by
+    /// a different one: the new file gets a number instead.
     pub fn save_syx_split(&self, ids: &[u32], dir: &Path) -> CmdResult<()> {
+        let mut saved = BTreeSet::new();
         for message in lock(&self.library).messages(ids)? {
             let location = match &message {
                 Message::ProgramDump { location, .. } => Some(*location),
                 _ => None,
             };
             let program = message.program().expect("library messages are dumps");
-            write_syx(
-                &dir.join(syx::file_name(location, program)),
-                std::slice::from_ref(&message),
-            )?;
+            let name = syx::file_name(location, program);
+            let data = syx::encode(std::slice::from_ref(&message));
+            let path = split_path(dir, &name, &data, &saved);
+            write_syx(&path, std::slice::from_ref(&message))?;
+            saved.insert(path);
         }
         Ok(())
     }
@@ -843,6 +884,9 @@ impl Backend {
     /// of `targets` and saves them as a backup, writes `make(slot, current,
     /// all_current)` to each slot, then reads every slot back and checks it
     /// matches. `all_current` holds what was just read from every target.
+    ///
+    /// An `Err` means nothing was written. Once writing has started, what went
+    /// wrong is in the report, with what the slots hold now and the backup.
     fn write_and_verify(
         &self,
         synth: &mut Synth,
@@ -866,16 +910,22 @@ impl Backend {
             })
             .collect();
         write_syx(&backup, &previous)?;
+        // The synth loads every program it receives into the edit buffer.
+        let edited = synth.fetch_edit_buffer().str_err()?;
 
         let all_current: BTreeMap<Location, Program> = current.iter().cloned().collect();
         let plan = current
             .iter()
             .map(|(location, program)| Ok((*location, make(*location, program, &all_current)?)))
             .collect::<CmdResult<Vec<_>>>()?;
+        // From here on the synth may have changed, so carry on as far as
+        // possible and keep the first thing that went wrong.
+        let mut failure = None;
         for (i, (target, program)) in plan.iter().enumerate() {
-            synth
-                .write_program(*target, program, WRITE_SETTLE)
-                .str_err()?;
+            if let Err(e) = synth.write_program(*target, program, WRITE_SETTLE) {
+                failure = Some(format!("Writing stopped at {target}: {e}."));
+                break;
+            }
             self.report(
                 format!("{verb} {target} {}", program.name()),
                 i + 1,
@@ -883,24 +933,51 @@ impl Backend {
             );
         }
 
+        let mut read_back = BTreeMap::new();
+        let checked = self.fetch(synth, targets, "Verifying", |location, program| {
+            read_back.insert(location, program);
+        });
+        let unread: Vec<String> = targets
+            .iter()
+            .filter(|location| !read_back.contains_key(location))
+            .map(Location::to_string)
+            .collect();
+        if let Err(e) = checked {
+            failure.get_or_insert(format!("The slots couldn't be checked after writing: {e}."));
+        }
+        let slots: Vec<_> = read_back
+            .iter()
+            .map(|(location, now)| (&all_current[location], now))
+            .collect();
+        let put_back = synth.send_edit_buffer(edited.edit_buffer_after(&slots));
+
         let mut written = Vec::new();
         let mut mismatches = Vec::new();
-        self.fetch(synth, targets, "Verifying", |location, program| {
+        for (location, program) in read_back {
             if plan.iter().any(|(t, p)| *t == location && *p != program) {
                 mismatches.push(location.to_string());
             }
             written.push(lock(&self.library).insert(Origin::Synth, Some(location), program));
-        })?;
+        }
         if !mismatches.is_empty() {
-            return Err(format!(
-                "Verification failed for {}. The previous contents are saved in {}",
-                mismatches.join(", "),
-                backup.display()
+            failure.get_or_insert(format!(
+                "Verification failed for {}.",
+                mismatches.join(", ")
             ));
         }
+        if let Err(e) = put_back {
+            failure.get_or_insert(format!("The sound being edited couldn't be put back: {e}."));
+        }
         Ok(WriteReport {
+            failure: failure.map(|why| {
+                format!(
+                    "{why} The previous contents are saved in {}",
+                    backup.display()
+                )
+            }),
             backup_path: backup.display().to_string(),
             written,
+            unread,
         })
     }
 
@@ -972,7 +1049,7 @@ impl Backend {
             )?;
             // So that the sound being edited carries the name it was saved under.
             // It is stored by now, so a failure here isn't one of saving.
-            if name != was {
+            if name != was && report.failure.is_none() {
                 let _ = synth.send_edit_buffer(&sound);
             }
             Ok(report)
@@ -1016,7 +1093,7 @@ impl Backend {
             }
         }
 
-        let mut backup_path = None;
+        let (mut backup_path, mut unread, mut failure) = (None, Vec::new(), None);
         if !on_synth.is_empty() {
             let targets: BTreeSet<Location> = on_synth.keys().copied().collect();
             let report = self.with_synth(|synth| {
@@ -1033,10 +1110,13 @@ impl Backend {
             })?;
             backup_path = Some(report.backup_path);
             patches.extend(report.written);
+            (unread, failure) = (report.unread, report.failure);
         }
         Ok(RenameReport {
             backup_path,
             patches,
+            unread,
+            failure,
         })
     }
 
@@ -1134,7 +1214,15 @@ impl Backend {
     /// Writes a restore point's programs back to their slots. Goes through the
     /// usual backup and verification, so a restore can itself be undone.
     pub fn restore(&self, path: &str) -> CmdResult<WriteReport> {
-        let programs: BTreeMap<_, _> = backup_programs(&restore_point_file(path)?)?
+        let (programs, damaged) = backup_programs(&restore_point_file(path)?)?;
+        if damaged {
+            return Err(
+                "This restore point is damaged, so nothing was written. Open it in the File \
+                 pane to write back the patches that can still be read."
+                    .into(),
+            );
+        }
+        let programs: BTreeMap<_, _> = programs
             .into_iter()
             .filter(|(location, _)| location.is_user())
             .collect();
@@ -1241,9 +1329,9 @@ const BACKUP_KINDS: [(&str, &str); 7] = [
     ("before-restore", "Restore"),
 ];
 
-/// The kind and time of a backup from its file name, or None if the file
-/// isn't an automatic backup.
-fn parse_backup_name(file_name: &str) -> Option<(&'static str, String)> {
+/// The kind, time and number within that second of a backup from its file
+/// name, or None if the file isn't an automatic backup.
+fn parse_backup_name(file_name: &str) -> Option<(&'static str, String, u32)> {
     let stem = file_name.strip_suffix(".syx")?;
     let (kind, rest) = BACKUP_KINDS.iter().find_map(|(prefix, kind)| {
         let rest = stem.strip_prefix(prefix)?.strip_prefix('-')?;
@@ -1256,6 +1344,10 @@ fn parse_backup_name(file_name: &str) -> Option<(&'static str, String)> {
     if !digits(date) || !digits(time) || rest.as_bytes().get(8) != Some(&b'-') {
         return None;
     }
+    let number = rest
+        .get(15..)
+        .and_then(|s| s.strip_prefix('-')?.parse().ok())
+        .unwrap_or(1);
     Some((
         kind,
         format!(
@@ -1267,19 +1359,31 @@ fn parse_backup_name(file_name: &str) -> Option<(&'static str, String)> {
             &time[2..4],
             &time[4..6]
         ),
+        number,
     ))
 }
 
-/// The programs a backup file holds, by slot.
-fn backup_programs(path: &Path) -> CmdResult<BTreeMap<Location, Program>> {
+/// The programs a backup file holds, by slot, and whether the file is damaged:
+/// a backup is program dumps back to back and nothing else, so anything that
+/// doesn't read back as that has lost something.
+fn backup_programs(path: &Path) -> CmdResult<(BTreeMap<Location, Program>, bool)> {
     let bytes = fs::read(path).map_err(|e| format!("Reading {}: {e}", path.display()))?;
-    Ok(syx::parse(&bytes)
+    let dumps: Vec<Message> = syx::parse(&bytes)
         .into_iter()
         .filter_map(|entry| match entry {
-            Entry::Message(Message::ProgramDump { location, program }) => Some((location, program)),
+            Entry::Message(message @ Message::ProgramDump { .. }) => Some(message),
             _ => None,
         })
-        .collect())
+        .collect();
+    let damaged = syx::encode(&dumps) != bytes;
+    let programs = dumps
+        .into_iter()
+        .filter_map(|message| match message {
+            Message::ProgramDump { location, program } => Some((location, program)),
+            _ => None,
+        })
+        .collect();
+    Ok((programs, damaged))
 }
 
 /// The automatic backups, newest first.
@@ -1288,12 +1392,15 @@ pub fn list_restore_points() -> CmdResult<Vec<RestorePoint>> {
     let Ok(entries) = fs::read_dir(&dir) else {
         return Ok(Vec::new()); // no backups made yet
     };
-    let mut points: Vec<RestorePoint> = entries
+    let mut points: Vec<_> = entries
         .filter_map(|entry| {
             let path = entry.ok()?.path();
-            let (kind, time) = parse_backup_name(path.file_name()?.to_str()?)?;
-            let programs = backup_programs(&path).ok()?;
-            (!programs.is_empty()).then(|| RestorePoint {
+            let (kind, time, number) = parse_backup_name(path.file_name()?.to_str()?)?;
+            // Tells apart backups of different kinds that 2.2.0 and earlier
+            // made in the same second, which share a number.
+            let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
+            let (programs, damaged) = backup_programs(&path).ok()?;
+            let point = RestorePoint {
                 path: path.display().to_string(),
                 kind,
                 time,
@@ -1304,11 +1411,13 @@ pub fn list_restore_points() -> CmdResult<Vec<RestorePoint>> {
                         name: program.name(),
                     })
                     .collect(),
-            })
+                damaged,
+            };
+            (!programs.is_empty()).then_some(((point.time.clone(), number, modified), point))
         })
         .collect();
-    points.sort_by(|a, b| (&b.time, &b.path).cmp(&(&a.time, &a.path)));
-    Ok(points)
+    points.sort_by(|(a, x), (b, y)| (b, &y.path).cmp(&(a, &x.path)));
+    Ok(points.into_iter().map(|(_, point)| point).collect())
 }
 
 /// Checks that `path` is an automatic backup in the backup folder, so nothing
@@ -1339,11 +1448,32 @@ pub fn delete_restore_point(path: &str) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use p12_core::pack::PROGRAM_SIZE;
 
     fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
         list.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn separate_files_never_replace_others() {
+        let dir = files::test_dir("split");
+        let mut saved = BTreeSet::new();
+        let save = |data: &[u8], saved: &mut BTreeSet<PathBuf>| {
+            let path = split_path(&dir, "U1-01 A.syx", data, saved);
+            fs::write(&path, data).unwrap();
+            saved.insert(path.clone());
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        assert_eq!(save(b"one", &mut saved), "U1-01 A.syx");
+        assert_eq!(save(b"two", &mut saved), "U1-01 A (2).syx");
+        // The same patch twice in one save still gets two files.
+        assert_eq!(save(b"two", &mut saved), "U1-01 A (3).syx");
+        // Saving again later reuses the file that already holds it.
+        assert_eq!(save(b"two", &mut BTreeSet::new()), "U1-01 A (2).syx");
+        assert_eq!(fs::read(dir.join("U1-01 A.syx")).unwrap(), b"one");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -1380,22 +1510,64 @@ mod tests {
     fn parses_backup_names() {
         assert_eq!(
             parse_backup_name("before-rename-20261008-210232.syx"),
-            Some(("Rename", "2026-10-08 21:02:32".to_string()))
+            Some(("Rename", "2026-10-08 21:02:32".to_string(), 1))
         );
         assert_eq!(
             parse_backup_name("before-layer-b-20261008-213831-2.syx"),
-            Some(("Layer B copy", "2026-10-08 21:38:31".to_string()))
+            Some(("Layer B copy", "2026-10-08 21:38:31".to_string(), 2))
         );
         assert_eq!(
             parse_backup_name("before-swap-20261010-120000.syx"),
-            Some(("Swap", "2026-10-10 12:00:00".to_string()))
+            Some(("Swap", "2026-10-10 12:00:00".to_string(), 1))
         );
         assert_eq!(
             parse_backup_name("before-move-20261023-120000.syx"),
-            Some(("Move", "2026-10-23 12:00:00".to_string()))
+            Some(("Move", "2026-10-23 12:00:00".to_string(), 1))
         );
         assert_eq!(parse_backup_name("Test.syx"), None);
         assert_eq!(parse_backup_name("before-write-2026.syx"), None);
         assert_eq!(parse_backup_name("before-write-20261008-213831.txt"), None);
+    }
+
+    #[test]
+    fn damaged_backups_are_noticed() {
+        let dir = files::test_dir("damaged");
+        let path = dir.join("before-write-20261229-120000.syx");
+        let dump = |location: &str| Message::ProgramDump {
+            location: location.parse().unwrap(),
+            program: Program::from_bytes(&[0; PROGRAM_SIZE]).unwrap(),
+        };
+        let whole = syx::encode(&[dump("U1:01"), dump("U1:02")]);
+        let read = |bytes: &[u8]| {
+            fs::write(&path, bytes).unwrap();
+            let (programs, damaged) = backup_programs(&path).unwrap();
+            (programs.len(), damaged)
+        };
+        assert_eq!(read(&whole), (2, false));
+        // Cut short, a byte lost inside a program, and junk after the last one.
+        assert_eq!(read(&whole[..whole.len() - 100]), (1, true));
+        let mut shorter = whole.clone();
+        shorter.remove(100);
+        assert_eq!(read(&shorter), (1, true));
+        assert_eq!(read(&[&whole[..], &[0]].concat()), (2, true));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn backups_of_one_second_are_numbered_in_order() {
+        let dir = files::test_dir("backup-numbers");
+        let stamp = "20261229-120000";
+        let next = |prefix| {
+            let path = backup_file(&dir, prefix, stamp);
+            fs::write(&path, "").unwrap();
+            path.file_name().unwrap().to_str().unwrap().to_string()
+        };
+        assert_eq!(next("before-write"), format!("before-write-{stamp}.syx"));
+        assert_eq!(next("before-swap"), format!("before-swap-{stamp}-2.syx"));
+        assert_eq!(next("before-write"), format!("before-write-{stamp}-3.syx"));
+        // Deleting an earlier one doesn't hand its number out again.
+        fs::remove_file(dir.join(format!("before-swap-{stamp}-2.syx"))).unwrap();
+        assert_eq!(next("before-move"), format!("before-move-{stamp}-4.syx"));
+        fs::remove_dir_all(dir).unwrap();
     }
 }

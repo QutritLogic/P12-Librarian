@@ -302,6 +302,10 @@ fn answer(synth: &mut Synth, cli: &Cli, bytes: &[u8]) -> Option<Message> {
         }
         Message::ProgramDump { location, program } => {
             synth.writes += 1;
+            // As OS 1.4.2.3 does, whichever slot the program is for.
+            if location.is_user() {
+                synth.edit_buffer = program.clone();
+            }
             if !location.is_user() {
                 println!("Write to {location} ignored: Factory banks are read-only");
             } else if cli.fail_every > 0 && synth.writes.is_multiple_of(cli.fail_every) {
@@ -564,6 +568,8 @@ mod tests {
             None
         );
         assert_eq!(synth.programs[&u1].name(), "Written");
+        // The synth loads what it receives into the edit buffer.
+        assert_eq!(synth.edit_buffer.name(), "Written");
         assert_eq!(
             ask(
                 &mut synth,

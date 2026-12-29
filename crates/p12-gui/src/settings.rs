@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths;
+use crate::{files, paths};
 
 /// Version of DISCLAIMER.md that users must accept before using the app.
 /// Increase it whenever the disclaimer text changes, so everyone is asked
@@ -178,7 +178,7 @@ pub fn save(settings: &Settings) {
         let _ = fs::create_dir_all(dir);
     }
     if let Ok(json) = serde_json::to_string_pretty(settings) {
-        let _ = fs::write(path, json);
+        let _ = files::write(&path, json.as_bytes());
     }
 }
 

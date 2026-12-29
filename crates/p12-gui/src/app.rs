@@ -143,6 +143,10 @@ pub struct App {
 
     // Activity
     pub busy: Option<String>,
+    /// The running job stores programs on the synth, so the app mustn't close.
+    pub writing: bool,
+    /// Closing was asked for during a write: close once it has finished.
+    pub close_when_done: bool,
     pub cancellable: bool,
     job: Option<Receiver<Result<Apply, String>>>,
     pub status: Option<Status>,
@@ -219,6 +223,8 @@ impl App {
             file_dirty: false,
             comparing: false,
             busy: None,
+            writing: false,
+            close_when_done: false,
             cancellable: false,
             job: None,
             status: None,
@@ -247,14 +253,28 @@ impl App {
     /// look in step with the settings.
     pub fn tick(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.job
-            && let Ok(result) = rx.try_recv()
+            && let Some(result) = match rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                // The job panicked. Without this the app would stay busy.
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("The operation stopped unexpectedly.".into()))
+                }
+            }
         {
             self.job = None;
             self.busy = None;
+            self.writing = false;
             self.backend.clear_progress();
             match result {
                 Ok(apply) => apply(self),
                 Err(e) => self.error(e),
+            }
+            // Stay open if it failed, so that the message can be read.
+            if std::mem::take(&mut self.close_when_done)
+                && !self.status.as_ref().is_some_and(|s| s.error)
+            {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         if self.themes_changed.swap(false, Ordering::Relaxed) {
@@ -394,11 +414,16 @@ impl App {
         });
     }
 
-    /// Reports a change on the synth, offering to undo it from its backup.
-    fn changed(&mut self, text: &str, backup_path: String) {
+    /// Reports a change on the synth, offering to undo it from its backup:
+    /// `text` when it went through, `failure` when it didn't.
+    fn changed(&mut self, text: &str, backup_path: String, failure: Option<String>) {
+        let error = failure.is_some();
+        let text = failure.unwrap_or_else(|| {
+            format!("{text} The previous contents are kept as a restore point.")
+        });
         self.status = Some(Status {
-            text: format!("{text} The previous contents are kept as a restore point."),
-            error: false,
+            text,
+            error,
             undo: Some(backup_path),
         });
     }
@@ -428,16 +453,30 @@ impl App {
         self.job = Some(rx);
     }
 
+    /// `run` for a job that stores programs on the synth: it can't be
+    /// cancelled, and closing the app waits for it.
+    fn run_write(
+        &mut self,
+        label: &str,
+        job: impl FnOnce(&Arc<Backend>) -> Result<Apply, String> + Send + 'static,
+    ) {
+        if self.busy.is_none() {
+            self.run(label, false, job);
+            self.writing = true;
+        }
+    }
+
     /// Writes a restore point back to the synth: Undo, or Restore in the Restore points dialog.
     pub fn restore_from(&mut self, path: String, what: String) {
-        self.run("Restoring", false, move |b| {
+        self.run_write("Restoring", move |b| {
             let report = b.restore(&path)?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written);
+                app.absorb(&report.written, &report.unread);
                 let count = plan::count(report.written.len(), "slot", "slots");
                 app.changed(
                     &format!("{what}: restored and verified {count}."),
                     report.backup_path,
+                    report.failure,
                 );
             }))
         });
@@ -452,8 +491,12 @@ impl App {
         }
     }
 
-    /// Puts patches read back from the synth in their slots.
-    fn absorb(&mut self, written: &[Patch]) {
+    /// Puts patches read back from the synth in their slots, and empties the
+    /// slots that couldn't be read after a write.
+    fn absorb(&mut self, written: &[Patch], unread: &[String]) {
+        for slot in unread {
+            self.synth_patches.remove(slot);
+        }
         for p in written {
             self.synth_patches.insert(p.slot().to_string(), p.clone());
         }
@@ -552,9 +595,16 @@ impl App {
             self.connected = false;
             self.connected_ports = None;
             self.apply_ports(next);
-            self.error(
-                "The Prophet 12 is no longer there (unplugged or switched off). It connects again when it comes back.",
-            );
+            // A failed write's message says where the backup is: leave it up.
+            if !self
+                .status
+                .as_ref()
+                .is_some_and(|s| s.error && s.undo.is_some())
+            {
+                self.error(
+                    "The Prophet 12 is no longer there (unplugged or switched off). It connects again when it comes back.",
+                );
+            }
             return;
         }
         self.apply_ports(next);
@@ -1629,14 +1679,17 @@ impl App {
     }
 
     pub fn confirm_save_sound(&mut self, target: Location, name: String, was: (String, u64)) {
-        self.run("Saving", false, move |b| {
+        self.run_write("Saving", move |b| {
             let report = b.save_sound(target, &name, (&was.0, was.1))?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written);
-                app.controls.name = Some(name.clone());
+                app.absorb(&report.written, &report.unread);
+                if report.failure.is_none() {
+                    app.controls.name = Some(name.clone());
+                }
                 app.changed(
                     &format!("Saved \"{name}\" to {target} and verified it."),
                     report.backup_path,
+                    report.failure,
                 );
             }))
         });
@@ -1649,16 +1702,17 @@ impl App {
     }
 
     pub fn confirm_write(&mut self, writes: Vec<(u32, String)>) {
-        self.run("Writing", false, move |b| {
+        self.run_write("Writing", move |b| {
             let report = b.write_programs(&writes)?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written);
+                app.absorb(&report.written, &report.unread);
                 app.changed(
                     &format!(
                         "Wrote and verified {}.",
                         plan::count(report.written.len(), "patch", "patches")
                     ),
                     report.backup_path,
+                    report.failure,
                 );
             }))
         });
@@ -1753,29 +1807,34 @@ impl App {
             self.update_settings(|s| s.rearrange = mode);
         }
         if mode == Rearrange::Swap {
-            self.run("Swapping", false, move |b| {
+            self.run_write("Swapping", move |b| {
                 let report = b.swap_programs(&pairs)?;
                 Ok(Box::new(move |app: &mut App| {
-                    app.absorb(&report.written);
+                    app.absorb(&report.written, &report.unread);
                     let what = if pairs.len() == 1 {
                         format!("{} and {}", pairs[0].0, pairs[0].1)
                     } else {
                         format!("{} pairs of slots", pairs.len())
                     };
-                    app.changed(&format!("Swapped and verified {what}."), report.backup_path);
+                    app.changed(
+                        &format!("Swapped and verified {what}."),
+                        report.backup_path,
+                        report.failure,
+                    );
                 }))
             });
         } else {
-            self.run("Moving", false, move |b| {
+            self.run_write("Moving", move |b| {
                 let report = b.move_programs(&pairs)?;
                 Ok(Box::new(move |app: &mut App| {
-                    app.absorb(&report.written);
+                    app.absorb(&report.written, &report.unread);
                     app.changed(
                         &format!(
                             "Moved and verified {}.",
                             plan::count(pairs.len(), "slot", "slots")
                         ),
                         report.backup_path,
+                        report.failure,
                     );
                 }))
             });
@@ -1783,11 +1842,11 @@ impl App {
     }
 
     pub fn confirm_layer_copy(&mut self, source: Patch, target: String) {
-        self.run("Copying into Layer B", false, move |b| {
+        self.run_write("Copying into Layer B", move |b| {
             let report = b.copy_to_layer_b(source.id, &target)?;
             Ok(Box::new(move |app: &mut App| {
                 let before = app.synth_patches.get(&target).cloned();
-                app.absorb(&report.written);
+                app.absorb(&report.written, &report.unread);
                 // The new Layer B changes the program's sound, and so its fingerprint; it's
                 // still the same patch, so it keeps its tags and favourite mark.
                 if let Some(after) = report.written.iter().find(|p| p.slot() == target)
@@ -1801,6 +1860,7 @@ impl App {
                         source.name
                     ),
                     report.backup_path,
+                    report.failure,
                 );
             }))
         });
@@ -1858,11 +1918,11 @@ impl App {
     }
 
     pub fn confirm_rename(&mut self, pane: Pane, renames: Vec<(u32, String)>) {
-        self.run("Renaming", false, move |b| {
+        self.run_write("Renaming", move |b| {
             let report = b.rename_programs(&renames)?;
             Ok(Box::new(move |app: &mut App| {
                 if pane == Pane::Synth {
-                    app.absorb(&report.patches);
+                    app.absorb(&report.patches, &report.unread);
                 } else {
                     for p in &mut app.file_patches {
                         if let Some(r) = report.patches.iter().find(|r| r.id == p.id) {
@@ -1876,6 +1936,7 @@ impl App {
                     Some(backup) => app.changed(
                         &format!("Renamed and verified {count} on the synth."),
                         backup,
+                        report.failure,
                     ),
                     None => app.info(format!(
                         "Renamed {count} in the list. Save it (Ctrl+S) to keep the new names."
@@ -1906,14 +1967,15 @@ impl App {
     }
 
     pub fn confirm_init(&mut self, locations: Vec<String>) {
-        self.run("Initializing", false, move |b| {
+        self.run_write("Initializing", move |b| {
             let report = b.init_programs(&locations)?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written);
+                app.absorb(&report.written, &report.unread);
                 let count = plan::count(report.written.len(), "slot", "slots");
                 app.changed(
                     &format!("Initialized and verified {count}."),
                     report.backup_path,
+                    report.failure,
                 );
             }))
         });
