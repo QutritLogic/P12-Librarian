@@ -35,6 +35,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A damaged or cut-off restore point is marked as damaged and can't be restored as if it were
   whole. Before, only the patches that could still be read were written back, without a warning.
 - `p12 send` and `p12 backup` no longer overwrite an earlier backup made in the same second.
+- Esc closes the name field of Save current theme as…; it did nothing before.
 
 ## [2.2.0] - 2026-12-28
 

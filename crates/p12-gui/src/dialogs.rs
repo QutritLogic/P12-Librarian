@@ -2677,7 +2677,8 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
                     if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         save = true;
                     }
-                    if response.has_focus()
+                    // Esc has already taken the focus from the field when this is reached.
+                    if (response.has_focus() || response.lost_focus())
                         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
                     {
                         cancel = true;
