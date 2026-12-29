@@ -353,11 +353,16 @@ impl App {
         });
     }
 
-    /// Reports a change on the synth, offering to undo it from its backup.
-    fn changed(&mut self, text: &str, backup_path: String) {
+    /// Reports a change on the synth, offering to undo it from its backup:
+    /// `text` when it went through, `failure` when it didn't.
+    fn changed(&mut self, text: &str, backup_path: String, failure: Option<String>) {
+        let error = failure.is_some();
+        let text = failure.unwrap_or_else(|| {
+            format!("{text} The previous contents are kept as a restore point.")
+        });
         self.status = Some(Status {
-            text: format!("{text} The previous contents are kept as a restore point."),
-            error: false,
+            text,
+            error,
             undo: Some(backup_path),
         });
     }
@@ -392,11 +397,12 @@ impl App {
         self.run("Restoring", false, move |b| {
             let report = b.restore(&path)?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written);
+                app.absorb(&report.written, &report.unread);
                 let count = plan::count(report.written.len(), "slot", "slots");
                 app.changed(
                     &format!("{what}: restored and verified {count}."),
                     report.backup_path,
+                    report.failure,
                 );
             }))
         });
@@ -411,8 +417,12 @@ impl App {
         }
     }
 
-    /// Puts patches read back from the synth in their slots.
-    fn absorb(&mut self, written: &[Patch]) {
+    /// Puts patches read back from the synth in their slots, and empties the
+    /// slots that couldn't be read after a write.
+    fn absorb(&mut self, written: &[Patch], unread: &[String]) {
+        for slot in unread {
+            self.synth_patches.remove(slot);
+        }
         for p in written {
             self.synth_patches.insert(p.slot().to_string(), p.clone());
         }
@@ -510,9 +520,16 @@ impl App {
             self.connected = false;
             self.connected_ports = None;
             self.apply_ports(next);
-            self.error(
-                "The Prophet 12 is no longer there (unplugged or switched off). It connects again when it comes back.",
-            );
+            // A failed write's message says where the backup is: leave it up.
+            if !self
+                .status
+                .as_ref()
+                .is_some_and(|s| s.error && s.undo.is_some())
+            {
+                self.error(
+                    "The Prophet 12 is no longer there (unplugged or switched off). It connects again when it comes back.",
+                );
+            }
             return;
         }
         self.apply_ports(next);
@@ -1573,13 +1590,14 @@ impl App {
         self.run("Writing", false, move |b| {
             let report = b.write_programs(&writes)?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written);
+                app.absorb(&report.written, &report.unread);
                 app.changed(
                     &format!(
                         "Wrote and verified {}.",
                         plan::count(report.written.len(), "patch", "patches")
                     ),
                     report.backup_path,
+                    report.failure,
                 );
             }))
         });
@@ -1677,26 +1695,31 @@ impl App {
             self.run("Swapping", false, move |b| {
                 let report = b.swap_programs(&pairs)?;
                 Ok(Box::new(move |app: &mut App| {
-                    app.absorb(&report.written);
+                    app.absorb(&report.written, &report.unread);
                     let what = if pairs.len() == 1 {
                         format!("{} and {}", pairs[0].0, pairs[0].1)
                     } else {
                         format!("{} pairs of slots", pairs.len())
                     };
-                    app.changed(&format!("Swapped and verified {what}."), report.backup_path);
+                    app.changed(
+                        &format!("Swapped and verified {what}."),
+                        report.backup_path,
+                        report.failure,
+                    );
                 }))
             });
         } else {
             self.run("Moving", false, move |b| {
                 let report = b.move_programs(&pairs)?;
                 Ok(Box::new(move |app: &mut App| {
-                    app.absorb(&report.written);
+                    app.absorb(&report.written, &report.unread);
                     app.changed(
                         &format!(
                             "Moved and verified {}.",
                             plan::count(pairs.len(), "slot", "slots")
                         ),
                         report.backup_path,
+                        report.failure,
                     );
                 }))
             });
@@ -1708,7 +1731,7 @@ impl App {
             let report = b.copy_to_layer_b(source.id, &target)?;
             Ok(Box::new(move |app: &mut App| {
                 let before = app.synth_patches.get(&target).cloned();
-                app.absorb(&report.written);
+                app.absorb(&report.written, &report.unread);
                 // The new Layer B changes the program's sound, and so its fingerprint; it's
                 // still the same patch, so it keeps its tags and favourite mark.
                 if let Some(after) = report.written.iter().find(|p| p.slot() == target)
@@ -1722,6 +1745,7 @@ impl App {
                         source.name
                     ),
                     report.backup_path,
+                    report.failure,
                 );
             }))
         });
@@ -1783,7 +1807,7 @@ impl App {
             let report = b.rename_programs(&renames)?;
             Ok(Box::new(move |app: &mut App| {
                 if pane == Pane::Synth {
-                    app.absorb(&report.patches);
+                    app.absorb(&report.patches, &report.unread);
                 } else {
                     for p in &mut app.file_patches {
                         if let Some(r) = report.patches.iter().find(|r| r.id == p.id) {
@@ -1797,6 +1821,7 @@ impl App {
                     Some(backup) => app.changed(
                         &format!("Renamed and verified {count} on the synth."),
                         backup,
+                        report.failure,
                     ),
                     None => app.info(format!(
                         "Renamed {count} in the list. Save it (Ctrl+S) to keep the new names."
@@ -1830,11 +1855,12 @@ impl App {
         self.run("Initializing", false, move |b| {
             let report = b.init_programs(&locations)?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written);
+                app.absorb(&report.written, &report.unread);
                 let count = plan::count(report.written.len(), "slot", "slots");
                 app.changed(
                     &format!("Initialized and verified {count}."),
                     report.backup_path,
+                    report.failure,
                 );
             }))
         });

@@ -20,6 +20,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   longer replace the sound being edited on the synth, so unsaved edits are kept. The synth loads
   every program it receives; the app reads the sound first and sends it back afterwards. If it was
   an unchanged copy of one of the slots written, it now holds that slot's new program.
+- When a write fails part way, or verification fails, the Prophet 12 pane now shows what the slots
+  really hold (empty where they couldn't be read), the message says where the backup is, and Undo
+  is offered. Before, the pane kept the old contents, and reading again could move tags and
+  favourites to the wrong sound. `p12 send` also names the backup.
 
 ## [2.2.0] - 2026-12-28
 

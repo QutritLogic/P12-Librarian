@@ -4,7 +4,7 @@ use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Parser, Subcommand};
 use p12_core::sysex::{GLOBAL_MIDI_CHANNEL, global_parameter, os_version_text};
 use p12_core::syx::{self, Entry};
@@ -400,6 +400,7 @@ struct SendOptions<'a> {
 fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Result<()> {
     let targets: BTreeSet<_> = plan.iter().map(|w| w.target).collect();
 
+    let mut backup = None;
     let current = match options.backup_dir {
         Some(dir) => {
             eprintln!(
@@ -417,6 +418,7 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
                 .collect();
             write_syx(&path, &messages)?;
             eprintln!("Backup saved to {}", path.display());
+            backup = Some(path);
             current
         }
         None => Vec::new(),
@@ -444,19 +446,24 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
 
     // The synth loads every program it receives into the edit buffer.
     let edited = synth.fetch_edit_buffer()?;
-    for (i, w) in plan.iter().enumerate() {
-        synth.write_program(w.target, &w.program, options.delay)?;
+    // From here on the synth may have changed: put the edit buffer back
+    // whatever happens, and say where the backup is.
+    let written = plan.iter().enumerate().try_for_each(|(i, w)| {
+        synth
+            .write_program(w.target, &w.program, options.delay)
+            .with_context(|| format!("writing stopped at {}", w.target))?;
         progress(
             i + 1,
             plan.len(),
             &format!("{} {}", w.target, w.program.name()),
         );
-    }
-
-    let read_back = if options.verify {
-        Some(fetch_all(synth, &targets)?)
-    } else {
-        None
+        anyhow::Ok(())
+    });
+    let read_back = (options.verify && written.is_ok()).then(|| fetch_all(synth, &targets));
+    let (read_back, unchecked) = match read_back {
+        Some(Ok(programs)) => (Some(programs), None),
+        Some(Err(e)) => (None, Some(e.context("the slots couldn't be checked"))),
+        None => (None, None),
     };
     // What each slot held, when it was backed up, and what it holds now.
     let slots: Vec<_> = plan
@@ -467,23 +474,36 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
             Some((held, holds.map_or(&w.program, |(_, p)| p)))
         })
         .collect();
-    synth.send_edit_buffer(edited.edit_buffer_after(&slots))?;
+    let put_back = synth.send_edit_buffer(edited.edit_buffer_after(&slots));
 
-    if let Some(read_back) = read_back {
-        let mismatches: Vec<_> = plan
-            .iter()
-            .filter(|w| {
-                read_back
-                    .iter()
-                    .any(|(l, p)| *l == w.target && *p != w.program)
-            })
-            .map(|w| w.target.to_string())
-            .collect();
-        ensure!(
-            mismatches.is_empty(),
-            "verification failed for: {}",
-            mismatches.join(", ")
-        );
+    let mismatches: Vec<_> = plan
+        .iter()
+        .filter(|w| {
+            read_back
+                .iter()
+                .flatten()
+                .any(|(l, p)| *l == w.target && *p != w.program)
+        })
+        .map(|w| w.target.to_string())
+        .collect();
+    let failure = written
+        .err()
+        .or(unchecked)
+        .or_else(|| {
+            (!mismatches.is_empty())
+                .then(|| anyhow!("verification failed for: {}", mismatches.join(", ")))
+        })
+        .or_else(|| put_back.err().map(Into::into));
+    if let Some(e) = failure {
+        match backup {
+            Some(path) => bail!(
+                "{e:#}\nThe previous contents are saved in {}",
+                path.display()
+            ),
+            None => bail!("{e:#}\nNo backup was made (--no-backup)"),
+        }
+    }
+    if read_back.is_some() {
         println!("Verified {} program(s)", plan.len());
     }
     println!("Done.");

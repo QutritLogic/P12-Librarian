@@ -692,6 +692,10 @@ Every operation that changes the synth (writing, renaming, initializing and Laye
   without this, unsaved edits would be lost. If the sound had no edits and was a copy of one of the slots just
   written, the synth gets that slot's new program instead.
 
+If something goes wrong after writing has started, such as a failed check or the synth being unplugged, the
+status bar says what, names the backup and offers #ui[Undo]. The Prophet 12 pane shows what the slots hold now;
+a slot that couldn't be read is left empty until you read it again.
+
 Backups go to `~/Documents/Prophet 12 Backups/` (on Windows: `Documents\Prophet 12 Backups`) and are named after what was done and when, e.g.
 `before-rename-20261008-210232.syx`. The app never deletes them unless you ask it to.
 
