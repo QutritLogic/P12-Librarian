@@ -36,6 +36,8 @@ const GROUPS: [&[&str]; 5] = [
     ],
     &["Note Number", "Random", "DC", "Audio Out"],
 ];
+/// How much of a cable is left where it passes behind the settings above the bar.
+const BEHIND: f32 = 0.15;
 /// How long the notice that no slot is free stays by a knob.
 const NOTICE: Duration = Duration::from_secs(4);
 
@@ -65,6 +67,8 @@ pub struct Drawn {
     pub view: Option<Rect>,
     /// An envelope's picture among them.
     pub graph: Option<Rect>,
+    /// The settings above the bar, if shown.
+    pub settings: Option<Rect>,
     hovered_source: Option<i16>,
     pub hovered_knob: Option<u16>,
     /// The bar's buttons, where a click is theirs and not a cable's.
@@ -80,6 +84,13 @@ impl Drawn {
                 .knobs
                 .iter()
                 .any(|j| self.left(j).is_none() && (at - j.centre).length() <= j.radius)
+    }
+
+    /// The settings a cable passes behind on its way: not those with the knob it
+    /// goes to, and none while it is dragged.
+    fn behind(&self, cable: &Cable) -> Option<Rect> {
+        self.settings
+            .filter(|panel| cable.key.1 != End::Pointer && !panel.contains(cable.to))
     }
 
     /// The part of the page a knob scrolled out of sight has left, if it has.
@@ -446,6 +457,13 @@ fn clicked(ui: &Ui, controls: &mut Controls, curves: &[(Cable, [Pos2; 4])]) {
     }
     let near = curves
         .iter()
+        // A click on the settings isn't one on a cable behind them.
+        .filter(|(cable, _)| {
+            !controls
+                .drawn
+                .behind(cable)
+                .is_some_and(|panel| panel.contains(at))
+        })
         .map(|(cable, curve)| (distance(*curve, at), cable))
         // Anywhere on a thick cable, and a little beside it.
         .filter(|(distance, _)| *distance < 6.0_f32.max(2.5 * controls.thickness()))
@@ -520,7 +538,16 @@ pub fn cables(
     ready: bool,
     sent: &mut Vec<super::Sent>,
 ) {
-    let mut cables = assigned(controls);
+    // The matrix tab lists what the cables show, and is easier read without them.
+    let matrix = controls.section == Section::Matrix;
+    if matrix {
+        controls.pinned = None;
+    }
+    let mut cables = if matrix {
+        Vec::new()
+    } else {
+        assigned(controls)
+    };
     let dragging = dragged(ui.ctx());
     if let Some(source) = dragging
         && let (Some(&from), Some(to)) = (
@@ -610,7 +637,19 @@ pub fn cables(
             opacity *= 0.5;
         }
         let colour = colour(cable.key.0, p).gamma_multiply(opacity);
-        draw(ui.painter(), *curve, width, colour, cable.off);
+        if let Some(panel) = drawn.behind(cable) {
+            let parts = [
+                (Rect::everything_above(panel.top()), colour),
+                (panel, colour.gamma_multiply(BEHIND)),
+                (Rect::everything_below(panel.bottom()), colour),
+            ];
+            for (part, colour) in parts {
+                let painter = ui.painter().with_clip_rect(part);
+                draw(&painter, *curve, width, colour, cable.off);
+            }
+        } else {
+            draw(ui.painter(), *curve, width, colour, cable.off);
+        }
         if full {
             // Ring what it goes to.
             let stroke = Stroke::new(1.5, colour);
@@ -755,6 +794,73 @@ mod tests {
             repeat: false,
             modifiers,
         }]
+    }
+
+    #[test]
+    fn cables_keep_out_of_the_way_of_settings_and_the_matrix() {
+        let knob = param::find("osc1.shape-mod").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
+        for path in paths::paths() {
+            controls.values.insert(path.amount.number, 0);
+        }
+        let lfo = paths::source("LFO 1");
+        dropped(&mut controls, knob, Pos2::ZERO, lfo, &mut Vec::new());
+        controls.cables = true;
+        controls.section = section_of(knob).unwrap();
+        controls.opened = Some(lfo);
+
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::style::fonts(
+            crate::settings::Font::Fira,
+            None,
+            false,
+        ));
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        crate::style::apply(&ctx, &palette);
+        for _ in 0..100 {
+            frame(&ctx, &mut controls, Vec::new());
+        }
+
+        // A click where the cable passes behind the LFO's settings leaves it be.
+        let key = (lfo, End::Knob(knob.number));
+        let panel = controls.drawn.settings.expect("the LFO's settings");
+        let jack = controls
+            .drawn
+            .knobs
+            .iter()
+            .find(|j| j.parameter.number == knob.number)
+            .expect("the knob is drawn");
+        let shape = CubicBezierShape::from_points_stroke(
+            curve(
+                controls.drawn.chips[&lfo],
+                jack.at,
+                controls.swings[&key].belly,
+            ),
+            false,
+            Color32::TRANSPARENT,
+            Stroke::NONE,
+        );
+        let at = (0..=100)
+            .map(|i| shape.sample(i as f32 / 100.0))
+            .find(|&at| panel.shrink(2.0).contains(at) && !controls.drawn.takes(at))
+            .expect("the cable crosses the settings");
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(at)]);
+        frame(&ctx, &mut controls, vec![button(true)]);
+        frame(&ctx, &mut controls, vec![button(false)]);
+        assert_eq!(controls.pinned, None);
+
+        controls.pinned = Some(key);
+        controls.section = Section::Matrix;
+        frame(&ctx, &mut controls, Vec::new());
+        assert!(controls.swings.is_empty());
+        assert_eq!(controls.pinned, None);
     }
 
     #[test]

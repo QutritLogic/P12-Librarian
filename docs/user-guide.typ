@@ -895,6 +895,8 @@ and rings them. Clicking a source keeps its cables. #ui[Cables], at the end of t
 faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them all thicker); click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go, or press
 #key("Delete") or #key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it.
 Thinner cables go through a shared destination.
+Cables pass behind an LFO's or envelope's settings above the bar, only faintly seen across them, and the Mod matrix
+tab shows none.
 
 A disabled modulation has its amount at none until it is enabled, which gives the amount back. Its cable is dotted,
 and dots on the knob's ring show where the amount returns to. It can also be done from the knob's right-click menu.

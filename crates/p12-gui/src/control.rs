@@ -637,7 +637,7 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
         ..Default::default()
     };
     let before = controls.drawn.knobs.len();
-    egui::Panel::bottom("opened")
+    let shown = egui::Panel::bottom("opened")
         .frame(egui::Frame::NONE.inner_margin(above))
         .show_separator_line(false)
         .show(ui, |ui| {
@@ -669,6 +669,7 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
                 });
             });
         });
+    controls.drawn.settings = Some(shown.response.rect - above);
     for jack in &mut controls.drawn.knobs[before..] {
         jack.fixed = true;
     }
