@@ -708,6 +708,9 @@ the synth now. From there you can:
 - #ui[Open in File pane], to restore only some of the patches by writing them as usual;
 - #ui[Show in folder] or #ui[Delete] it (click #ui[Delete] twice).
 
+A restore point marked #emph[Damaged] is a file that can only partly be read, so #ui[Restore] is turned off.
+#ui[Open in File pane] still gives you the patches that can be read.
+
 #example[undoing a rename from yesterday][
   + #ui[File → Restore points…] and select the one marked #emph[Before rename] at the right time.
   + Check the #ui[Saved] and #ui[On the synth now] columns.

@@ -21,6 +21,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - "Save as separate files" no longer overwrites files. Patches with the same slot and name, or
   a different file already in the folder, get a number: `U1-05 Name (2).syx`.
 - Restore points made within the same second are listed in the order they were made.
+- A damaged or cut-off restore point is marked as damaged and can't be restored as if it were
+  whole. Before, only the patches that could still be read were written back, without a warning.
 
 ## [2.2.0] - 2026-12-28
 

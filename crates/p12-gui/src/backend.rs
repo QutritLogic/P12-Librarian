@@ -201,6 +201,8 @@ pub struct RestorePoint {
     pub time: String,
     /// The slots it holds, with the names they had then.
     pub slots: Vec<RestoreSlot>,
+    /// Part of the file can't be read, so it holds more slots than `slots`.
+    pub damaged: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -843,7 +845,15 @@ impl Backend {
     /// Writes a restore point's programs back to their slots. Goes through the
     /// usual backup and verification, so a restore can itself be undone.
     pub fn restore(&self, path: &str) -> CmdResult<WriteReport> {
-        let programs: BTreeMap<_, _> = backup_programs(&restore_point_file(path)?)?
+        let (programs, damaged) = backup_programs(&restore_point_file(path)?)?;
+        if damaged {
+            return Err(
+                "This restore point is damaged, so nothing was written. Open it in the File \
+                 pane to write back the patches that can still be read."
+                    .into(),
+            );
+        }
+        let programs: BTreeMap<_, _> = programs
             .into_iter()
             .filter(|(location, _)| location.is_user())
             .collect();
@@ -984,16 +994,27 @@ fn parse_backup_name(file_name: &str) -> Option<(&'static str, String, u32)> {
     ))
 }
 
-/// The programs a backup file holds, by slot.
-fn backup_programs(path: &Path) -> CmdResult<BTreeMap<Location, Program>> {
+/// The programs a backup file holds, by slot, and whether the file is damaged:
+/// a backup is program dumps back to back and nothing else, so anything that
+/// doesn't read back as that has lost something.
+fn backup_programs(path: &Path) -> CmdResult<(BTreeMap<Location, Program>, bool)> {
     let bytes = fs::read(path).map_err(|e| format!("Reading {}: {e}", path.display()))?;
-    Ok(syx::parse(&bytes)
+    let dumps: Vec<Message> = syx::parse(&bytes)
         .into_iter()
         .filter_map(|entry| match entry {
-            Entry::Message(Message::ProgramDump { location, program }) => Some((location, program)),
+            Entry::Message(message @ Message::ProgramDump { .. }) => Some(message),
             _ => None,
         })
-        .collect())
+        .collect();
+    let damaged = syx::encode(&dumps) != bytes;
+    let programs = dumps
+        .into_iter()
+        .filter_map(|message| match message {
+            Message::ProgramDump { location, program } => Some((location, program)),
+            _ => None,
+        })
+        .collect();
+    Ok((programs, damaged))
 }
 
 /// The automatic backups, newest first.
@@ -1009,7 +1030,7 @@ pub fn list_restore_points() -> CmdResult<Vec<RestorePoint>> {
             // Tells apart backups of different kinds that 2.2.0 and earlier
             // made in the same second, which share a number.
             let modified = fs::metadata(&path).and_then(|m| m.modified()).ok();
-            let programs = backup_programs(&path).ok()?;
+            let (programs, damaged) = backup_programs(&path).ok()?;
             let point = RestorePoint {
                 path: path.display().to_string(),
                 kind,
@@ -1021,6 +1042,7 @@ pub fn list_restore_points() -> CmdResult<Vec<RestorePoint>> {
                         name: program.name(),
                     })
                     .collect(),
+                damaged,
             };
             (!programs.is_empty()).then_some(((point.time.clone(), number, modified), point))
         })
@@ -1057,6 +1079,7 @@ pub fn delete_restore_point(path: &str) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use p12_core::pack::PROGRAM_SIZE;
 
     fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
         list.iter()
@@ -1135,6 +1158,30 @@ mod tests {
         assert_eq!(parse_backup_name("Test.syx"), None);
         assert_eq!(parse_backup_name("before-write-2026.syx"), None);
         assert_eq!(parse_backup_name("before-write-20261008-213831.txt"), None);
+    }
+
+    #[test]
+    fn damaged_backups_are_noticed() {
+        let dir = files::test_dir("damaged");
+        let path = dir.join("before-write-20261229-120000.syx");
+        let dump = |location: &str| Message::ProgramDump {
+            location: location.parse().unwrap(),
+            program: Program::from_bytes(&[0; PROGRAM_SIZE]).unwrap(),
+        };
+        let whole = syx::encode(&[dump("U1:01"), dump("U1:02")]);
+        let read = |bytes: &[u8]| {
+            fs::write(&path, bytes).unwrap();
+            let (programs, damaged) = backup_programs(&path).unwrap();
+            (programs.len(), damaged)
+        };
+        assert_eq!(read(&whole), (2, false));
+        // Cut short, a byte lost inside a program, and junk after the last one.
+        assert_eq!(read(&whole[..whole.len() - 100]), (1, true));
+        let mut shorter = whole.clone();
+        shorter.remove(100);
+        assert_eq!(read(&shorter), (1, true));
+        assert_eq!(read(&[&whole[..], &[0]].concat()), (2, true));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
