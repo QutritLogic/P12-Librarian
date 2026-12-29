@@ -133,6 +133,21 @@ pub fn toggle(controls: &mut Controls, index: usize, sent: &mut Vec<Sent>) {
     }
 }
 
+/// How many matrix slots are taken on the layer shown: those `free_slot` would
+/// not take, including any with a source or destination the app doesn't know.
+/// None until the sound has been read.
+pub fn used(controls: &Controls) -> Option<usize> {
+    let slots: Vec<_> = modulation::paths()[..SLOTS]
+        .iter()
+        .map(|path| (end(controls, path.source), end(controls, path.destination)))
+        .collect();
+    if slots.iter().all(|&(s, d)| s.is_none() && d.is_none()) {
+        return None;
+    }
+    let free = |ends: &&(Option<i16>, Option<i16>)| matches!(**ends, (Some(s), Some(d)) if s == 0 || d == 0);
+    Some(SLOTS - slots.iter().filter(free).count())
+}
+
 /// A matrix slot nothing uses, or else one that leads nowhere.
 fn free_slot(controls: &Controls) -> Option<usize> {
     let ends = |path: &Path| {
@@ -448,6 +463,31 @@ mod tests {
         remove(&mut controls, 0, &mut sent);
         assert_eq!(on(&controls, knob).len(), 1);
         assert_eq!(value_of(&controls, find("mod1.destination")), Some(0));
+    }
+
+    #[test]
+    fn counts_the_matrix_slots_in_use() {
+        let knob = find("osc1.shape-mod");
+        let mut controls = controls();
+        let own = modulation::destination("Osc 1 Shape Mod");
+        let mut sent = Vec::new();
+        assert_eq!(used(&Controls::default()), None);
+        assert_eq!(used(&controls), Some(0));
+        for source in 1..=SLOTS as i16 {
+            assert!(add(&mut controls, knob, (source, own), &mut sent));
+        }
+        assert_eq!(used(&controls), Some(SLOTS));
+        assert!(!add(
+            &mut controls,
+            knob,
+            (SLOTS as i16 + 1, own),
+            &mut sent
+        ));
+        remove(&mut controls, 0, &mut sent);
+        assert_eq!(used(&controls), Some(SLOTS - 1));
+        // One with a value the app doesn't know isn't free.
+        controls.values.remove(&find("mod1.source").number);
+        assert_eq!(used(&controls), Some(SLOTS));
     }
 
     #[test]

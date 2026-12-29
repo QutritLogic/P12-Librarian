@@ -36,7 +36,7 @@ const GROUPS: [&[&str]; 5] = [
     ],
     &["Note Number", "Random", "DC", "Audio Out"],
 ];
-/// How long the notice that no slot is free stays.
+/// How long the notice that no slot is free stays by a knob.
 const NOTICE: Duration = Duration::from_secs(4);
 
 /// What is carried while a source is dragged.
@@ -151,25 +151,26 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                 if switch.clicked() {
                     controls.cables = !controls.cables;
                 }
-                let full = controls.notice.filter(|since| since.elapsed() < NOTICE);
-                let (text, colour) = match full {
-                    Some(since) => {
-                        ui.ctx().request_repaint_after(NOTICE - since.elapsed());
-                        let text = format!("All {} slots are in use.", paths::SLOTS);
-                        (text, p.danger)
-                    }
-                    None => {
-                        let hint = match controls.pinned {
-                            Some((_, End::Knob(_))) if controls.pinned_off => {
-                                "D enables, Del removes."
-                            }
-                            Some((_, End::Knob(_))) => "D disables, Del removes.",
-                            _ => "Drag onto a knob.",
-                        };
-                        (hint.into(), p.muted)
-                    }
+                if let Some(used) = modulation::used(controls) {
+                    let text = format!("Slots {used}/{}", paths::SLOTS);
+                    let colour = if used < paths::SLOTS {
+                        p.text
+                    } else {
+                        p.danger
+                    };
+                    let label = ui.label(RichText::new(text).size(style::SMALL).color(colour));
+                    let tip = "Mod matrix slots in use on the layer shown. An LFO’s or envelope’s own destination doesn’t take one.";
+                    label.on_hover_text(tip);
+                    ui.add_space(8.0);
+                }
+                let hint = match controls.pinned {
+                    Some((_, End::Knob(_))) if controls.pinned_off => "D enables, Del removes.",
+                    Some((_, End::Knob(_))) => "D disables, Del removes.",
+                    _ => "Drag onto a knob.",
                 };
-                ui.label(RichText::new(text).size(style::SMALL).color(colour));
+                // Moved to the next row whole, rather than broken across two.
+                let hint = RichText::new(hint).size(style::SMALL).color(p.muted);
+                ui.add(egui::Label::new(hint).extend());
             });
         });
 }
@@ -633,10 +634,59 @@ pub fn cables(
     }
 }
 
-/// Assigns a source dropped on a knob, or says that no slot is free.
+/// A source dropped with every matrix slot in use.
+#[derive(Clone, Copy)]
+pub struct Refused {
+    when: Instant,
+    /// The NRPN number of the knob it was dropped on, and where that was.
+    knob: u16,
+    at: Pos2,
+}
+
+/// Says beside the knob that no slot was free for what was dropped on it, for a
+/// while or until one is.
+pub fn notice(ui: &Ui, controls: &mut Controls, p: &Palette) {
+    let full = modulation::used(controls) == Some(paths::SLOTS);
+    controls.notice = controls
+        .notice
+        .filter(|refused| full && refused.when.elapsed() < NOTICE);
+    let Some(refused) = controls.notice else {
+        return;
+    };
+    ui.ctx()
+        .request_repaint_after(NOTICE.saturating_sub(refused.when.elapsed()));
+    // A parameter can have two knobs on the page; it was the nearer one.
+    let drawn = &controls.drawn;
+    let jack = drawn
+        .knobs
+        .iter()
+        .filter(|j| j.parameter.number == refused.knob && drawn.left(j).is_none())
+        .min_by(|a, b| {
+            let from = |j: &Jack| (j.centre - refused.at).length_sq();
+            from(a).total_cmp(&from(b))
+        });
+    let Some(jack) = jack else {
+        return;
+    };
+    egui::Area::new(egui::Id::unique("no free slot"))
+        .order(egui::Order::Tooltip)
+        .pivot(Align2::CENTER_BOTTOM)
+        .fixed_pos(jack.centre - Vec2::new(0.0, jack.radius + 2.0))
+        .interactable(false)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                let text = format!("All {} slots are in use.", paths::SLOTS);
+                let text = RichText::new(text).size(style::SMALL).color(p.danger);
+                ui.add(egui::Label::new(text).extend());
+            });
+        });
+}
+
+/// Assigns a source dropped on a knob at `at`, or notes that no slot is free.
 pub fn dropped(
     controls: &mut Controls,
     parameter: &Parameter,
+    at: Pos2,
     source: i16,
     sent: &mut Vec<super::Sent>,
 ) {
@@ -644,7 +694,11 @@ pub fn dropped(
         return;
     };
     if !modulation::add(controls, parameter, (source, destination), sent) {
-        controls.notice = Some(Instant::now());
+        controls.notice = Some(Refused {
+            when: Instant::now(),
+            knob: parameter.number,
+            at,
+        });
     }
 }
 
@@ -712,7 +766,7 @@ mod tests {
             controls.values.insert(path.amount.number, 0);
         }
         let lfo = paths::source("LFO 1");
-        dropped(&mut controls, knob, lfo, &mut Vec::new());
+        dropped(&mut controls, knob, Pos2::ZERO, lfo, &mut Vec::new());
         let amount = paths::paths()[0].amount;
         controls.values.insert(amount.number, 40);
         // What led up to here isn't part of the test.

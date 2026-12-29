@@ -195,8 +195,8 @@ pub struct Controls {
     pub cables: bool,
     /// How thick they are, times the usual; less than that counts as it.
     pub cable_thickness: f32,
-    /// When a source was last dropped with every slot in use.
-    notice: Option<Instant>,
+    /// The last source dropped with every slot in use, while that is said.
+    notice: Option<sources::Refused>,
     /// The tab a dragged source is held over, and since when.
     held_over: Option<(Section, Instant)>,
     /// Since when a dragged source has been at the top or bottom of the page.
@@ -606,6 +606,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             });
         });
     sources::cables(ui, controls, p, ready, &mut sent);
+    sources::notice(ui, controls, p);
     // Everything changed while the button is down is one step.
     if !ui.input(|i| i.pointer.any_down()) {
         controls.history.close();
@@ -1068,7 +1069,7 @@ fn dial(
             ui.painter()
                 .circle_stroke(rect.center(), radius, Stroke::new(1.5, colour));
             if let Some(source) = response.dnd_release_payload::<sources::Dragged>() {
-                sources::dropped(controls, parameter, source.0, sent);
+                sources::dropped(controls, parameter, rect.center(), source.0, sent);
             }
         }
     }
@@ -1447,7 +1448,7 @@ mod tests {
         }
         let lfo = p12_core::modulation::source("LFO 1");
         let mut sent = Vec::new();
-        sources::dropped(&mut controls, knob, lfo, &mut sent);
+        sources::dropped(&mut controls, knob, egui::Pos2::ZERO, lfo, &mut sent);
         let found = modulation::assignments(&controls);
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].source, found[0].path), (lfo, 0));

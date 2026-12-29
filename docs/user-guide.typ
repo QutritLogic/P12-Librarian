@@ -872,8 +872,9 @@ takes it back to none. The knob itself is turned as before.
 The ring also shows what was assigned on the synth, or on the Mod matrix tab, or as an LFO's or envelope's own
 destination. When several sources modulate a knob, dots below it show the others; right-click to choose which one
 the ring sets, or to remove one. Some knobs can also be reached through a destination they share, such as
-_Osc All Shape Mod_, which the menu offers beside their own. With all 16 slots in use, no new source can be
-added. The ring shows the amount as set, not how far the sound will move.
+_Osc All Shape Mod_, which the menu offers beside their own. _Slots_ in the bar along the bottom counts the mod
+matrix slots in use on the layer shown. With all 16 in use, no new source can be added: dropping one on a knob says
+so beside the knob. The ring shows the amount as set, not how far the sound will move.
 
 The bar along the bottom holds every source. Drag one onto a knob to assign it: the knobs that can take it light
 up, and holding the source over a tab opens that tab. Each source has its own colour, used for its rings, and the

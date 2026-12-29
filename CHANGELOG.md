@@ -26,7 +26,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   and add or remove steps.
 - Modulation can be assigned on the knobs: right-click one to choose a source, which takes a
   free slot of the mod matrix, then drag the ring around the knob, or Ctrl-drag the knob, to set
-  the amount.
+  the amount. The bar counts the matrix slots in use, and says beside the knob when there is
+  none left for a dropped source.
 - A bar of modulation sources on the Controls page: drag one onto a knob to assign it, holding it
   over a tab to get there, or click it to have the rings show and set its amounts. Each source has
   its own colour. Pointing at a source or a knob shows cables to what it is connected with, and
