@@ -24,6 +24,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Confirming a dialog while another job runs no longer closes it and does nothing. The button
   waits until the job has finished.
 - Messages about one thing use the singular: “Opened 1 patch”, not “Opened 1 patches”.
+- Your own file whose name starts with `before-` is treated like any other: Save writes to it
+  and it is listed under Open recent. Only the app's automatic backups are protected.
 
 ## [2.2.1] - 2026-12-29
 
