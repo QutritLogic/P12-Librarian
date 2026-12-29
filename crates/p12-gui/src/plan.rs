@@ -117,6 +117,9 @@ pub fn consecutive_user_slots(bank: &str, start: usize, count: usize) -> Option<
 
 /// Why a name can't be stored on a Prophet 12 (manual p.82), or None if it can.
 pub fn name_problem(name: &str) -> Option<String> {
+    if name.trim().is_empty() {
+        return Some("A patch needs a name".into());
+    }
     if name.chars().count() > MAX_NAME_LENGTH {
         return Some(format!("Longer than {MAX_NAME_LENGTH} characters"));
     }
@@ -270,10 +273,20 @@ pub fn duration(slots: usize) -> String {
     }
 }
 
-/// Automatic backups (restore points) are never overwritten by Save.
+/// Automatic backups (restore points) are never overwritten by Save. They are
+/// named `before-<what>-YYYYMMDD-HHMMSS.syx`, with `-2`, `-3`… for more in the
+/// same second, by the app and by `p12 send`.
 pub fn is_restore_point(path: &str) -> bool {
     let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-    name.starts_with("before-") && name.ends_with(".syx")
+    let Some(rest) = name
+        .strip_prefix("before-")
+        .and_then(|n| n.strip_suffix(".syx"))
+    else {
+        return false;
+    };
+    let digits = |s: &str, n| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
+    let parts: Vec<&str> = rest.split('-').collect();
+    parts.windows(2).any(|w| digits(w[0], 8) && digits(w[1], 6))
 }
 
 /// "U1:05" sorts by bank (User banks first, as in the tabs) and number; "edit 3" after the slots.
@@ -387,6 +400,7 @@ mod tests {
     fn names() {
         assert_eq!(name_problem("Big Dirty Choir"), None);
         assert!(name_problem("a/b").is_some());
+        assert!(name_problem("").is_some() && name_problem("  ").is_some());
         assert!(name_problem(&"x".repeat(21)).is_some());
         assert_eq!(note_name(60), "C3");
         assert_eq!(note_name(36), "C1");
@@ -420,5 +434,9 @@ mod tests {
         assert_eq!(natural_cmp("pad 2", "Pad 10"), std::cmp::Ordering::Less);
         assert!(is_restore_point("/x/before-write-20261008-213831.syx"));
         assert!(!is_restore_point("/x/p12-list.syx"));
+        assert!(is_restore_point("before-layer-b-20261008-213831-2.syx"));
+        assert!(is_restore_point("C:\\x\\before-send-20261008-213831.syx"));
+        assert!(!is_restore_point("/x/before-the-gig.syx"));
+        assert!(!is_restore_point("/x/before-2026.syx"));
     }
 }
