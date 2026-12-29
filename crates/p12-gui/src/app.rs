@@ -126,6 +126,10 @@ pub struct App {
 
     // Activity
     pub busy: Option<String>,
+    /// The running job stores programs on the synth, so the app mustn't close.
+    pub writing: bool,
+    /// Closing was asked for during a write: close once it has finished.
+    pub close_when_done: bool,
     pub cancellable: bool,
     job: Option<Receiver<Result<Apply, String>>>,
     pub status: Option<Status>,
@@ -198,6 +202,8 @@ impl App {
             file_dirty: false,
             comparing: false,
             busy: None,
+            writing: false,
+            close_when_done: false,
             cancellable: false,
             job: None,
             status: None,
@@ -226,14 +232,28 @@ impl App {
     /// look in step with the settings.
     pub fn tick(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.job
-            && let Ok(result) = rx.try_recv()
+            && let Some(result) = match rx.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                // The job panicked. Without this the app would stay busy.
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("The operation stopped unexpectedly.".into()))
+                }
+            }
         {
             self.job = None;
             self.busy = None;
+            self.writing = false;
             self.backend.clear_progress();
             match result {
                 Ok(apply) => apply(self),
                 Err(e) => self.error(e),
+            }
+            // Stay open if it failed, so that the message can be read.
+            if std::mem::take(&mut self.close_when_done)
+                && !self.status.as_ref().is_some_and(|s| s.error)
+            {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
         if self.themes_changed.swap(false, Ordering::Relaxed) {
@@ -392,9 +412,22 @@ impl App {
         self.job = Some(rx);
     }
 
+    /// `run` for a job that stores programs on the synth: it can't be
+    /// cancelled, and closing the app waits for it.
+    fn run_write(
+        &mut self,
+        label: &str,
+        job: impl FnOnce(&Arc<Backend>) -> Result<Apply, String> + Send + 'static,
+    ) {
+        if self.busy.is_none() {
+            self.run(label, false, job);
+            self.writing = true;
+        }
+    }
+
     /// Writes a restore point back to the synth: Undo, or Restore in the Restore points dialog.
     pub fn restore_from(&mut self, path: String, what: String) {
-        self.run("Restoring", false, move |b| {
+        self.run_write("Restoring", move |b| {
             let report = b.restore(&path)?;
             Ok(Box::new(move |app: &mut App| {
                 app.absorb(&report.written, &report.unread);
@@ -1587,7 +1620,7 @@ impl App {
     }
 
     pub fn confirm_write(&mut self, writes: Vec<(u32, String)>) {
-        self.run("Writing", false, move |b| {
+        self.run_write("Writing", move |b| {
             let report = b.write_programs(&writes)?;
             Ok(Box::new(move |app: &mut App| {
                 app.absorb(&report.written, &report.unread);
@@ -1692,7 +1725,7 @@ impl App {
             self.update_settings(|s| s.rearrange = mode);
         }
         if mode == Rearrange::Swap {
-            self.run("Swapping", false, move |b| {
+            self.run_write("Swapping", move |b| {
                 let report = b.swap_programs(&pairs)?;
                 Ok(Box::new(move |app: &mut App| {
                     app.absorb(&report.written, &report.unread);
@@ -1709,7 +1742,7 @@ impl App {
                 }))
             });
         } else {
-            self.run("Moving", false, move |b| {
+            self.run_write("Moving", move |b| {
                 let report = b.move_programs(&pairs)?;
                 Ok(Box::new(move |app: &mut App| {
                     app.absorb(&report.written, &report.unread);
@@ -1727,7 +1760,7 @@ impl App {
     }
 
     pub fn confirm_layer_copy(&mut self, source: Patch, target: String) {
-        self.run("Copying into Layer B", false, move |b| {
+        self.run_write("Copying into Layer B", move |b| {
             let report = b.copy_to_layer_b(source.id, &target)?;
             Ok(Box::new(move |app: &mut App| {
                 let before = app.synth_patches.get(&target).cloned();
@@ -1803,7 +1836,7 @@ impl App {
     }
 
     pub fn confirm_rename(&mut self, pane: Pane, renames: Vec<(u32, String)>) {
-        self.run("Renaming", false, move |b| {
+        self.run_write("Renaming", move |b| {
             let report = b.rename_programs(&renames)?;
             Ok(Box::new(move |app: &mut App| {
                 if pane == Pane::Synth {
@@ -1852,7 +1885,7 @@ impl App {
     }
 
     pub fn confirm_init(&mut self, locations: Vec<String>) {
-        self.run("Initializing", false, move |b| {
+        self.run_write("Initializing", move |b| {
             let report = b.init_programs(&locations)?;
             Ok(Box::new(move |app: &mut App| {
                 app.absorb(&report.written, &report.unread);

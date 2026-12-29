@@ -696,6 +696,9 @@ If something goes wrong after writing has started, such as a failed check or the
 status bar says what, names the backup and offers #ui[Undo]. The Prophet 12 pane shows what the slots hold now;
 a slot that couldn't be read is left empty until you read it again.
 
+If you close the app while it is writing, it finishes first and then closes. If something went wrong, it stays
+open to say what.
+
 Backups go to `~/Documents/Prophet 12 Backups/` (on Windows: `Documents\Prophet 12 Backups`) and are named after what was done and when, e.g.
 `before-rename-20261008-210232.syx`. The app never deletes them unless you ask it to.
 

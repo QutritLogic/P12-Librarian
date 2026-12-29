@@ -97,9 +97,19 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// Closing the window, or File → Quit: ask first if the list has unsaved changes.
+    /// Closing the window, or File → Quit: wait for a write to the synth to
+    /// finish, and ask first if the list has unsaved changes.
     fn close_request(&mut self, ctx: &egui::Context) {
-        if !ctx.input(|i| i.viewport().close_requested()) || self.may_close {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        // Stopping now would leave the slots half written.
+        if self.writing {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.close_when_done = true;
+            return;
+        }
+        if self.may_close {
             return;
         }
         if self.file_dirty && !self.dialog.as_ref().is_some_and(Dialog::blocks_menu) {
@@ -342,7 +352,10 @@ impl App {
                         egui::Label::new(style::muted(format!("{}/{}", progress.done, progress.total), &p).size(13.0)),
                     );
                 }
-                let label = progress.map_or(format!("{busy}…"), |pr| pr.label);
+                let mut label = progress.map_or(format!("{busy}…"), |pr| pr.label);
+                if self.close_when_done {
+                    label = format!("Closing when this is finished. {label}");
+                }
                 let cancel_width = if self.cancellable { 80.0 } else { 0.0 };
                 let width = (ui.available_width() - right_width - cancel_width).max(40.0);
                 left_label(ui, width, small(&label));
