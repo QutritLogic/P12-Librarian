@@ -39,6 +39,10 @@ pub struct Play {
     out: Option<Out>,
     app: Held,
     keyboard: Held,
+    /// Notes let go from now on keep sounding.
+    hold: bool,
+    /// The notes Hold keeps sounding, which nothing holds, and their channels.
+    kept: BTreeMap<u8, u8>,
     /// Where the pitch bend and mod wheel were last put, by either.
     bend: u16,
     wheel: u8,
@@ -50,6 +54,8 @@ impl Default for Play {
             out: None,
             app: Held::default(),
             keyboard: Held::default(),
+            hold: false,
+            kept: BTreeMap::new(),
             bend: CENTRE,
             wheel: 0,
         }
@@ -64,15 +70,39 @@ impl Play {
 
     /// Lets everything go, and sends nothing more.
     pub fn disconnect(&mut self) {
-        self.release(Source::App);
-        self.release(Source::Keyboard);
+        self.stop();
         self.out = None;
     }
 
-    /// The notes being held.
+    /// Lets go of everything, Hold included.
+    pub fn stop(&mut self) {
+        self.release(Source::App);
+        self.release(Source::Keyboard);
+        self.set_hold(false);
+    }
+
+    /// Turning Hold off lets go of what it has kept sounding.
+    pub fn set_hold(&mut self, on: bool) {
+        self.hold = on;
+        if on {
+            return;
+        }
+        let kept = std::mem::take(&mut self.kept);
+        if let Some(out) = &mut self.out {
+            for (note, channel) in kept {
+                out(&[0x80 | channel, note, 0]);
+            }
+        }
+    }
+
+    pub fn holding(&self) -> bool {
+        self.hold
+    }
+
+    /// The notes sounding: those held, and those Hold keeps.
     pub fn notes(&self) -> BTreeSet<u8> {
         let held = self.app.notes.keys().chain(self.keyboard.notes.keys());
-        held.copied().collect()
+        held.chain(self.kept.keys()).copied().collect()
     }
 
     /// Where the pitch bend (0-16383) and the mod wheel (0-127) are.
@@ -83,6 +113,11 @@ impl Play {
     /// Passes a message on to the synth on `channel` (1-16), if it is one to
     /// play with. Nothing is held while not connected.
     pub fn send(&mut self, source: Source, message: &[u8], channel: u8) {
+        self.pass(source, message, channel, self.hold);
+    }
+
+    /// As `send`; a note let go is kept sounding if `keep`.
+    fn pass(&mut self, source: Source, message: &[u8], channel: u8, keep: bool) {
         let Some(mut message) = channel::playable(message, channel) else {
             return;
         };
@@ -97,6 +132,10 @@ impl Play {
         let away = |is_away: bool| is_away.then_some(on);
         match message[0] & 0xF0 {
             0x90 if message[2] > 0 => {
+                // Struck again: let go first, or it takes another voice.
+                if let Some(was) = self.kept.remove(&message[1]) {
+                    out(&[0x80 | was, message[1], 0]);
+                }
                 held.notes.insert(message[1], on);
             }
             0x80 | 0x90 => {
@@ -105,7 +144,13 @@ impl Play {
                     if other.notes.contains_key(&message[1]) {
                         return;
                     }
+                    if keep {
+                        self.kept.insert(message[1], was);
+                        return;
+                    }
                     message[0] = (message[0] & 0xF0) | was;
+                } else if self.kept.contains_key(&message[1]) {
+                    return;
                 }
             }
             0xB0 if message[1] == 64 => held.sustain = away(message[2] >= 64),
@@ -123,7 +168,7 @@ impl Play {
         out(&message);
     }
 
-    /// Lets go of what `source` holds.
+    /// Lets go of what `source` holds, without Hold keeping any of it.
     pub fn release(&mut self, source: Source) {
         let held = match source {
             Source::App => &self.app,
@@ -133,20 +178,20 @@ impl Play {
         let (sustain, bend) = (held.sustain, held.bend);
         let (wheel, pressure) = (held.wheel, held.pressure);
         for (note, on) in notes {
-            self.send(source, &[0x80, note, 0], on + 1);
+            self.pass(source, &[0x80, note, 0], on + 1, false);
         }
         if let Some(on) = sustain {
-            self.send(source, &[0xB0, 64, 0], on + 1);
+            self.pass(source, &[0xB0, 64, 0], on + 1, false);
         }
         if let Some(on) = bend {
-            self.send(source, &[0xE0, 0, 64], on + 1);
+            self.pass(source, &[0xE0, 0, 64], on + 1, false);
         }
         // Left up, it would go on changing the sound with nothing to show it.
         if let Some(on) = wheel {
-            self.send(source, &[0xB0, 1, 0], on + 1);
+            self.pass(source, &[0xB0, 1, 0], on + 1, false);
         }
         if let Some(on) = pressure {
-            self.send(source, &[0xD0, 0], on + 1);
+            self.pass(source, &[0xD0, 0], on + 1, false);
         }
     }
 }
@@ -216,6 +261,46 @@ mod tests {
         assert_eq!(play.wheels(), (CENTRE, 0));
         play.release(Source::Keyboard);
         assert!(sent().is_empty());
+    }
+
+    #[test]
+    fn hold_keeps_notes_sounding_until_turned_off() {
+        let (mut play, sent) = connected();
+        play.set_hold(true);
+        play.send(Source::App, &[0x90, 60, 100], 1);
+        play.send(Source::Keyboard, &[0x90, 64, 100], 1);
+        sent();
+        play.send(Source::App, &[0x80, 60, 0], 1);
+        play.send(Source::Keyboard, &[0x80, 64, 0], 1);
+        // Nor does a second Note Off end them.
+        play.send(Source::Keyboard, &[0x80, 64, 0], 1);
+        assert!(sent().is_empty());
+        assert_eq!(play.notes().len(), 2);
+        // Struck again, a note is let go first.
+        play.send(Source::App, &[0x90, 60, 90], 1);
+        assert_eq!(sent(), [[0x80, 60, 0], [0x90, 60, 90]]);
+        play.send(Source::App, &[0x80, 60, 0], 1);
+        // Unplugging a keyboard doesn't end what was held before.
+        play.release(Source::Keyboard);
+        assert!(sent().is_empty());
+        play.set_hold(false);
+        assert_eq!(sent(), [[0x80, 60, 0], [0x80, 64, 0]]);
+        assert!(play.notes().is_empty());
+    }
+
+    #[test]
+    fn unplugging_and_disconnecting_with_hold_on_leave_nothing() {
+        let (mut play, sent) = connected();
+        play.set_hold(true);
+        // Still down as the keyboard goes: let go, not kept.
+        play.send(Source::Keyboard, &[0x90, 60, 100], 1);
+        play.release(Source::Keyboard);
+        assert_eq!(sent(), [[0x90, 60, 100], [0x80, 60, 0]]);
+        play.send(Source::App, &[0x90, 62, 100], 1);
+        play.send(Source::App, &[0x80, 62, 0], 1);
+        play.disconnect();
+        assert_eq!(sent(), [[0x90, 62, 100], [0x80, 62, 0]]);
+        assert!(!play.holding() && play.notes().is_empty());
     }
 
     #[test]

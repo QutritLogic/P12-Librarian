@@ -574,9 +574,16 @@ impl Backend {
 
     /// Lets go of everything being played, as when the app closes.
     pub fn stop_playing(&self) {
-        let mut play = lock(&self.play);
-        play.release(Source::App);
-        play.release(Source::Keyboard);
+        lock(&self.play).stop();
+    }
+
+    /// Whether notes let go keep sounding.
+    pub fn holding(&self) -> bool {
+        lock(&self.play).holding()
+    }
+
+    pub fn set_hold(&self, on: bool) {
+        lock(&self.play).set_hold(on);
     }
 
     /// Passes what the MIDI input named `port` plays through to the synth, in

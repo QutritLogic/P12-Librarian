@@ -17,7 +17,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 ### Added
 
 - A keyboard panel (Ctrl+K) to play the synth with the mouse or the computer's keys, with
-  pitch bend and mod wheel sliders. A MIDI keyboard plugged into the computer can be passed
+  pitch bend and mod wheel sliders, and Hold to keep notes sounding. A MIDI keyboard plugged into the computer can be passed
   through to the synth; SysEx, program changes and NRPN from it are left out.
 - `p12 set` changes sound parameters of the program being edited on the synth, such as
   `p12 set osc1.shape=saw lpf.frequency=80`, on Layer A or B, without storing anything.

@@ -129,6 +129,10 @@ pub fn computer_keys(ctx: &egui::Context, app: &mut App) {
     // Their release isn't told to a window that has lost the focus.
     if !shown || !ctx.input(|i| i.focused) {
         lift_all(app);
+        // Hidden, nothing would show what Hold keeps sounding, or stop it.
+        if !shown {
+            app.backend.set_hold(false);
+        }
         return;
     }
     // Not while typing somewhere, nor over a dialog or menu.
@@ -251,6 +255,19 @@ fn controls(ui: &mut Ui, app: &mut App, p: &Palette) {
             .on_hover_text("How hard these keys are played (C and V)");
         if velocity != app.settings.keyboard_velocity {
             app.update_settings(|s| s.keyboard_velocity = velocity);
+        }
+
+        ui.add_space(8.0);
+        let on = app.backend.holding();
+        let tip = "Notes let go keep sounding until Hold is turned off.\n\
+                   This is the app's own, not the synth's Hold button";
+        let button = style::toggle(RichText::new("Hold"), on, p);
+        if ui
+            .add_enabled(app.connected, button)
+            .on_hover_text(tip)
+            .clicked()
+        {
+            app.backend.set_hold(!on);
         }
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

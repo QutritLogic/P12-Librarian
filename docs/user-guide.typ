@@ -948,6 +948,9 @@ both pages, and hides it again. So does the × on the panel.
   #key("V") change the velocity. While the panel is shown, these keys play instead of their other shortcuts.
 - #ui[PW] bends the pitch and springs back when let go. #ui[MW] is the mod wheel, which stays where it is left.
   Both follow a keyboard passed through.
+- #ui[Hold] keeps notes sounding after their keys are let go, from the panel, the computer's keys or a keyboard
+  passed through, until it is turned off again. Hiding the panel turns it off. It is the app's own: it is separate
+  from the synth's Hold button, and doesn't hold notes played on the synth's keys.
 - #ui[Input] passes a MIDI keyboard or controller plugged into the computer through to the synth, on the synth's
   MIDI channel: notes, pressure, pitch bend and controllers such as the mod wheel and sustain pedal. It stays on
   while the panel is hidden, and picks the keyboard up again when it is plugged back in. SysEx, program changes,
