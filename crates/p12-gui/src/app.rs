@@ -1374,8 +1374,8 @@ impl App {
             b.save_syx_split(&ids, &dir)?;
             Ok(Box::new(move |app: &mut App| {
                 app.info(format!(
-                    "Saved {} .syx files to {}",
-                    ids.len(),
+                    "Saved {} to {}",
+                    plan::count(ids.len(), ".syx file", ".syx files"),
                     dir.display()
                 ))
             }))
@@ -1430,7 +1430,7 @@ impl App {
         self.run("Adding", false, move |b| {
             let result = b.add_syx(&path)?;
             Ok(Box::new(move |app: &mut App| {
-                let count = result.patches.len();
+                let count = plan::count(result.patches.len(), "patch", "patches");
                 app.file_patches.extend(result.patches);
                 app.file_dirty = true;
                 let name = path
@@ -1438,7 +1438,7 @@ impl App {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 app.info(format!(
-                    "Added {count} patches from {name} to the list. Not saved yet."
+                    "Added {count} from {name} to the list. Not saved yet."
                 ));
             }))
         });
@@ -1590,16 +1590,21 @@ impl App {
             Ok(Box::new(move |app: &mut App| match result {
                 Ok(opened) => {
                     app.file_path = Some(path.clone());
-                    let count = opened.patches.len();
+                    let count = plan::count(opened.patches.len(), "patch", "patches");
                     app.file_patches = opened.patches;
                     app.file_table.clear_selection();
                     app.file_dirty = false;
                     let skipped = if opened.skipped > 0 {
-                        format!(" ({} other SysEx messages skipped)", opened.skipped)
+                        let messages = plan::count(
+                            opened.skipped,
+                            "other SysEx message",
+                            "other SysEx messages",
+                        );
+                        format!(" ({messages} skipped)")
                     } else {
                         String::new()
                     };
-                    app.info(format!("Opened {count} patches{skipped}."));
+                    app.info(format!("Opened {count}{skipped}."));
                     if !plan::is_restore_point(&path) {
                         app.update_settings(|s| settings::remember_file(s, &path));
                     }

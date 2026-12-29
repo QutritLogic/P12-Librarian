@@ -23,6 +23,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - `p12 list` piped into a program that stops reading, such as `head`, no longer crashes.
 - Confirming a dialog while another job runs no longer closes it and does nothing. The button
   waits until the job has finished.
+- Messages about one thing use the singular: “Opened 1 patch”, not “Opened 1 patches”.
 
 ## [2.2.1] - 2026-12-29
 

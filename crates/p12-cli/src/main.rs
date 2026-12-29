@@ -279,7 +279,12 @@ fn backup(
             .collect();
         write_syx(&output, &messages)?;
     }
-    println!("Saved {} programs to {}", select.len(), output.display());
+    let noun = if select.len() == 1 {
+        "program"
+    } else {
+        "programs"
+    };
+    println!("Saved {} {noun} to {}", select.len(), output.display());
     Ok(())
 }
 
@@ -443,10 +448,10 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
     let mut backup = None;
     let current = match options.backup_dir {
         Some(dir) => {
-            eprintln!(
-                "Backing up the {} slots that will be overwritten...",
-                targets.len()
-            );
+            match targets.len() {
+                1 => eprintln!("Backing up the slot that will be overwritten..."),
+                n => eprintln!("Backing up the {n} slots that will be overwritten..."),
+            }
             let current = fetch_all(synth, &targets)?;
             let path = unused_path(dir, &format!("before-send-{}", timestamp()), ".syx");
             let messages: Vec<_> = current
