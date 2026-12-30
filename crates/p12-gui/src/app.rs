@@ -25,6 +25,11 @@ use crate::tags::{self, Change, Tags};
 use crate::themes::{self, FileTheme, Palette};
 
 /// The window's size at 100% zoom when the app starts, and the smallest it can be.
+/// How often, and how far apart, connecting is tried again after the synth
+/// comes back and doesn't answer.
+const RETRIES: u8 = 4;
+const RETRY_AFTER: Duration = Duration::from_secs(3);
+
 pub const WINDOW_SIZE: egui::Vec2 = egui::vec2(1280.0, 820.0);
 pub const MIN_WINDOW_SIZE: egui::Vec2 = egui::vec2(960.0, 600.0);
 
@@ -123,6 +128,8 @@ pub struct App {
     next_port_check: Instant,
     /// A freshly plugged-in synth may need a moment before it answers.
     connect_at: Option<Instant>,
+    /// Further attempts to connect if the synth that came back doesn't answer.
+    retries_left: u8,
 
     /// What the keyboard panel holds down.
     pub keyboard: keyboard::State,
@@ -181,6 +188,13 @@ impl Drop for App {
     }
 }
 
+/// Brings the window up, when it stayed open for something that has to be seen.
+/// Wayland lets an app do no such thing.
+pub fn show_window(ctx: &egui::Context) {
+    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+}
+
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = cc.egui_ctx.clone();
@@ -228,6 +242,7 @@ impl App {
             keyboard: keyboard::State::default(),
             listening: None,
             keyboard_error: None,
+            retries_left: 0,
             synth_patches: BTreeMap::new(),
             bank: "U1",
             synth_table: TableState::default(),
@@ -267,9 +282,9 @@ impl App {
 
     // ───────────────────────────── Frame upkeep ─────────────────────────────
 
-    /// Picks up finished jobs, theme file changes and port changes; keeps the
-    /// look in step with the settings.
-    pub fn tick(&mut self, ctx: &egui::Context) {
+    /// Picks up a finished job. For `App::logic`, so that it also happens while
+    /// the window is hidden: a quit may be waiting for it.
+    pub fn finish_job(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.job
             && let Some(result) = match rx.try_recv() {
                 Ok(result) => Some(result),
@@ -288,13 +303,24 @@ impl App {
                 Ok(apply) => apply(self),
                 Err(e) => self.error(e),
             }
-            // Stay open if it failed, so that the message can be read.
-            if std::mem::take(&mut self.close_when_done)
-                && !self.status.as_ref().is_some_and(|s| s.error)
-            {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            if std::mem::take(&mut self.close_when_done) {
+                // Stay open if it failed, so that the message can be read.
+                if self.status.as_ref().is_some_and(|s| s.error) {
+                    show_window(ctx);
+                } else {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         }
+        // Nothing else asks for another look while the window is hidden.
+        if self.job.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
+    /// Picks up theme file changes and port changes; keeps the look in step
+    /// with the settings.
+    pub fn tick(&mut self, ctx: &egui::Context) {
         if self.themes_changed.swap(false, Ordering::Relaxed) {
             self.reload_themes();
         }
@@ -329,11 +355,12 @@ impl App {
         } else {
             self.fit_window(ctx);
         }
-        if let Some(at) = self.connect_at
-            && Instant::now() >= at
-        {
-            self.connect_at = None;
-            if !self.connected && self.busy.is_none() {
+        // An attempt that falls due while something else runs waits for it.
+        if let Some(at) = self.connect_at {
+            if self.connected || !self.auto_connect {
+                self.connect_at = None;
+            } else if Instant::now() >= at && self.busy.is_none() {
+                self.connect_at = None;
                 self.connect(true);
             }
         }
@@ -561,24 +588,35 @@ impl App {
             return;
         };
         self.connected = false;
+        self.connect_at = None;
         let names = (
             self.ports.inputs.get(input).cloned().unwrap_or_default(),
             self.ports.outputs.get(output).cloned().unwrap_or_default(),
         );
         self.run("Connecting", false, move |b| {
-            let version = b.connect(input, output)?;
-            Ok(Box::new(move |app: &mut App| {
-                app.controls.forget();
-                app.os_version = version;
-                app.connected = true;
-                app.auditioned = None;
-                app.auto_connect = true;
-                app.connected_ports = Some(names);
-                app.info(if quiet {
-                    "The Prophet 12 is back; connected again."
-                } else {
-                    "Connected to the Prophet 12."
-                });
+            let result = b.connect(input, output);
+            Ok(Box::new(move |app: &mut App| match result {
+                Ok(version) => {
+                    app.controls.forget();
+                    app.os_version = version;
+                    app.connected = true;
+                    app.auditioned = None;
+                    app.auto_connect = true;
+                    app.connected_ports = Some(names);
+                    app.info(if quiet {
+                        "The Prophet 12 is back; connected again."
+                    } else {
+                        "Connected to the Prophet 12."
+                    });
+                }
+                Err(e) => {
+                    app.error(e);
+                    // Just switched on, it may not answer yet.
+                    if quiet && app.retries_left > 0 {
+                        app.retries_left -= 1;
+                        app.connect_at = Some(Instant::now() + RETRY_AFTER);
+                    }
+                }
             }))
         });
     }
@@ -660,7 +698,10 @@ impl App {
             && is_p12(self.input.and_then(|i| self.ports.inputs.get(i)))
             && is_p12(self.output.and_then(|i| self.ports.outputs.get(i)))
         {
+            self.retries_left = RETRIES;
             self.connect_at = Some(Instant::now() + Duration::from_millis(1500));
+        } else {
+            self.connect_at = None;
         }
     }
 
@@ -1454,8 +1495,8 @@ impl App {
             b.save_syx_split(&ids, &dir)?;
             Ok(Box::new(move |app: &mut App| {
                 app.info(format!(
-                    "Saved {} .syx files to {}",
-                    ids.len(),
+                    "Saved {} to {}",
+                    plan::count(ids.len(), ".syx file", ".syx files"),
                     dir.display()
                 ))
             }))
@@ -1511,7 +1552,7 @@ impl App {
         self.run("Adding", false, move |b| {
             let result = b.add_syx(&path)?;
             Ok(Box::new(move |app: &mut App| {
-                let count = result.patches.len();
+                let count = plan::count(result.patches.len(), "patch", "patches");
                 app.file_patches.extend(result.patches);
                 app.file_dirty = true;
                 app.page = Page::Patches;
@@ -1520,7 +1561,7 @@ impl App {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
                 app.info(format!(
-                    "Added {count} patches from {name} to the list. Not saved yet."
+                    "Added {count} from {name} to the list. Not saved yet."
                 ));
             }))
         });
@@ -1672,17 +1713,22 @@ impl App {
             Ok(Box::new(move |app: &mut App| match result {
                 Ok(opened) => {
                     app.file_path = Some(path.clone());
-                    let count = opened.patches.len();
+                    let count = plan::count(opened.patches.len(), "patch", "patches");
                     app.file_patches = opened.patches;
                     app.file_table.clear_selection();
                     app.file_dirty = false;
                     app.page = Page::Patches;
                     let skipped = if opened.skipped > 0 {
-                        format!(" ({} other SysEx messages skipped)", opened.skipped)
+                        let messages = plan::count(
+                            opened.skipped,
+                            "other SysEx message",
+                            "other SysEx messages",
+                        );
+                        format!(" ({messages} skipped)")
                     } else {
                         String::new()
                     };
-                    app.info(format!("Opened {count} patches{skipped}."));
+                    app.info(format!("Opened {count}{skipped}."));
                     if !plan::is_restore_point(&path) {
                         app.update_settings(|s| settings::remember_file(s, &path));
                     }
@@ -1701,6 +1747,10 @@ impl App {
 
     pub fn audition(&mut self, patch: Option<Patch>) {
         let Some(patch) = patch else { return };
+        // `run` would drop the job, so the Controls page must not be reset for it.
+        if self.busy.is_some() {
+            return;
+        }
         let settings = self.settings.audition;
         self.controls.replaced();
         self.run("Auditioning", false, move |b| {
