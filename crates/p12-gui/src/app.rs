@@ -2050,7 +2050,44 @@ impl App {
                 self.backend.select_program(target);
             }
             Replace::Audition(patch) => self.audition_now(patch),
+            Replace::Initialize => self.initialize_now(),
         }
+    }
+
+    /// Starts a new sound from the synth's Basic Patch, after asking if that
+    /// would lose changes. Nothing is stored.
+    pub fn initialize_sound(&mut self) {
+        self.replace_sound(Replace::Initialize);
+    }
+
+    fn initialize_now(&mut self) {
+        if !self.connected || self.busy.is_some() {
+            return;
+        }
+        // The first time, the Basic Patch has to be read from the synth.
+        if !matches!(Backend::has_init_template(), Ok(true)) {
+            self.dialog = Some(Dialog::init(Vec::new()));
+            return;
+        }
+        let unsaved = self.controls.unsaved();
+        self.controls.set_aside();
+        self.keep_lost(false);
+        self.run("Initializing", false, move |b| {
+            let sent = b.init_sound();
+            Ok(Box::new(move |app: &mut App| {
+                if let Err(e) = sent {
+                    if unsaved {
+                        app.controls.mark_unsaved();
+                    }
+                    app.error(e);
+                    return;
+                }
+                app.controls.replaced();
+                app.auditioned = None;
+                app.brought_back = None;
+                app.info("Initialized the sound in the edit buffer. Nothing was stored.");
+            }))
+        });
     }
 
     fn audition_now(&mut self, patch: Patch) {

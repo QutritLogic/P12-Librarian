@@ -246,6 +246,8 @@ struct Drawer {
     height: f32,
     /// The tab they were last drawn over.
     section: Option<Section>,
+    /// They were still sliding or changing height when last drawn.
+    moving: bool,
 }
 
 impl Controls {
@@ -797,6 +799,13 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
     } else {
         0.0
     };
+    // Over the tab with the knobs, the page follows as this takes room from it,
+    // so that their panel isn't left behind the picture.
+    let moving = !same_tab || open < 1.0 || full != measured;
+    if !knobs && (moving || controls.drawer.moving) {
+        controls.reveal = true;
+    }
+    controls.drawer.moving = moving;
     let before = controls.drawn.knobs.len();
     egui::Panel::bottom("opened")
         .frame(egui::Frame::NONE)
@@ -843,6 +852,7 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
             controls.drawn.settings = Some(space.with_max_y(bottom));
         });
     if controls.drawer.height != measured {
+        controls.drawer.moving = true;
         ui.ctx().request_repaint();
     }
     // No cables to knobs not yet slid into sight.

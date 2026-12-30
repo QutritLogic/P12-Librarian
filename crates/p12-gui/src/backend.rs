@@ -1379,11 +1379,23 @@ impl Backend {
         Ok(program.name())
     }
 
+    /// The init template under the name initialized sounds and slots get.
+    fn init_sound_template() -> CmdResult<Program> {
+        let mut template = load_init_template()?.ok_or("No init template has been captured yet")?;
+        template.set_name(INIT_NAME).str_err()?;
+        Ok(template)
+    }
+
+    /// Starts a new sound: puts the init template in the edit buffer. Nothing
+    /// is stored on the synth.
+    pub fn init_sound(&self) -> CmdResult<()> {
+        self.load_sound(&Self::init_sound_template()?, None)
+    }
+
     /// Writes the init template, named "Init Patch", to User slots, with backup
     /// and verification.
     pub fn init_programs(&self, locations: &[String]) -> CmdResult<WriteReport> {
-        let mut template = load_init_template()?.ok_or("No init template has been captured yet")?;
-        template.set_name(INIT_NAME).str_err()?;
+        let template = Self::init_sound_template()?;
         let mut targets = BTreeSet::new();
         for location in locations {
             let target: Location = location.parse().str_err()?;
