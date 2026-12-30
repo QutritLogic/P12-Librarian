@@ -241,7 +241,7 @@ pub fn show(
                 }
                 (text, p.text)
             }
-            None => ("Drag the points.".into(), p.muted),
+            None => (String::new(), p.muted),
         };
         let corner = rect.min + Vec2::new(8.0, 5.0);
         painter.text(
