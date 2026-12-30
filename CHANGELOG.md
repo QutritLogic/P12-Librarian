@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Fixed
+
+- On the Envelopes tab, an envelope's knobs are no longer left behind its picture, which opens
+  above the source bar.
+
 ### Added
 
 - A macOS disk image for Intel and Apple-chip Macs, added to the 3.0.0 release. It isn't signed
