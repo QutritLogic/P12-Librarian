@@ -92,6 +92,8 @@ struct Reports {
     /// Programs read from their slots by `read_slot`.
     slots: Vec<(Location, Program)>,
     changes: Vec<nrpn::Change>,
+    /// Those made before the sound was replaced.
+    before: Vec<nrpn::Change>,
 }
 
 /// Another program took over the edit buffer: `selected` on the synth's panel,
@@ -99,12 +101,16 @@ struct Reports {
 fn sound_replaced(outbox: &Mutex<Outbox>, reports: &Mutex<Reports>, selected: Option<Location>) {
     lock(outbox).clear();
     let mut reports = lock(reports);
+    // What was changed just before belongs to the sound being replaced.
+    let changes = std::mem::take(&mut reports.changes);
+    if !reports.replaced {
+        reports.before = changes;
+    }
     reports.selected = selected;
     reports.replaced = true;
     reports.generation += 1;
     reports.sound = None;
     reports.polled = None;
-    reports.changes.clear();
 }
 
 /// Parameter changes to send: only the latest value of each.
@@ -358,6 +364,58 @@ pub struct RestorePoint {
 pub struct RestoreSlot {
     pub location: String,
     pub name: String,
+}
+
+/// The folder in the backup folder for copies of sounds replaced unsaved.
+const RECOVERED_DIR: &str = "Recovered sounds";
+/// How many of them are kept.
+const RECOVERED_KEPT: usize = 10;
+
+/// Saves a copy of a sound that was replaced before it was stored.
+pub fn keep_recovered(program: &Program) -> CmdResult<()> {
+    keep_in(
+        &paths::backup_dir()?.join(RECOVERED_DIR),
+        program,
+        &timestamp(),
+    )
+}
+
+/// `keep_recovered` in `dir`, removing all but the newest copies there.
+fn keep_in(dir: &Path, program: &Program, stamp: &str) -> CmdResult<()> {
+    let name = syx::file_name(None, program);
+    let name = name.strip_prefix("edit ").unwrap_or(&name);
+    let message = Message::EditBufferDump(program.clone());
+    let data = syx::encode([&message]);
+    let path = split_path(dir, &format!("{stamp} {name}"), &data, &BTreeSet::new());
+    write_syx(&path, &[message])?;
+
+    let entries = fs::read_dir(dir).map_err(|e| format!("Reading {}: {e}", dir.display()))?;
+    let mut copies: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(is_copy)
+        })
+        .collect();
+    copies.sort();
+    for old in copies.iter().rev().skip(RECOVERED_KEPT) {
+        fs::remove_file(old).map_err(|e| format!("Deleting {}: {e}", old.display()))?;
+    }
+    Ok(())
+}
+
+/// Whether a file is named as `keep_in` names them, `YYYYMMDD-HHMMSS ….syx`,
+/// so nothing else put in the folder is removed.
+fn is_copy(name: &str) -> bool {
+    let stamped = name.len() > 16
+        && name.bytes().take(16).enumerate().all(|(i, b)| match i {
+            8 => b == b'-',
+            15 => b == b' ',
+            _ => b.is_ascii_digit(),
+        });
+    stamped && name.ends_with(".syx")
 }
 
 /// Programs read from a .syx file, with their slots (None for an edit buffer dump).
@@ -681,11 +739,13 @@ impl Backend {
         lock(&self.reports).selected.take()
     }
 
-    /// Whether another program took over the edit buffer, and the parameters
-    /// changed on the synth, since this was last asked.
-    pub fn take_changes(&self) -> (bool, Vec<nrpn::Change>) {
+    /// The parameter changes made on the synth since this was last asked, and
+    /// whether the sound was replaced. The first are those made before that,
+    /// to the sound that was there; the last are to the one there now.
+    pub fn take_changes(&self) -> (Vec<nrpn::Change>, bool, Vec<nrpn::Change>) {
         let mut reports = lock(&self.reports);
         (
+            std::mem::take(&mut reports.before),
             std::mem::take(&mut reports.replaced),
             std::mem::take(&mut reports.changes),
         )
@@ -1013,6 +1073,13 @@ impl Backend {
             });
         }
         Ok(())
+    }
+
+    /// Puts a sound in the edit buffer; nothing is stored on the synth.
+    pub fn load_sound(&self, program: &Program) -> CmdResult<()> {
+        // Changes still waiting were for the sound being replaced.
+        lock(&self.outbox).clear();
+        self.with_synth(|synth| synth.send_edit_buffer(program).str_err())
     }
 
     /// The one way programs get stored on the synth: reads the current contents
@@ -1609,6 +1676,27 @@ mod tests {
         list.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn only_the_newest_recovered_sounds_are_kept() {
+        let dir = std::env::temp_dir().join(format!("p12-recovered-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("my own.syx"), "").unwrap();
+        let program = Program::from_bytes(&[0; 1024]).unwrap();
+        for second in 10..22 {
+            keep_in(&dir, &program, &format!("20261230-1200{second}")).unwrap();
+        }
+        let mut names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names.len(), RECOVERED_KEPT + 1);
+        assert!(names[0].starts_with("20261230-120012"));
+        assert_eq!(names.last().unwrap(), "my own.syx");
     }
 
     #[test]

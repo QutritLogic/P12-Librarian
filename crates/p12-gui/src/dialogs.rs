@@ -1124,7 +1124,7 @@ fn replace_sound(ctx: &egui::Context, app: &mut App, then: &Replace, generation:
     };
     let text = format!(
         "The sound being edited on the synth has changes that aren't saved. {what} replaces \
-         it, and the changes can't be brought back."
+         it. A copy is kept that you can bring back."
     );
     let wait = waiting(app);
     // Saving needs the sound, which may still be on its way.
@@ -1152,7 +1152,9 @@ fn replace_sound(ctx: &egui::Context, app: &mut App, then: &Replace, generation:
                 )
                 .clicked();
                 let discard = egui::Button::new("Continue without saving");
-                let tip = wait.as_deref().unwrap_or("The changes are lost");
+                let tip = wait
+                    .as_deref()
+                    .unwrap_or("A copy is kept, which you can bring back");
                 go_on = add_button(ui, wait.is_none(), discard, tip).clicked();
                 cancel = ui
                     .button("Cancel")

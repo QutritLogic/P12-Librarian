@@ -225,6 +225,10 @@ pub struct Controls {
     saved: Option<Saved>,
     /// Changed on the synth with nothing to compare with yet.
     turned: bool,
+    /// The sound as last read, which a copy of it starts from.
+    base: Option<Program>,
+    /// Copies of sounds replaced with changes unsaved, for `take_lost`.
+    lost: Vec<Program>,
 }
 
 /// The values and patterns of a sound.
@@ -262,6 +266,7 @@ impl Controls {
     }
 
     fn drop_sound(&mut self) {
+        self.set_aside();
         self.values.retain(|&n, _| n >= global::NRPN);
         self.name = None;
         self.name_b.clear();
@@ -273,13 +278,53 @@ impl Controls {
         self.pinned = None;
         self.disabled.clear();
         self.history.forget_sound();
-        self.let_go();
     }
 
-    /// Changes to the sound are not to be asked about: it is being replaced.
-    pub fn let_go(&mut self) {
+    /// The sound is being replaced: keeps a copy of it for `take_lost` if
+    /// that would lose changes, and stops asking about them.
+    pub fn set_aside(&mut self) {
+        if self.unsaved()
+            && let Some(copy) = self.copy()
+        {
+            self.lost.push(copy);
+        }
+        self.base = None;
         self.saved = None;
         self.turned = false;
+    }
+
+    /// The copies kept since this was last asked.
+    pub fn take_lost(&mut self) -> Vec<Program> {
+        std::mem::take(&mut self.lost)
+    }
+
+    /// The sound being edited as it is now, if it has been read: as read,
+    /// with the changes made since.
+    fn copy(&self) -> Option<Program> {
+        let base = self.base.as_ref()?;
+        let mut copy = base.clone();
+        for (&number, &value) in self.values.iter().filter(|&(&n, _)| n < global::NRPN) {
+            // Only what differs: setting a shared parameter sets both layers.
+            if base.value(number) != Some(value) {
+                copy.set_value(number, value);
+            }
+        }
+        for (layer, pattern) in [Layer::A, Layer::B]
+            .into_iter()
+            .zip(self.pattern.patterns())
+        {
+            if let Some(pattern) = pattern
+                && base.arp_pattern(layer) != *pattern
+            {
+                copy.set_arp_pattern(layer, pattern);
+            }
+        }
+        Some(copy)
+    }
+
+    /// The sound isn't stored anywhere.
+    pub fn mark_unsaved(&mut self) {
+        self.turned = true;
     }
 
     fn sound_values(&self) -> HashMap<u16, i16> {
@@ -323,7 +368,7 @@ impl Controls {
         self.pinned = None;
         self.disabled.clear();
         self.history.forget_sound();
-        self.let_go();
+        self.set_aside();
     }
 
     /// The sound couldn't be read.
@@ -432,6 +477,7 @@ impl Controls {
         if self.saved.is_none() {
             self.saved = Some(self.snapshot());
         }
+        self.base = Some(sound.clone());
     }
 
     /// How the two layers share the keyboard, if not as usual.
@@ -447,16 +493,18 @@ impl Controls {
     /// Takes in the sound as read again while the page is shown. What the
     /// synth changed without saying so is brought up to date; if that is much
     /// of it, or the name, it is another sound, such as a basic patch.
-    pub fn polled(&mut self, sound: &Program) {
+    /// Returns whether it was another sound.
+    pub fn polled(&mut self, sound: &Program) -> bool {
         if self.stale || self.name.is_none() {
-            return;
+            return false;
         }
         let changed: BTreeSet<u16> = param::parameters()
             .iter()
             .flat_map(|p| [Layer::A, Layer::B].map(|layer| p.number_in(layer)))
             .filter(|&n| !self.held(n) && sound.value(n) != self.values.get(&n).copied())
             .collect();
-        if changed.len() > ANOTHER || self.name.as_deref() != Some(&sound.name()) {
+        let another = changed.len() > ANOTHER || self.name.as_deref() != Some(&sound.name());
+        if another {
             self.replaced();
             // Nothing more to ask for.
             self.asked = true;
@@ -464,6 +512,7 @@ impl Controls {
             self.changed_on_synth(|n| changed.contains(&n));
         }
         self.load(sound);
+        another
     }
 
     /// A modulation changed on the synth isn't the one disabled here.
@@ -1543,6 +1592,28 @@ mod tests {
         controls.received(turn(50));
         controls.load(&sound(50));
         assert!(controls.unsaved());
+    }
+
+    #[test]
+    fn a_sound_replaced_unsaved_leaves_a_copy() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls::default();
+        let mut sent = Vec::new();
+        controls.load(&sound(20));
+        controls.replaced();
+        assert!(controls.take_lost().is_empty());
+
+        controls.load(&sound(30));
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        controls.replaced();
+        // Once, however often it is told.
+        controls.replaced();
+        assert_eq!(controls.take_lost(), [sound(90)]);
+
+        controls.load(&sound(40));
+        change(&mut controls, cutoff, Some(50), &mut sent);
+        controls.forget();
+        assert_eq!(controls.take_lost(), [sound(50)]);
     }
 
     #[test]
