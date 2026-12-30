@@ -2,7 +2,7 @@
 //! opens virtual MIDI ports named "Prophet 12 Simulator" and answers the
 //! app's SysEx like the real synth: Device Inquiry, program and edit buffer
 //! requests, the Global parameters, and program dumps written to the User
-//! banks. Type a slot such as `U2:38`, or `+` or `-`, and Enter to select a
+//! banks. Parameter changes (NRPN) are printed. Type a slot such as `U2:38`, or `+` or `-`, and Enter to select a
 //! program as from the synth's panel. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
 //! Windows.
 
@@ -16,6 +16,8 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::Parser;
 use p12_core::location::{BANKS, bank_name};
+use p12_core::nrpn;
+use p12_core::param::{self, Layer};
 use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program};
 
@@ -182,11 +184,32 @@ fn select(synth: &mut Synth, location: Location) -> ([u8; 3], [u8; 2]) {
 // ───────────────────────────── Answering the app ─────────────────────────────
 
 /// One byte per Global parameter, as OS 1.4.2.3 sends them (26 bytes). Only
-/// the MIDI channel (index 2) is used by the app: 1.
+/// the MIDI channel (1) and MIDI Param Receive (NRPN) are used.
 fn globals() -> Vec<u8> {
     let mut data = vec![0; 26];
     data[p12_core::sysex::GLOBAL_MIDI_CHANNEL] = 1;
+    data[p12_core::sysex::GLOBAL_PARAM_RECEIVE] = p12_core::sysex::PARAM_RECEIVE_NRPN;
     data
+}
+
+/// What a received parameter change says, e.g. "Layer A lpf.frequency = 80".
+/// The edit buffer keeps its bytes: where parameters are in them isn't known.
+fn change_text(change: nrpn::Change) -> String {
+    let known = param::by_number(change.number)
+        .and_then(|(p, layer)| Some((p, layer, p.from_wire(change.value)?)));
+    match known {
+        Some((p, layer, value)) => {
+            let layer = match layer {
+                Layer::A => "A",
+                Layer::B => "B",
+            };
+            format!("Layer {layer} {} = {}", p.name, p.describe(value))
+        }
+        None => format!(
+            "NRPN {} = {} (not a sound parameter)",
+            change.number, change.value
+        ),
+    }
 }
 
 /// What the synth sends back for one incoming SysEx message, if anything.
@@ -289,6 +312,7 @@ fn run(cli: Cli) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("creating the virtual output port: {e}"))?;
     let (tx, incoming) = mpsc::channel::<Event>();
     let mut assembler = p12_midi::SysexAssembler::new();
+    let mut decoder = nrpn::Decoder::default();
     let mut input = MidiInput::new(&cli.name)?;
     input.ignore(Ignore::None);
     let typed = tx.clone();
@@ -296,7 +320,10 @@ fn run(cli: Cli) -> Result<()> {
         .create_virtual(
             &cli.name,
             move |_, bytes, _| {
-                // Notes from auditioning come as plain MIDI, not SysEx.
+                // Notes from auditioning and parameter changes come as plain MIDI.
+                if let Some(change) = decoder.feed(bytes) {
+                    println!("{}", change_text(change));
+                }
                 match bytes.first().map(|b| b & 0xF0) {
                     Some(0x90) if bytes.get(2).is_some_and(|&v| v > 0) => {
                         println!("Note on {} (channel {})", bytes[1], (bytes[0] & 0x0F) + 1)
@@ -396,6 +423,18 @@ mod tests {
         // As on the synth, there's no stepping past either end of a bank.
         assert_eq!(typed_location(at("U2:99"), "+"), None);
         assert_eq!(typed_location(at("U2:01"), "-"), None);
+    }
+
+    #[test]
+    fn names_parameter_changes() {
+        let change = |number, value| nrpn::Change {
+            channel: 1,
+            number,
+            value,
+        };
+        assert_eq!(change_text(change(602, 80)), "Layer B lpf.frequency = 80");
+        assert_eq!(change_text(change(98, 24)), "Layer A feedback.tuning = 24");
+        assert!(change_text(change(1048, 1)).contains("not a sound parameter"));
     }
 
     #[test]

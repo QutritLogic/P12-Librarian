@@ -187,6 +187,8 @@ p12 edit-buffer -o current.syx              # unsaved edits
 p12 list mine.syx                           # offline listing
 p12 send mine.syx --select U1:05 --audition # try it without storing
 p12 send mine.syx --select U1:05 --to U4:99 --verify
+p12 params lpf                              # parameters `set` takes, with their values
+p12 set osc1.shape=saw lpf.frequency=80     # change the sound being edited (NRPN)
 ```
 
 The port defaults to any port whose name contains "Prophet 12". Use

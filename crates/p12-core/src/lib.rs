@@ -6,7 +6,9 @@
 
 pub mod location;
 pub mod name;
+pub mod nrpn;
 pub mod pack;
+pub mod param;
 pub mod program;
 pub mod sysex;
 pub mod syx;
@@ -41,6 +43,14 @@ pub enum Error {
     Malformed(&'static str),
     #[error("invalid name: {0}")]
     InvalidName(String),
+    #[error("unknown parameter {0:?} (`p12 params` lists them)")]
+    UnknownParameter(String),
+    #[error("{parameter} can't be {value:?} (expected {expected})")]
+    InvalidValue {
+        parameter: String,
+        value: String,
+        expected: String,
+    },
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
