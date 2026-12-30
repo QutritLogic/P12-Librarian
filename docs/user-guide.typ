@@ -562,7 +562,7 @@ from or writes to the synth.
 == Rename
 
 Select one or more patches and click #ui[Rename…], press #key("F2"), or right-click and choose #ui[Rename…].
-Each patch gets an editable name field. Names can be up to 20 characters: letters (upper and lower case),
+Each patch gets an editable name field. A name needs at least one character, and can be up to 20: letters (upper and lower case),
 digits, spaces and most punctuation. The synth can't show #raw("* / : < > ? \\ | ~"), so those are refused and the
 field turns red.
 

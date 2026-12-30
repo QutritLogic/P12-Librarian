@@ -1,5 +1,7 @@
-# Tests and Clippy on Linux, macOS and Windows, for every pull
-# request and every push to main.
+# Tests and Clippy on Linux and Windows for every pull request, and on
+# Linux, macOS and Windows for every push to main. GitHub often has no
+# free macOS runner and cancels the job after 15 minutes, so pull
+# requests don't wait for one.
 name: Checks
 
 on:
@@ -20,7 +22,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        # The only pushes that start this are the ones to main.
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-24.04", "macos-latest", "windows-latest"]' || '["ubuntu-24.04", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

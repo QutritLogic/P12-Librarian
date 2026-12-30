@@ -38,8 +38,8 @@ struct Cli {
     #[arg(long = "out", global = true)]
     out_port: Option<String>,
     /// Seconds to wait for each reply from the synth.
-    #[arg(long, global = true, default_value_t = 2.0)]
-    timeout: f64,
+    #[arg(long, global = true, default_value = "2", value_parser = parse_timeout)]
+    timeout: Duration,
 
     #[command(subcommand)]
     command: Command,
@@ -134,13 +134,23 @@ enum LayerArg {
     B,
 }
 
+/// A wait in seconds: `Duration` can't hold a negative one, and `nan` or 0 is
+/// no wait at all.
+fn parse_timeout(text: &str) -> Result<Duration, String> {
+    text.parse::<f64>()
+        .ok()
+        .filter(|seconds| *seconds > 0.0 && *seconds <= 3600.0)
+        .map(Duration::from_secs_f64)
+        .ok_or_else(|| "give a number of seconds above 0, at most 3600".into())
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let connect = || -> Result<Synth> {
         let input = cli.in_port.as_deref().unwrap_or(&cli.port);
         let output = cli.out_port.as_deref().unwrap_or(&cli.port);
         let mut synth = Synth::connect(input, output)?;
-        synth.timeout = Duration::from_secs_f64(cli.timeout);
+        synth.timeout = cli.timeout;
         Ok(synth)
     };
 
@@ -313,7 +323,12 @@ fn backup(
             .collect();
         write_syx(&output, &messages)?;
     }
-    println!("Saved {} programs to {}", select.len(), output.display());
+    let noun = if select.len() == 1 {
+        "program"
+    } else {
+        "programs"
+    };
+    println!("Saved {} {noun} to {}", select.len(), output.display());
     Ok(())
 }
 
@@ -331,8 +346,21 @@ fn read_entries(path: &Path) -> Result<Vec<Entry>> {
 }
 
 fn list(files: &[PathBuf], layers: bool) -> Result<()> {
+    match write_list(&mut io::stdout().lock(), files, layers) {
+        // Whoever was reading has what they wanted, as with `p12 list … | head`.
+        Err(e)
+            if e.downcast_ref::<io::Error>()
+                .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe) =>
+        {
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+fn write_list(out: &mut impl Write, files: &[PathBuf], layers: bool) -> Result<()> {
     for path in files {
-        println!("{}:", path.display());
+        writeln!(out, "{}:", path.display())?;
         for entry in read_entries(path)? {
             match entry {
                 Entry::Message(message) => {
@@ -340,22 +368,23 @@ fn list(files: &[PathBuf], layers: bool) -> Result<()> {
                         Message::ProgramDump { location, .. } => location.to_string(),
                         Message::EditBufferDump(_) => "edit".to_string(),
                         other => {
-                            println!("  {other:?}");
+                            writeln!(out, "  {other:?}")?;
                             continue;
                         }
                     };
                     let program = message.program().expect("dump messages carry a program");
                     match layers {
-                        true => println!(
+                        true => writeln!(
+                            out,
                             "  {slot:>5}  {:<20}  B: {}",
                             program.name(),
                             program.layer_b_name()
-                        ),
-                        false => println!("  {slot:>5}  {}", program.name()),
+                        )?,
+                        false => writeln!(out, "  {slot:>5}  {}", program.name())?,
                     }
                 }
                 Entry::Unknown { raw, reason } => {
-                    println!("  (skipped {} bytes: {reason})", raw.len())
+                    writeln!(out, "  (skipped {} bytes: {reason})", raw.len())?
                 }
             }
         }
@@ -538,10 +567,10 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
     let mut backup = None;
     let current = match options.backup_dir {
         Some(dir) => {
-            eprintln!(
-                "Backing up the {} slots that will be overwritten...",
-                targets.len()
-            );
+            match targets.len() {
+                1 => eprintln!("Backing up the slot that will be overwritten..."),
+                n => eprintln!("Backing up the {n} slots that will be overwritten..."),
+            }
             let current = fetch_all(synth, &targets)?;
             let path = unused_path(dir, &format!("before-send-{}", timestamp()), ".syx");
             let messages: Vec<_> = current
@@ -668,6 +697,14 @@ mod tests {
             fs::write(path, "").unwrap();
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_timeout_that_is_no_wait_is_refused() {
+        assert_eq!(parse_timeout("0.5"), Ok(Duration::from_millis(500)));
+        for bad in ["-1", "0", "nan", "inf", "1e30", "soon"] {
+            assert!(parse_timeout(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

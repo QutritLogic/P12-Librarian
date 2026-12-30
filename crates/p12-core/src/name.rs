@@ -12,6 +12,9 @@ pub fn is_allowed_char(c: char) -> bool {
 }
 
 pub fn validate(name: &str) -> Result<()> {
+    if name.trim().is_empty() {
+        return Err(Error::InvalidName("a patch needs a name".into()));
+    }
     if name.chars().count() > MAX_NAME_LEN {
         return Err(Error::InvalidName(format!(
             "{name:?} is longer than {MAX_NAME_LEN} characters"
@@ -175,7 +178,7 @@ mod tests {
         assert!(validate("{Glass} #2 (soft)").is_ok());
         assert!(validate("12345678901234567890").is_ok());
         assert!(validate("123456789012345678901").is_err());
-        for bad in ["a/b", "a*b", "a:b", "a?b", "a~b", "a|b", "å"] {
+        for bad in ["", "   ", "a/b", "a*b", "a:b", "a?b", "a~b", "a|b", "å"] {
             assert!(validate(bad).is_err(), "{bad}");
         }
     }
