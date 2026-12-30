@@ -84,7 +84,7 @@ struct Reports {
     /// The edit buffer, as read again by `poll_sound`.
     polled: Option<Program>,
     /// Programs read from their slots by `read_slot`.
-    slots: Vec<Patch>,
+    slots: Vec<(Location, Program)>,
     changes: Vec<nrpn::Change>,
 }
 
@@ -109,9 +109,8 @@ struct Outbox {
     patterns: [Option<arp::Pattern>; 2],
     /// A program to select on the synth.
     select: Option<Location>,
-    /// A slot to read; only the latest asked for, so that going quickly through
-    /// programs leaves no queue behind. What is stored there doesn't depend on
-    /// the sound being edited, so `clear` leaves it.
+    /// A slot to read, for finding where the sound being edited is stored. What
+    /// is in it doesn't depend on that sound, so `clear` leaves it.
     read: Option<Location>,
     /// A thread is sending them.
     sending: bool,
@@ -725,16 +724,8 @@ impl Backend {
         self.send_queued();
     }
 
-    /// The program a patch stands for.
-    pub fn program(&self, id: u32) -> Option<Program> {
-        lock(&self.library)
-            .get(id)
-            .ok()
-            .map(|stored| stored.program.clone())
-    }
-
     /// The slots `read_slot` has read since this was last asked.
-    pub fn take_slots(&self) -> Vec<Patch> {
+    pub fn take_slots(&self) -> Vec<(Location, Program)> {
         std::mem::take(&mut lock(&self.reports).slots)
     }
 
@@ -779,9 +770,7 @@ impl Backend {
                         })
                     }
                     Outgoing::Read(location) => synth.fetch_program(location).map(|program| {
-                        let mut library = lock(&backend.library);
-                        let patch = library.insert(Origin::Synth, Some(location), program);
-                        lock(&backend.reports).slots.push(patch);
+                        lock(&backend.reports).slots.push((location, program));
                         backend.ctx.request_repaint();
                     }),
                     Outgoing::Pattern(layer, pattern) => {

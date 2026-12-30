@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use p12_core::Location;
+use p12_core::Program;
 
 use crate::backend::{self, Backend, Patch, Ports};
 use crate::control::Controls;
@@ -372,13 +373,8 @@ impl App {
             Some(None) => self.controls.unread(),
             None => {}
         }
-        let read = self.backend.take_slots();
-        if !read.is_empty() {
-            self.search_on(&read);
-            let (_, kept) = self.take_read(read);
-            if !kept.is_empty() {
-                self.info(format!("Read from the synth.{}", Self::kept_note(&kept)));
-            }
+        for (location, program) in self.backend.take_slots() {
+            self.search_on(location, &program);
         }
         // One slot at a time, and not while something else is using the synth.
         if self.connected
@@ -1206,36 +1202,24 @@ impl App {
             self.update_settings(|s| s.last_program = Some(slot));
         }
         self.show_in_list(location);
-        // So the list shows what is there.
-        if self.connected {
-            self.backend.read_slot(location);
-        }
     }
 
     fn last_program(&self) -> Option<Location> {
         self.settings.last_program.as_ref()?.parse().ok()
     }
 
-    /// Takes the slots just read into the search for the sound being edited.
-    fn search_on(&mut self, read: &[Patch]) {
-        for patch in read {
-            let location = patch.location.as_ref().and_then(|l| l.parse().ok());
-            let (Some(search), Some(location)) = (&mut self.search, location) else {
-                return;
-            };
-            if !search.awaits(location) {
-                continue;
-            }
-            let Some(program) = self.backend.program(patch.id) else {
-                continue;
-            };
-            let asked = search.asked;
-            if let Some(found) = search.take(location, &program) {
-                self.search = None;
-                match found {
-                    Some(location) => self.found_sound(location, asked > 1),
-                    None => self.info("The sound being edited isn't stored in any slot."),
-                }
+    /// Takes a slot just read into the search for the sound being edited. The
+    /// patch lists are left as they are.
+    fn search_on(&mut self, location: Location, program: &Program) {
+        let Some(search) = &mut self.search else {
+            return;
+        };
+        let asked = search.asked;
+        if let Some(found) = search.take(location, program) {
+            self.search = None;
+            match found {
+                Some(location) => self.found_sound(location, asked > 1),
+                None => self.info("The sound being edited isn't stored in any slot."),
             }
         }
     }
@@ -1257,16 +1241,15 @@ impl App {
         }
     }
 
-    /// Reads the sound, the Global settings and its slot again.
+    /// Reads the sound and the Global settings again.
     pub fn read_again(&mut self) {
         self.controls.read_again();
         if !self.connected || self.auditioned.is_some() {
             return;
         }
-        match self.synth_selected {
-            Some(location) if !self.slot_guessed => self.backend.read_slot(location),
-            // Not certain where it is, so look again.
-            _ => self.find_sound = true,
+        // A slot the synth named stands; one not certain is looked for again.
+        if self.synth_selected.is_none() || self.slot_guessed {
+            self.find_sound = true;
         }
     }
 
