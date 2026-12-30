@@ -10,7 +10,7 @@ use eframe::egui::{
     text::{LayoutJob, TextFormat},
 };
 
-use crate::app::{App, ContextMenu, Drag, OFFLINE, Page, Pane};
+use crate::app::{App, ContextMenu, Drag, OFFLINE, Page, Pane, show_window};
 use crate::backend::Patch;
 use crate::control::{self, Sent};
 use crate::dialogs::{Dialog, MenuItem};
@@ -51,14 +51,17 @@ fn need_some(n: usize) -> &'static str {
 }
 
 impl eframe::App for App {
+    /// Runs before `ui`, and without it while the window is hidden (minimised,
+    /// or on another workspace): quitting must wait for a write then too.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         keyboard::lift_unfocused(ctx, self);
+        self.finish_job(ctx);
+        self.close_request(ctx);
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.tick(&ctx);
-        self.close_request(&ctx);
         // Before the shortcuts, which don't get the keys that play.
         keyboard::computer_keys(&ctx, self);
         if self.dialog.is_none() && self.context_menu.is_none() {
@@ -128,6 +131,7 @@ impl App {
         }
         if self.file_dirty && !self.dialog.as_ref().is_some_and(Dialog::blocks_menu) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            show_window(ctx);
             if self.dialog.is_none() {
                 self.unless_unsaved(crate::dialogs::Pending::Quit);
             }

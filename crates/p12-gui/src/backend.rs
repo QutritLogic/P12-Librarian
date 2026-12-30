@@ -1156,16 +1156,9 @@ impl Backend {
             }
         }
 
+        // The synth first: if renaming there fails outright, no name has
+        // changed in the app either.
         let mut patches = Vec::new();
-        {
-            let mut library = lock(&self.library);
-            for (id, new_name) in in_app {
-                let stored = library.patches.get_mut(&id).expect("checked above");
-                stored.program.set_name(new_name).str_err()?;
-                patches.push(Patch::new(id, stored.location, &stored.program));
-            }
-        }
-
         let (mut backup_path, mut unread, mut failure) = (None, Vec::new(), None);
         if !on_synth.is_empty() {
             let targets: BTreeSet<Location> = on_synth.keys().copied().collect();
@@ -1185,6 +1178,15 @@ impl Backend {
             patches.extend(report.written);
             (unread, failure) = (report.unread, report.failure);
         }
+        {
+            let mut library = lock(&self.library);
+            for (id, new_name) in in_app {
+                let stored = library.patches.get_mut(&id).expect("checked above");
+                stored.program.set_name(new_name).str_err()?;
+                patches.push(Patch::new(id, stored.location, &stored.program));
+            }
+        }
+
         Ok(RenameReport {
             backup_path,
             patches,

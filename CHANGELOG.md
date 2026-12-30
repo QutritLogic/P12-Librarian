@@ -63,6 +63,22 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Preferences is in three sections, Audition, Controls and Appearance, listed on the left. View →
   Appearance… (Ctrl+Shift+A) opens it at Appearance.
 
+### Fixed
+
+- Quitting while the app is writing to the synth now waits for the write also when the window is
+  minimised or on another workspace. In 2.2.1 the app closed at once and left the write half done.
+  A list with unsaved changes could be closed there without asking, too.
+- A Prophet 12 that is plugged in again but doesn't answer at once is tried a few more times,
+  and if the app was busy just then, it connects when it is free. Before, it was tried once.
+- A patch can no longer be renamed to nothing, or to spaces only.
+- `p12 --timeout` with a negative number or `nan` says what it needs instead of crashing.
+- `p12 list` piped into a program that stops reading, such as `head`, no longer crashes.
+- Confirming a dialog while another job runs no longer closes it and does nothing. The button
+  waits until the job has finished.
+- Messages about one thing use the singular: “Opened 1 patch”, not “Opened 1 patches”.
+- Your own file whose name starts with `before-` is treated like any other: Save writes to it
+  and it is listed under Open recent. Only the app's automatic backups are protected.
+
 ## [2.2.1] - 2026-12-29
 
 Fixes for writing to the synth and for keeping backups and files.
