@@ -785,6 +785,7 @@ fn qutrit_mark(ui: &mut Ui, p: &Palette, height: f32) {
 const WEBSITE: &str = "https://qutrit.se/p12-studio/";
 const PRODUCT_PAGE: &str = "https://sequential.com/product/prophet-12-keyboard/";
 const EMAIL: &str = "qutritlogic@proton.me";
+const SUPPORT_PAGE: &str = "https://buymeacoffee.com/qutritlogic";
 
 fn open_link(app: &mut App, target: &str) {
     if let Err(e) = open::that_detached(target) {
@@ -872,6 +873,13 @@ fn about(ctx: &egui::Context, app: &mut App) -> bool {
                         link = Some(WEBSITE.to_string());
                     }
                 });
+                if ui
+                    .link("Buy me a coffee")
+                    .on_hover_text(SUPPORT_PAGE)
+                    .clicked()
+                {
+                    link = Some(SUPPORT_PAGE.to_string());
+                }
             });
         });
         style::note(
