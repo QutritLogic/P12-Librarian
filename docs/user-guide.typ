@@ -906,8 +906,9 @@ tell those from edits.
 
 The app can't ask before a program is selected on the synth itself. Instead it keeps a copy of a sound that is
 replaced with unsaved changes, in whichever way, and a window explains what happened. After #ui[Continue without
-saving], where you have already chosen, it only says so at the bottom of the window. #ui[Bring it back] loads the copy into the synth's edit buffer, where you can hear it again; nothing is stored
-until you use #ui[Save to slot…]. The synth's panel still shows the program you selected. #ui[Dismiss] or #key("Esc")
+saving], where you have already chosen, it only says so at the bottom of the window. #ui[Bring it back] selects the slot the sound came from on the synth again and loads the copy into the edit buffer,
+so it is as you left it; nothing is stored until you use #ui[Save to slot…]. If the slot isn't known, or
+*MIDI Program Change* is off, only the copy is loaded. #ui[Dismiss] or #key("Esc")
 closes the window or message. The synth is followed while the window is open; should another sound be replaced with
 unsaved changes meanwhile, it is offered after the first. The last 10 copies are also kept as `.syx` files in _Recovered sounds_ in the backup folder, which can be
 opened in the _File_ pane. A copy needs the app to be running and connected while you edit. The last change before
