@@ -223,10 +223,8 @@ pub struct Controls {
     asked_step: Option<bool>,
     /// The sound as first read, or as saved: what it is compared with.
     saved: Option<Saved>,
-    /// Changed with nothing to compare with yet, or known not to be stored.
+    /// Changed on the synth with nothing to compare with yet.
     turned: bool,
-    /// How many times another sound has taken over.
-    sounds: u64,
 }
 
 /// The values and patterns of a sound.
@@ -275,12 +273,7 @@ impl Controls {
         self.pinned = None;
         self.disabled.clear();
         self.history.forget_sound();
-        self.another_sound();
-    }
-
-    fn another_sound(&mut self) {
         self.let_go();
-        self.sounds += 1;
     }
 
     /// Changes to the sound are not to be asked about: it is being replaced.
@@ -304,7 +297,9 @@ impl Controls {
         }
     }
 
-    /// Whether replacing the sound being edited would lose changes to it.
+    /// Whether replacing the sound being edited would lose changes to it,
+    /// as far as they were made since it was first read. It can't be told by
+    /// comparing with the stored program (see `Message::EditBufferDump`).
     pub fn unsaved(&self) -> bool {
         self.turned
             || self.saved.as_ref().is_some_and(|saved| {
@@ -318,16 +313,6 @@ impl Controls {
         self.turned = false;
     }
 
-    /// The sound differs from what is stored.
-    pub fn mark_unsaved(&mut self) {
-        self.turned = true;
-    }
-
-    /// Changes each time another sound takes over.
-    pub fn sounds(&self) -> u64 {
-        self.sounds
-    }
-
     /// Another program took over the edit buffer. The old one stays on the
     /// page, not to be changed, until the new one has been read.
     pub fn replaced(&mut self) {
@@ -338,7 +323,7 @@ impl Controls {
         self.pinned = None;
         self.disabled.clear();
         self.history.forget_sound();
-        self.another_sound();
+        self.let_go();
     }
 
     /// The sound couldn't be read.
@@ -1552,9 +1537,8 @@ mod tests {
         controls.mark_saved();
         assert!(!controls.unsaved());
 
-        let sounds = controls.sounds();
         controls.replaced();
-        assert!(!controls.unsaved() && controls.sounds() != sounds);
+        assert!(!controls.unsaved());
         // Turned on the synth before the new sound has been read.
         controls.received(turn(50));
         controls.load(&sound(50));

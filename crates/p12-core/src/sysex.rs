@@ -30,6 +30,9 @@ pub enum Message {
         program: Program,
     },
     /// The current (unsaved) program; sending one only loads it for playing.
+    /// The synth alters some stored programs as it loads them, so this differs
+    /// from the slot's dump without any edit: seen with OS 1.4.2, from a single
+    /// parameter to renumbered modulation destinations and new delay settings.
     EditBufferDump(Program),
     /// One byte per Global parameter (see `global_parameter`). Transmit-only
     /// on the synth.

@@ -98,8 +98,6 @@ pub struct App {
     /// Look for the slot of the sound when it has next been read.
     find_sound: bool,
     search: Option<find::Search>,
-    /// Which sound it is looking for, by `Controls::sounds`.
-    search_sound: u64,
     pub backend: Arc<Backend>,
     pub settings: Settings,
     /// Themes from files: those that come with the app, then the user's.
@@ -223,7 +221,6 @@ impl App {
             slot_guessed: false,
             find_sound: false,
             search: None,
-            search_sound: 0,
             polled_at: Instant::now(),
             backend: Arc::new(Backend::new(ctx.clone())),
             must_accept: settings.disclaimer_accepted < settings::DISCLAIMER_VERSION,
@@ -389,7 +386,6 @@ impl App {
                 if std::mem::take(&mut self.find_sound) {
                     let slot = self.synth_selected.or_else(|| self.last_program());
                     self.search = Some(find::Search::new(sound, slot));
-                    self.search_sound = self.controls.sounds();
                 }
             }
             Some(None) => self.controls.unread(),
@@ -1264,19 +1260,12 @@ impl App {
             return;
         };
         let asked = search.asked;
-        let Some(found) = search.take(location, program) else {
-            return;
-        };
-        self.search = None;
-        // Not if another sound has taken over meanwhile.
-        if self.search_sound == self.controls.sounds()
-            && !found.is_some_and(|(_, as_stored)| as_stored)
-        {
-            self.controls.mark_unsaved();
-        }
-        match found {
-            Some((location, _)) => self.found_sound(location, asked > 1),
-            None => self.info("The sound being edited isn't stored in any slot."),
+        if let Some(found) = search.take(location, program) {
+            self.search = None;
+            match found {
+                Some(location) => self.found_sound(location, asked > 1),
+                None => self.info("The sound being edited isn't stored in any slot."),
+            }
         }
     }
 
@@ -1884,16 +1873,10 @@ impl App {
         }
     }
 
-    /// Whether the app is still finding out if the sound being edited is stored.
-    fn sound_unchecked(&self) -> bool {
-        self.find_sound || (self.search.is_some() && self.search_sound == self.controls.sounds())
-    }
-
-    /// Does what takes over the sound being edited, after asking if that may
+    /// Does what takes over the sound being edited, after asking if that would
     /// lose changes to it.
     fn replace_sound(&mut self, then: Replace) {
-        let unsure = !self.controls.unsaved();
-        if self.connected && self.busy.is_none() && (!unsure || self.sound_unchecked()) {
+        if self.connected && self.busy.is_none() && self.controls.unsaved() {
             // So that it can be saved from the question.
             if self.controls.name.is_none() || self.controls.is_stale() {
                 self.backend.read_sound();
@@ -1901,7 +1884,6 @@ impl App {
             self.dialog = Some(Dialog::ReplaceSound {
                 then,
                 generation: self.backend.sound_generation(),
-                unsure,
             });
             return;
         }
@@ -1929,8 +1911,6 @@ impl App {
             return;
         }
         let settings = self.settings.audition;
-        // The sound a slot was to be looked for is going.
-        self.find_sound = false;
         self.controls.replaced();
         self.run("Auditioning", false, move |b| {
             b.audition(patch.id, settings)?;
