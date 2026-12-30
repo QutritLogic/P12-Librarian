@@ -7,6 +7,7 @@ mod backend;
 mod control;
 mod dialogs;
 mod files;
+mod find;
 mod keyboard;
 mod paths;
 mod plan;

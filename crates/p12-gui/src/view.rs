@@ -602,10 +602,10 @@ impl App {
             self.backend.poll_sound();
         }
         ui.horizontal(|ui| {
-            let tip = "Read the sound and the Global settings from the synth again now";
+            let tip = "Read the sound, its slot and the Global settings from the synth again now";
             let button = egui::Button::new("Read again");
             if style::add_button(ui, self.connected, button, tip).clicked() {
-                self.controls.read_again();
+                self.read_again();
             }
             if self.controls.section != control::Section::Global {
                 let ready = self.connected && self.busy.is_none() && self.controls.name.is_some();
