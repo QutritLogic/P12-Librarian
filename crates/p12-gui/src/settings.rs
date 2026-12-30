@@ -122,7 +122,9 @@ pub struct Settings {
     /// The MIDI input played through to the synth, by its name without the
     /// numbers the system adds.
     pub keyboard_input: Option<String>,
-    /// The octave of the panel's lowest C; 3 has the synth's middle C.
+    /// The octave of the panel's lowest C; 3 has the synth's middle C. Not
+    /// saved: the keys start at C0 each time.
+    #[serde(skip)]
     pub keyboard_octave: i8,
     /// How hard the panel's keys are played, 1-127.
     pub keyboard_velocity: u8,
@@ -151,7 +153,7 @@ impl Default for Settings {
             keyboard_shown: false,
             keyboard_folded: false,
             keyboard_input: None,
-            keyboard_octave: 2,
+            keyboard_octave: 0,
             keyboard_velocity: 100,
             last_program: None,
         }

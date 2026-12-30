@@ -1001,6 +1001,7 @@ Adding or removing steps sends the whole sound back to the synth, since the numb
 both pages, and closes it again. The double arrow on the panel folds the keys down to leave its top row, with
 #ui[Input] and #ui[Hold], and the same arrow brings them back.
 
+- The keys start at C0 each time the app is started; #ui[Octave] #ui[−] and #ui[+] move them.
 - Click a key, or drag across them. The computer's keys #key("A") to #key("P") also play, laid out as on a piano,
   with the black keys in the row above the white. #key("Z") and #key("X") go down and up an octave, #key("C") and
   #key("V") change the velocity. While the keys are out, these play instead of their other shortcuts. Which key
