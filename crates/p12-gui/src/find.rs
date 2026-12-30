@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 
 use p12_core::location::{BANKS, PROGRAMS_PER_BANK};
+use p12_core::param::{self, Layer};
 use p12_core::{Location, Program};
 
 /// A search under way.
@@ -61,7 +62,11 @@ impl Search {
 
     /// Takes in what the awaited slot holds. Once the search is over, the slot
     /// found, or `Some(None)` if the sound is stored nowhere under its names.
-    pub fn take(&mut self, location: Location, stored: &Program) -> Option<Option<Location>> {
+    pub fn take(
+        &mut self,
+        location: Location,
+        stored: &Program,
+    ) -> Option<Option<(Location, bool)>> {
         if !self.awaits(location) {
             return None;
         }
@@ -70,16 +75,27 @@ impl Search {
         {
             let pairs = stored.as_bytes().iter().zip(self.sound.as_bytes());
             let differing = pairs.filter(|(a, b)| a != b).count();
-            if differing == 0 || self.remembered == Some(location) {
-                return Some(Some(location));
+            let as_stored = differing == 0 || same_sound(stored, &self.sound);
+            if as_stored || self.remembered == Some(location) {
+                return Some(Some((location, as_stored)));
             }
             if self.closest.is_none_or(|(least, _)| differing < least) {
                 self.closest = Some((differing, location));
             }
         }
-        let closest = self.closest.map(|(_, location)| location);
+        let closest = self.closest.map(|(_, location)| (location, false));
         self.to_read.is_empty().then_some(closest)
     }
+}
+
+/// Whether two programs hold the same sound: every parameter and both patterns.
+fn same_sound(a: &Program, b: &Program) -> bool {
+    let layers = [Layer::A, Layer::B];
+    param::parameters().iter().all(|p| {
+        layers
+            .iter()
+            .all(|&l| a.value(p.number_in(l)) == b.value(p.number_in(l)))
+    }) && layers.iter().all(|&l| a.arp_pattern(l) == b.arp_pattern(l))
 }
 
 #[cfg(test)]
@@ -101,7 +117,7 @@ mod tests {
 
     /// Answers the search from `holds` until it is over, returning what it
     /// found and how many slots it read.
-    fn run(mut search: Search, holds: &[(&str, Program)]) -> (Option<Location>, usize) {
+    fn run(mut search: Search, holds: &[(&str, Program)]) -> (Option<(Location, bool)>, usize) {
         loop {
             let location = search.next_slot().expect("still searching");
             let stored = holds
@@ -118,7 +134,7 @@ mod tests {
     fn the_remembered_slot_is_enough_by_its_names() {
         let search = Search::new(sound("Lead", 1), Some(at("U2:10")));
         let holds = [("U2:10", sound("Lead", 9)), ("U1:01", sound("Lead", 1))];
-        assert_eq!(run(search, &holds), (Some(at("U2:10")), 1));
+        assert_eq!(run(search, &holds), (Some((at("U2:10"), false)), 1));
     }
 
     #[test]
@@ -126,7 +142,7 @@ mod tests {
         let search = Search::new(sound("Lead", 1), Some(at("U2:10")));
         // Its bank is read before U1.
         let holds = [("U2:02", sound("Lead", 1)), ("U1:01", sound("Lead", 1))];
-        assert_eq!(run(search, &holds), (Some(at("U2:02")), 3));
+        assert_eq!(run(search, &holds), (Some((at("U2:02"), true)), 3));
     }
 
     #[test]
@@ -138,7 +154,7 @@ mod tests {
             ("F4:99", sound("Lead", 2)),
         ];
         let search = Search::new(sound("Lead", 1), None);
-        assert_eq!(run(search, &holds), (Some(at("F4:99")), 792));
+        assert_eq!(run(search, &holds), (Some((at("F4:99"), false)), 792));
     }
 
     #[test]

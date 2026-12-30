@@ -221,6 +221,18 @@ pub struct Controls {
     history: History,
     /// Undo, or redo if true, was asked for above the page.
     asked_step: Option<bool>,
+    /// The sound as first read, or as saved: what it is compared with.
+    saved: Option<Saved>,
+    /// Changed with nothing to compare with yet, or known not to be stored.
+    turned: bool,
+    /// How many times another sound has taken over.
+    sounds: u64,
+}
+
+/// The values and patterns of a sound.
+struct Saved {
+    values: HashMap<u16, i16>,
+    patterns: [Option<arp::Pattern>; 2],
 }
 
 /// The settings above the source bar, as they slide.
@@ -263,6 +275,57 @@ impl Controls {
         self.pinned = None;
         self.disabled.clear();
         self.history.forget_sound();
+        self.another_sound();
+    }
+
+    fn another_sound(&mut self) {
+        self.let_go();
+        self.sounds += 1;
+    }
+
+    /// Changes to the sound are not to be asked about: it is being replaced.
+    pub fn let_go(&mut self) {
+        self.saved = None;
+        self.turned = false;
+    }
+
+    fn sound_values(&self) -> HashMap<u16, i16> {
+        self.values
+            .iter()
+            .filter(|&(&n, _)| n < global::NRPN)
+            .map(|(&n, &value)| (n, value))
+            .collect()
+    }
+
+    fn snapshot(&self) -> Saved {
+        Saved {
+            values: self.sound_values(),
+            patterns: self.pattern.patterns().clone(),
+        }
+    }
+
+    /// Whether replacing the sound being edited would lose changes to it.
+    pub fn unsaved(&self) -> bool {
+        self.turned
+            || self.saved.as_ref().is_some_and(|saved| {
+                saved.values != self.sound_values() || saved.patterns != *self.pattern.patterns()
+            })
+    }
+
+    /// The sound as it is now is stored.
+    pub fn mark_saved(&mut self) {
+        self.saved = Some(self.snapshot());
+        self.turned = false;
+    }
+
+    /// The sound differs from what is stored.
+    pub fn mark_unsaved(&mut self) {
+        self.turned = true;
+    }
+
+    /// Changes each time another sound takes over.
+    pub fn sounds(&self) -> u64 {
+        self.sounds
     }
 
     /// Another program took over the edit buffer. The old one stays on the
@@ -275,6 +338,7 @@ impl Controls {
         self.pinned = None;
         self.disabled.clear();
         self.history.forget_sound();
+        self.another_sound();
     }
 
     /// The sound couldn't be read.
@@ -380,6 +444,9 @@ impl Controls {
         self.name = Some(sound.name());
         self.name_b = sound.layer_b_name();
         self.pattern.load(sound);
+        if self.saved.is_none() {
+            self.saved = Some(self.snapshot());
+        }
     }
 
     /// How the two layers share the keyboard, if not as usual.
@@ -454,6 +521,7 @@ impl Controls {
     /// Takes in a change made on the synth.
     pub fn received(&mut self, change: nrpn::Change) {
         if let Some(place) = arp::place(change.number) {
+            self.turned |= self.saved.is_none();
             self.pattern.received(place, change.value);
             return;
         }
@@ -461,6 +529,7 @@ impl Controls {
             .map(|(parameter, _)| parameter)
             .or_else(|| global::by_number(change.number));
         let Some(parameter) = found else { return };
+        self.turned |= self.saved.is_none() && change.number < global::NRPN;
         let held = self.held(change.number);
         if let Some(value) = parameter.from_wire(change.value).filter(|_| !held) {
             if self.values.insert(change.number, value) != Some(value) {
@@ -1455,6 +1524,41 @@ mod tests {
         let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
         sound.set_value(90, cutoff);
         sound
+    }
+
+    #[test]
+    fn changes_are_unsaved_until_saved_or_replaced() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let turn = |value| nrpn::Change {
+            channel: 1,
+            number: cutoff.number,
+            value,
+        };
+        let mut controls = Controls::default();
+        let mut sent = Vec::new();
+        controls.load(&sound(20));
+        assert!(!controls.unsaved());
+
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        assert!(controls.unsaved());
+        // Turned back, there is nothing to lose.
+        change(&mut controls, cutoff, Some(20), &mut sent);
+        assert!(!controls.unsaved());
+
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        // Reading the same sound again doesn't make it saved.
+        controls.load(&sound(90));
+        assert!(controls.unsaved());
+        controls.mark_saved();
+        assert!(!controls.unsaved());
+
+        let sounds = controls.sounds();
+        controls.replaced();
+        assert!(!controls.unsaved() && controls.sounds() != sounds);
+        // Turned on the synth before the new sound has been read.
+        controls.received(turn(50));
+        controls.load(&sound(50));
+        assert!(controls.unsaved());
     }
 
     #[test]

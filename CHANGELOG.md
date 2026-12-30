@@ -62,6 +62,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Changed
 
+- Auditioning a patch, and the Controls page's arrows, ask first if the sound being edited
+  has changes that aren't saved, with the choice of saving it to a slot.
 - The app opens on the Controls page. Ctrl+1 or Patches shows the patch lists, which also come up
   when a file is opened or added, or a new list started.
 - Preferences is in three sections, Audition, Controls and Appearance, listed on the left. View →
