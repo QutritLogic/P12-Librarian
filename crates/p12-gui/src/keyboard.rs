@@ -15,20 +15,25 @@ use crate::style;
 use crate::themes::Palette;
 
 /// The panel's height.
-const HEIGHT: f32 = 184.0;
+const HEIGHT: f32 = 200.0;
 /// And with the keys folded away.
 const FOLDED: f32 = 42.0;
 /// The width of the pitch bend and mod wheel sliders, and the room between them.
 const WHEEL: f32 = 30.0;
 /// The keys' own colours, the same in every theme.
-const IVORY: Color32 = Color32::from_rgb(0xE9, 0xE8, 0xE4);
-const IVORY_SHADE: Color32 = Color32::from_rgb(0xC4, 0xC2, 0xBD);
-const EBONY: Color32 = Color32::from_rgb(0x18, 0x18, 0x1A);
-const EBONY_FACE: Color32 = Color32::from_rgb(0x33, 0x33, 0x37);
+const IVORY: Color32 = Color32::from_rgb(0xE9, 0xE7, 0xE5);
+const IVORY_SHADE: Color32 = Color32::from_rgb(0xC9, 0xC6, 0xC2);
+const EBONY: Color32 = Color32::from_rgb(0x07, 0x07, 0x08);
+const EBONY_FACE: Color32 = Color32::from_rgb(0x39, 0x37, 0x36);
+/// The light on a black key's lower end.
+const GLINT: Color32 = Color32::from_rgb(0x74, 0x71, 0x6E);
+/// What the keys sit in, and the strip along its front.
+const BED: Color32 = Color32::from_rgb(0x0A, 0x0A, 0x0B);
+const RAIL: Color32 = Color32::from_rgb(0x24, 0x24, 0x26);
 /// Seconds for it to slide open or shut, as the settings on the Controls page.
 const SLIDE: f32 = 0.18;
 /// The width a white key has when the window is wide enough.
-const KEY_WIDTH: f32 = 34.0;
+const KEY_WIDTH: f32 = 30.0;
 /// The octaves the panel's lowest C goes between; the synth's middle C is C3.
 pub const OCTAVES: std::ops::RangeInclusive<i8> = -2..=6;
 /// The computer's keys that play, as on a piano from C: the row from A for the
@@ -252,7 +257,12 @@ pub fn panel(ui: &mut Ui, app: &mut App) {
 fn controls(ui: &mut Ui, app: &mut App, p: &Palette) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
-        ui.label(RichText::new("Keyboard").font(style::bold(style::BODY)));
+        ui.label(RichText::new("Keyboard").font(style::bold(style::BODY)))
+            .on_hover_text(
+                "Click or drag across the keys, or play with the computer's A to P, the black \
+                 keys in the row above. Z and X change the octave, C and V the velocity. The \
+                 letters show while the pointer is over the keys.",
+            );
         ui.add_space(8.0);
         input_choice(ui, app);
         ui.add_space(8.0);
@@ -287,8 +297,7 @@ fn controls(ui: &mut Ui, app: &mut App, p: &Palette) {
             let (hint, colour) = match &app.keyboard_error {
                 Some(error) => (error.as_str(), p.danger),
                 None if !app.connected => ("Connect to the synth to play.", p.muted),
-                None if folded => ("", p.muted),
-                None => ("Play with A to P; Z X octave, C V velocity.", p.muted),
+                None => ("", p.muted),
             };
             let hint = RichText::new(hint).size(style::SMALL).color(colour);
             ui.add(egui::Label::new(hint).truncate());
@@ -398,7 +407,7 @@ fn layout(from: u8, area: Rect) -> Vec<Drawn> {
     let mut x = area.left();
     for note in from..=127 {
         if is_black(note) {
-            let size = Vec2::new(width * 0.62, area.height() * 0.6);
+            let size = Vec2::new(width * 0.57, area.height() * 0.62);
             let min = Pos2::new(x - size.x / 2.0, area.top());
             black.push(Drawn {
                 note,
@@ -528,7 +537,12 @@ fn keys(ui: &mut Ui, app: &mut App, p: &Palette) {
     } else {
         Sense::hover()
     };
-    let (area, response) = ui.allocate_exact_size(size, sense);
+    let (space, response) = ui.allocate_exact_size(size, sense);
+    // The keys sit in a dark frame, deeper at the front.
+    let area = Rect::from_min_max(
+        space.min + Vec2::splat(3.0),
+        space.max - Vec2::new(3.0, 9.0),
+    );
     let from = lowest(app.settings.keyboard_octave);
     let drawn = layout(from, area);
 
@@ -565,31 +579,67 @@ fn keys(ui: &mut Ui, app: &mut App, p: &Palette) {
         se: radius,
         ..CornerRadius::ZERO
     };
-    for key in &drawn {
+    let painter = ui.painter();
+    painter.rect_filled(space, 4.0, fade(BED));
+    let rail = Rect::from_min_max(
+        Pos2::new(area.left(), area.bottom() + 3.0),
+        Pos2::new(area.right(), space.bottom() - 1.0),
+    );
+    painter.rect_filled(rail, 1.0, fade(RAIL));
+    let (black, white): (Vec<_>, Vec<_>) = drawn.iter().partition(|key| key.black);
+    for key in &white {
         let sounding = held.contains(&key.note);
-        if key.black {
-            // A raised key: its sides, and the face on top of them.
-            ui.painter().rect_filled(key.rect, corners(3), fade(EBONY));
-            let mut face = key.rect.shrink2(Vec2::new(2.0, 0.0));
-            face.max.y -= if sounding { 3.0 } else { 7.0 };
-            let fill = if sounding { p.accent } else { EBONY_FACE };
-            ui.painter().rect_filled(face, corners(2), fade(fill));
-        } else {
-            let body = key.rect.shrink2(Vec2::new(0.5, 0.0));
-            let fill = if sounding { p.accent } else { IVORY };
-            ui.painter().rect_filled(body, corners(4), fade(fill));
-            // The front edge, which goes from sight as the key goes down.
-            if !sounding {
-                let lip = Rect::from_min_max(Pos2::new(body.left(), body.bottom() - 6.0), body.max);
-                ui.painter().rect_filled(lip, corners(4), fade(IVORY_SHADE));
-            }
+        let body = key.rect.shrink2(Vec2::new(0.6, 0.0));
+        let fill = if sounding { p.accent } else { IVORY };
+        painter.rect_filled(body, corners(3), fade(fill));
+        // The rounded front edge, which goes from sight as the key goes down.
+        if !sounding {
+            painter.hline(
+                body.x_range().shrink(2.0),
+                body.bottom() - 1.0,
+                Stroke::new(2.0, fade(IVORY_SHADE)),
+            );
         }
-        let ink = match (sounding, key.black) {
+    }
+    // The black keys' shadows on the white, shorter for a key held down.
+    for key in &black {
+        let down = held.contains(&key.note);
+        let shadow = egui::Shadow {
+            offset: [0, if down { 2 } else { 5 }],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_black_alpha(if app.connected { 80 } else { 35 }),
+        };
+        painter.add(shadow.as_shape(key.rect, corners(4)));
+    }
+    for key in &black {
+        let sounding = held.contains(&key.note);
+        painter.rect_filled(key.rect, corners(4), fade(EBONY));
+        let lip = if sounding { 5.0 } else { 9.0 };
+        let face = Rect::from_min_max(
+            key.rect.min + Vec2::new(2.5, 0.0),
+            key.rect.max - Vec2::new(2.5, lip),
+        );
+        let fill = if sounding { p.accent } else { EBONY_FACE };
+        painter.rect_filled(face, corners(3), fade(fill));
+        painter.hline(
+            face.x_range().shrink(2.0),
+            face.bottom() - 2.0,
+            Stroke::new(1.0, fade(if sounding { p.on_accent } else { GLINT })),
+        );
+    }
+
+    // Which key is which shows only while the pointer is over them.
+    if !response.contains_pointer() && !response.is_pointer_button_down_on() {
+        return;
+    }
+    for key in &drawn {
+        let ink = match (held.contains(&key.note), key.black) {
             (true, _) => p.on_accent,
             (false, true) => IVORY_SHADE,
             (false, false) => Color32::from_rgb(0x5A, 0x58, 0x55),
         };
-        let bottom = Pos2::new(key.rect.center().x, key.rect.bottom() - 10.0);
+        let bottom = Pos2::new(key.rect.center().x, key.rect.bottom() - 12.0);
         let letter = PLAYING.get(usize::from(key.note - from));
         let label = match letter {
             Some(&(_, letter)) if key.note % 12 == 0 => {
@@ -599,7 +649,7 @@ fn keys(ui: &mut Ui, app: &mut App, p: &Palette) {
             None if key.note % 12 == 0 => format!("C{}", i16::from(key.note / 12) - 2),
             None => continue,
         };
-        ui.painter().text(
+        painter.text(
             bottom,
             Align2::CENTER_BOTTOM,
             label,
@@ -639,15 +689,15 @@ mod tests {
 
     #[test]
     fn black_keys_lie_over_white() {
-        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(340.0, 60.0));
+        let area = Rect::from_min_size(Pos2::ZERO, Vec2::new(300.0, 60.0));
         let keys = layout(60, area);
         // Ten white keys, C to the next E.
         assert_eq!(keys.iter().filter(|k| !k.black).count(), 10);
-        let c_sharp = Pos2::new(34.0, 10.0);
+        let c_sharp = Pos2::new(30.0, 10.0);
         assert_eq!(note_at(&keys, c_sharp), Some(61));
         // Below it, the white keys on either side.
-        assert_eq!(note_at(&keys, Pos2::new(33.0, 50.0)), Some(60));
-        assert_eq!(note_at(&keys, Pos2::new(35.0, 50.0)), Some(62));
+        assert_eq!(note_at(&keys, Pos2::new(29.0, 50.0)), Some(60));
+        assert_eq!(note_at(&keys, Pos2::new(31.0, 50.0)), Some(62));
         assert!(keys.iter().all(|k| area.expand(0.1).contains_rect(k.rect)));
         // Near the top of the range only real notes are shown.
         assert_eq!(layout(120, area).iter().map(|k| k.note).max(), Some(127));
