@@ -1186,7 +1186,7 @@ fn replace_sound(ctx: &egui::Context, app: &mut App, then: &Replace, generation:
 /// throw the offer away.
 fn recovered(ctx: &egui::Context, app: &mut App) -> bool {
     let p = app.palette;
-    let Some(recovered) = &app.recovered else {
+    let Some(recovered) = app.recovered.first() else {
         return false;
     };
     let from = recovered
@@ -1201,6 +1201,7 @@ fn recovered(ctx: &egui::Context, app: &mut App) -> bool {
         "The copy is also in Recovered sounds, in {}.",
         app.backup_dir
     );
+    let waiting_after = app.recovered.len() - 1;
     let wait =
         waiting(app).or_else(|| (!app.connected).then(|| "Connect to the Prophet 12".into()));
     let mut back = false;
@@ -1214,6 +1215,14 @@ fn recovered(ctx: &egui::Context, app: &mut App) -> bool {
             )
             .wrap(),
         );
+        if waiting_after > 0 {
+            let more = if waiting_after == 1 {
+                "1 more sound was replaced since, and is offered next.".to_string()
+            } else {
+                format!("{waiting_after} more sounds were replaced since, and are offered next.")
+            };
+            ui.add(egui::Label::new(more).wrap());
+        }
         style::note(ui, folder, &p);
         buttons(
             ui,
@@ -1233,7 +1242,7 @@ fn recovered(ctx: &egui::Context, app: &mut App) -> bool {
         return false;
     }
     if dismiss || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        app.recovered = None;
+        app.recovered.remove(0);
         return false;
     }
     true

@@ -138,8 +138,9 @@ pub struct App {
     pub os_version: String,
     /// The name of the patch last loaded into the edit buffer by Audition, shown in the menu bar.
     pub auditioned: Option<String>,
-    /// A copy of a sound replaced unsaved, offered to be brought back.
-    pub recovered: Option<Recovered>,
+    /// Copies of sounds replaced unsaved, offered to be brought back one at a
+    /// time, the first first.
+    pub recovered: Vec<Recovered>,
     /// The sound is such a copy brought back, from this slot if known.
     pub brought_back: Option<Option<Location>>,
     /// The port names connected to, to notice when they disappear.
@@ -245,7 +246,7 @@ impl App {
             output: None,
             connected: false,
             auditioned: None,
-            recovered: None,
+            recovered: Vec::new(),
             brought_back: None,
             os_version: String::new(),
             connected_ports: None,
@@ -394,7 +395,7 @@ impl App {
         if self.dialog.is_none()
             && self.context_menu.is_none()
             && self.drag.is_none()
-            && self.recovered.as_ref().is_some_and(|r| r.announce)
+            && self.recovered.first().is_some_and(|r| r.announce)
         {
             self.dialog = Some(Dialog::Recovered);
         }
@@ -427,7 +428,11 @@ impl App {
                 self.error(e);
             }
             let slot = self.sound_slot();
-            self.recovered = Some(Recovered {
+            // One only said at the bottom gives way to anything newer. Those to
+            // be announced wait their turn, so that a dialog doesn't change
+            // while it is being read.
+            self.recovered.retain(|r| r.announce);
+            self.recovered.push(Recovered {
                 program,
                 slot,
                 announce,
@@ -446,9 +451,10 @@ impl App {
         if !self.connected || self.busy.is_some() {
             return;
         }
-        let Some(recovered) = self.recovered.take() else {
+        if self.recovered.is_empty() {
             return;
-        };
+        }
+        let recovered = self.recovered.remove(0);
         // What is there now is kept in turn, if it holds changes.
         let unsaved = self.controls.unsaved();
         self.controls.set_aside();
@@ -460,7 +466,7 @@ impl App {
                     if unsaved {
                         app.controls.mark_unsaved();
                     }
-                    app.recovered = Some(recovered);
+                    app.recovered.insert(0, recovered);
                     app.error(e);
                     return;
                 }

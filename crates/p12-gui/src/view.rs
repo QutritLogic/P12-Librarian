@@ -89,7 +89,7 @@ impl eframe::App for App {
                     .inner_margin(Margin::symmetric(16, 8)),
             )
             .show(ui, |ui| self.status_bar(ui));
-        if self.recovered.as_ref().is_some_and(|r| !r.announce) {
+        if self.recovered.first().is_some_and(|r| !r.announce) {
             egui::Panel::bottom("recovered")
                 .frame(
                     egui::Frame::new()
@@ -378,7 +378,7 @@ impl App {
     /// Offers the copy of a sound that was replaced unsaved.
     fn recovered_bar(&mut self, ui: &mut Ui) {
         let p = self.palette;
-        let Some(recovered) = &self.recovered else {
+        let Some(recovered) = self.recovered.first() else {
             return;
         };
         let text = format!(
@@ -402,7 +402,7 @@ impl App {
             self.bring_back();
         }
         if dismiss {
-            self.recovered = None;
+            self.recovered.remove(0);
         }
     }
 
