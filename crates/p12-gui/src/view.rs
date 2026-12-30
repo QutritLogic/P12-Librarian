@@ -312,7 +312,7 @@ impl App {
             (p.danger, "Not connected".to_string(), tip)
         };
         ui.menu_button(RichText::new("●").size(16.0).color(colour), |ui| {
-            ui.set_width(300.0);
+            ui.set_width(340.0);
             ui.label(RichText::new(state).color(colour));
             let more = if connected {
                 "The synth's Global screen shows the full OS version."
