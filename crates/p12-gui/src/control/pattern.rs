@@ -12,6 +12,7 @@ use p12_core::param::{self, Layer};
 
 use super::history::Edit;
 use super::{Controls, HOLD, Sent, cell, panel};
+use crate::plan;
 use crate::style;
 use crate::themes::Palette;
 
@@ -284,7 +285,7 @@ fn roll(
             painter.text(
                 Pos2::new(rect.left() + KEYS - 6.0, row.center().y),
                 Align2::RIGHT_CENTER,
-                arp::note_name(note),
+                plan::note_name(note),
                 style::mono(style::TINY),
                 p.muted,
             );
@@ -320,13 +321,13 @@ fn roll(
         && let Some(i) = column(rect, at.x)
         && let Some(step) = pattern.steps.get(i)
     {
-        let name = arp::note_name(step.note);
+        let name = plan::note_name(step.note);
         let what = if step.rest { "rest" } else { &name };
         let text = format!(
             "Step {}: {what}, velocity {}. Pointer at {}.",
             i + 1,
             step.velocity,
-            arp::note_name(note_at(at.y))
+            plan::note_name(note_at(at.y))
         );
         response.on_hover_text_at_pointer(text);
     }

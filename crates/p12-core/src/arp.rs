@@ -104,18 +104,6 @@ impl Place {
     }
 }
 
-/// A note's name, e.g. "C4" for 60.
-pub fn note_name(note: u8) -> String {
-    const NAMES: [&str; 12] = [
-        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
-    ];
-    format!(
-        "{}{}",
-        NAMES[usize::from(note % 12)],
-        i16::from(note / 12) - 1
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,8 +136,5 @@ mod tests {
         let step = Step::from_bytes(188, 120);
         assert_eq!((step.note, step.rest, step.velocity), (60, true, 120));
         assert_eq!(step.note_byte(), 188);
-        assert_eq!(note_name(60), "C4");
-        assert_eq!(note_name(46), "A#2");
-        assert_eq!(note_name(0), "C-1");
     }
 }
