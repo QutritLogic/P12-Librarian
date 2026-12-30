@@ -900,9 +900,9 @@ selecting a program on the synth undoes the changes.
 
 Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶] or by auditioning, it asks.
 #ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
-#ui[Cancel] leaves everything as it is. Changes made with the synth's knobs count too, and so does a sound which
-differs from what is stored when the app connects; while the app is still looking for that sound, it asks as well.
-It can't ask when a program is selected on the synth itself.
+#ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
+Changes made before it connected don't: the synth alters some stored sounds as it loads them, so the app can't
+tell those from edits. It also can't ask when a program is selected on the synth itself.
 
 A knob with a thin track around it can be modulated. Right-click it and pick a source, such as LFO 1 or Velocity:
 the app takes a free slot of the mod matrix for it. Then drag the ring around the knob up or down to set the

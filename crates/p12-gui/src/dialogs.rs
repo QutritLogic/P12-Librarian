@@ -94,8 +94,6 @@ pub enum Dialog {
         then: Replace,
         /// The sound's generation when asked.
         generation: u64,
-        /// Whether it has changes isn't known yet.
-        unsure: bool,
     },
 }
 
@@ -390,11 +388,7 @@ impl Dialog {
             Self::Tags(state) => tags(ctx, app, state),
             Self::Renumber(state) => renumber(ctx, app, state),
             Self::ConfirmDiscard(then) => confirm_discard(ctx, app, then),
-            Self::ReplaceSound {
-                then,
-                generation,
-                unsure,
-            } => replace_sound(ctx, app, then, *generation, *unsure),
+            Self::ReplaceSound { then, generation } => replace_sound(ctx, app, then, *generation),
         }
     }
 }
@@ -1121,13 +1115,7 @@ fn confirm_discard(ctx: &egui::Context, app: &mut App, then: &Pending) -> bool {
     }
 }
 
-fn replace_sound(
-    ctx: &egui::Context,
-    app: &mut App,
-    then: &Replace,
-    generation: u64,
-    unsure: bool,
-) -> bool {
+fn replace_sound(ctx: &egui::Context, app: &mut App, then: &Replace, generation: u64) -> bool {
     let p = app.palette;
     // The sound asked about is gone.
     if app.backend.sound_generation() != generation {
@@ -1138,17 +1126,10 @@ fn replace_sound(
         Replace::Step(target) => format!("Selecting {target}"),
         Replace::Audition(patch) => format!("Auditioning \"{}\"", patch.name),
     };
-    let text = if unsure {
-        format!(
-            "The app is still looking for where the sound being edited on the synth is stored, \
-             so it can't tell whether it has unsaved changes. {what} replaces it."
-        )
-    } else {
-        format!(
-            "The sound being edited on the synth has changes that aren't saved. {what} replaces \
-             it, and the changes can't be brought back."
-        )
-    };
+    let text = format!(
+        "The sound being edited on the synth has changes that aren't saved. {what} replaces \
+         it, and the changes can't be brought back."
+    );
     let wait = waiting(app);
     // Saving needs the sound, which may still be on its way.
     let readable = app.controls.name.is_some() && !app.controls.is_stale();
