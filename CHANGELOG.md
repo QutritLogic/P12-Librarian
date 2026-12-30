@@ -19,6 +19,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - `p12 set` changes sound parameters of the program being edited on the synth, such as
   `p12 set osc1.shape=saw lpf.frequency=80`, on Layer A or B, without storing anything.
   `p12 params` lists the parameters and their values.
+- Zen mode (View, F11): the Controls page alone on the whole screen.
+- The help shown on pointing at things can be turned off: Preferences, Help.
 - Arrows on the Controls page select the previous or next program on the synth, and clicking
   the sound's name there shows it in the patch lists.
 - If the sound being edited is replaced before it was saved, such as by selecting another
@@ -62,11 +64,15 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Changed
 
+- The connection is a green or red light at the top right. Clicking it shows the model, OS
+  version and MIDI ports, with Connect or Disconnect. The separate row for connecting is gone.
+- The standing hints in the status bar and on the Controls page, and the version number in the
+  status bar, are gone. The explanations show on pointing at things; the version is in About.
 - Auditioning a patch, and the Controls page's arrows, ask first if the sound being edited
   has changes that aren't saved, with the choice of saving it to a slot.
 - The app opens on the Controls page. Ctrl+1 or Patches shows the patch lists, which also come up
   when a file is opened or added, or a new list started.
-- Preferences is in three sections, Audition, Controls and Appearance, listed on the left. View →
+- Preferences is in four sections, Audition, Controls, Appearance and Help, listed on the left. View →
   Appearance… (Ctrl+Shift+A) opens it at Appearance.
 
 ## [2.2.2] - 2026-12-30

@@ -175,13 +175,15 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                     ui.add_space(8.0);
                 }
                 let hint = match controls.pinned {
-                    Some((_, End::Knob(_))) if controls.pinned_off => "D enables, Del removes.",
-                    Some((_, End::Knob(_))) => "D disables, Del removes.",
-                    _ => "Drag onto a knob.",
+                    Some((_, End::Knob(_))) if controls.pinned_off => Some("D enables, Del removes."),
+                    Some((_, End::Knob(_))) => Some("D disables, Del removes."),
+                    _ => None,
                 };
-                // Moved to the next row whole, rather than broken across two.
-                let hint = RichText::new(hint).size(style::SMALL).color(p.muted);
-                ui.add(egui::Label::new(hint).extend());
+                if let Some(hint) = hint {
+                    // Moved to the next row whole, rather than broken across two.
+                    let hint = RichText::new(hint).size(style::SMALL).color(p.muted);
+                    ui.add(egui::Label::new(hint).extend());
+                }
             });
         });
 }
@@ -234,6 +236,7 @@ fn chip(ui: &mut Ui, controls: &mut Controls, source: i16, uses: usize, p: &Pale
         controls.opened = controls.focus.filter(|&s| settings(s).is_some());
         controls.reveal = controls.opened.is_some();
     }
+    response.on_hover_text("Drag onto a knob to modulate it; click to see what it modulates");
 }
 
 /// An LFO's or envelope's own panel: the tab it is on, its title and the start

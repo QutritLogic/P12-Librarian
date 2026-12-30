@@ -54,6 +54,7 @@ pub enum MenuItem {
     BankSheet,
     Preferences,
     Quit,
+    Zen,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -1254,7 +1255,7 @@ fn recovered(ctx: &egui::Context, app: &mut App) -> bool {
 // ───────────────────────────── Preferences ─────────────────────────────
 
 /// Preferences' sections, listed down its left side.
-const SECTIONS: [&str; 3] = ["Audition", "Controls", "Appearance"];
+const SECTIONS: [&str; 4] = ["Audition", "Controls", "Appearance", "Help"];
 /// The height kept for a section, so the dialog keeps its size between them. Less in a
 /// window too low for it, where Appearance scrolls.
 const SECTION_HEIGHT: f32 = 610.0;
@@ -1264,6 +1265,7 @@ fn preferences(ctx: &egui::Context, app: &mut App, state: &mut PreferencesState)
     let mut audition = app.settings.audition;
     let mut smooth_knobs = app.settings.smooth_knobs;
     let mut thickness = app.settings.cable_thickness;
+    let mut hover_help = app.settings.hover_help;
     // The one shown last is shown again.
     let id = Id::unique("preferences section");
     let mut section: usize = state
@@ -1294,6 +1296,7 @@ fn preferences(ctx: &egui::Context, app: &mut App, state: &mut PreferencesState)
                                 appearance_preferences(ui, app, &mut state.appearance)
                             });
                     }
+                    Some(&"Help") => help_preferences(ui, &mut hover_help, &p),
                     _ => audition_preferences(ui, &mut audition, &p),
                 }
             });
@@ -1325,6 +1328,10 @@ fn preferences(ctx: &egui::Context, app: &mut App, state: &mut PreferencesState)
     }
     if thickness != app.settings.cable_thickness {
         app.update_settings(|s| s.cable_thickness = thickness);
+    }
+    if hover_help != app.settings.hover_help {
+        app.update_settings(|s| s.hover_help = hover_help);
+        style::hover_help(ctx, hover_help);
     }
     !(done || (close && !naming))
 }
@@ -1438,6 +1445,15 @@ fn audition_preferences(ui: &mut Ui, audition: &mut crate::settings::Audition, p
                 ui.end_row();
             });
     });
+}
+
+fn help_preferences(ui: &mut Ui, hover_help: &mut bool, p: &Palette) {
+    ui.checkbox(hover_help, "Show help when pointing at things");
+    style::note(
+        ui,
+        "What a button or knob does, and why a greyed one is off. F1 opens the user guide.",
+        p,
+    );
 }
 
 fn controls_preferences(ui: &mut Ui, smooth_knobs: &mut bool, thickness: &mut f32) {

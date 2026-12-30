@@ -892,7 +892,11 @@ const GLOBAL_PANELS: [(&str, &[usize]); 3] = [
 fn globals(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent>) {
     for (title, positions) in GLOBAL_PANELS {
         panel(ui, p, |ui| {
-            ui.label(RichText::new(title).font(style::bold(style::BODY)));
+            ui.label(RichText::new(title).font(style::bold(style::BODY)))
+                .on_hover_text(
+                    "These are the synth's own settings: they change at once and stay changed. \
+                     The greyed ones could cut the app off from the synth; change them on its panel.",
+                );
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
                 for &position in positions {
@@ -905,10 +909,6 @@ fn globals(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sen
             });
         });
     }
-    ui.label(style::muted(
-        "The greyed settings could cut the app off from the synth; change them on its panel.",
-        p,
-    ));
 }
 
 /// The mod matrix as a table: source, amount and destination for each slot.

@@ -248,16 +248,16 @@ The Prophet 12 ignores SysEx until it's enabled. Press #ui[Global] and set:
 == Connecting
 
 Connect the Prophet 12 by USB and start the app. It looks for MIDI ports with “Prophet 12” in the name and
-connects automatically. The row with the MIDI ports then goes away, and the right-hand end of the menu bar
-shows the model and OS version, e.g. #text(fill: ok)[● Prophet 12 Keyboard OS 1.4.2] (the synth
-reports its OS version without the last part; the Global screen shows all of it). Click it for the #ui[In]
-and #ui[Out] ports, #ui[Rescan MIDI ports] and #ui[Disconnect].
+connects automatically. The light at the right-hand end of the menu bar is then green, and red while no synth is
+connected. Click it for the model and OS version, e.g. Prophet 12 Keyboard, OS 1.4.2 (the synth reports its OS
+version without the last part; the Global screen shows all of it), the #ui[In] and #ui[Out] ports,
+#ui[Rescan MIDI ports], and #ui[Disconnect] or #ui[Connect].
 
 If the synth is unplugged or switched off, the app notices within a few seconds and says so. When it comes
 back, the app connects again by itself, unless you clicked #ui[Disconnect]; #ui[Connect] turns this back on.
 
-If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click #ui[Connect], and use
-#ui[↻] to rescan the ports. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
+If it doesn't connect, click the red light, choose the ports under #ui[In] and #ui[Out] and click #ui[Connect];
+#ui[Rescan MIDI ports] looks for them again. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
 
 #note[
   On *Windows*, only one program at a time can use a MIDI port. Close any DAW, editor or other MIDI software
@@ -285,7 +285,7 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
     #set text(8.5pt)
     #grid(
       columns: (1fr, auto),
-      align(left)[File View Help], [▶ Velvet Sweep #h(6pt) #text(fill: ok)[● Prophet 12 OS 1.4.2 ▾]],
+      align(left)[File View Help], [▶ Velvet Sweep #h(6pt) #text(fill: ok)[●]],
     )
     #v(2pt)
     #grid(
@@ -317,9 +317,8 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
   caption: [The main window: the synth on the left, an opened file on the right.],
 )
 
-- *Menu bar:* at the right, the patch last auditioned and the synth's connection, which you click for the
-  MIDI ports and #ui[Disconnect]. While no synth is connected, a row under the menu bar has the ports and
-  #ui[Connect] instead.
+- *Menu bar:* at the right, the patch last auditioned and the connection light, green or red, which you click
+  for the MIDI ports and #ui[Connect] or #ui[Disconnect].
 - *Prophet 12 pane (left):* the programs on the synth, one bank at a time. Tabs #raw("U1")–#raw("U4") are the
   User banks; #raw("F1")–#raw("F4") (in dimmer italics, a little apart) are the read-only Factory banks. The small number on a tab is
   how many of its 99 slots have been read. Slots not read yet show “—”.
@@ -330,7 +329,8 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
 Drag the gap between the panes to make one wider; double-click it for equal widths. The app remembers the
 width.
 
-Every button has a tooltip. If a button is greyed out, its tooltip says why.
+Point at a button or knob to see what it does; if it is greyed out, this also says why. This help can be turned
+off under #ui[Help] in #ui[File → Preferences…].
 
 == Slots
 
@@ -547,7 +547,7 @@ again. The menu bar shows the name of the patch last auditioned, e.g. #ui[▶ Ve
 To step through a bank by ear, turn on #ui[Audition each patch as you move with the arrow keys] in
 #ui[File → Preferences…]: every #key("↑") or #key("↓") then loads and plays the next patch.
 
-Preferences has its sections listed on the left: #ui[Audition], #ui[Controls] and #ui[Appearance] (@appearance).
+Preferences has its sections listed on the left: #ui[Audition], #ui[Controls], #ui[Appearance] (@appearance) and #ui[Help].
 It opens at the one shown last.
 
 #ui[File → Preferences…] (#key("Ctrl", ",")) also sets the note, its length (0.25–4 s) and the MIDI channel, or turns
@@ -836,8 +836,9 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   [#key("↓") in a search box], [Jump to the first result],
   [#key("Ctrl", "Z")], [Undo the last change on the synth],
   [#key("Ctrl") + drag], [Copy patches instead of moving them],
-  [#key("Ctrl", ",")], [Preferences (audition, controls, appearance)],
+  [#key("Ctrl", ",")], [Preferences (audition, controls, appearance, help)],
   [#key("Ctrl", "Shift", "A")], [Preferences at Appearance (theme and font)],
+  [#key("F11")], [Zen mode on or off],
   [#key("F1")], [Open this guide],
   [#key("Ctrl", "+") #key("Ctrl", "−") #key("Ctrl", "0")], [Zoom in, out, actual size],
   [#key("Esc")], [Close a dialog or menu; clear a search; clear the selection],
@@ -853,11 +854,12 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   problems with Native Instruments Maschine MIDI ports, Digidesign Mbox and CME U2MIDI interfaces. Connect the
   synth directly by USB.
 
-/ The app doesn't find the synth after plugging it in: Click #ui[↻] next to the port lists (#ui[Rescan MIDI
-  ports] in the connection menu while connected).
+/ The app doesn't find the synth after plugging it in: Click the light at the top right, then #ui[Rescan
+  MIDI ports].
 
 / Connecting fails on Windows although the synth is listed: Another program is using the Prophet 12's MIDI
-  port; Windows allows only one at a time. Close DAWs, editors and other MIDI software, then click #ui[Connect].
+  port; Windows allows only one at a time. Close DAWs, editors and other MIDI software, then click #ui[Connect]
+  under the light at the top right.
 
 / A patch sounds different after auditioning: Auditioning replaced the edit buffer. Select the program on the
   synth again to reload it.
@@ -871,6 +873,11 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
 and amplifier, envelopes, LFOs, delay, modulation matrix, and unison and arpeggiator, for Layer A or Layer B.
 #ui[Patches] (#key("Ctrl", "1")) goes to the patch lists. The app opens on the Controls page; opening or adding a
 file, or starting a new list, shows the lists.
+
+#ui[View → Zen mode] (#key("F11")) shows this page alone on the whole screen, without the menu bar and the status
+bar, for undisturbed editing. The connection light and #ui[×], which leaves it, are on the row with
+#ui[Save to slot…]. Errors, and the progress of a write, still appear at the bottom. #key("F11") or going to the
+patch lists also leaves it.
 
 The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B, and
 whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name

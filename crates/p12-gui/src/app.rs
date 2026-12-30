@@ -141,6 +141,8 @@ pub struct App {
     /// Copies of sounds replaced unsaved, offered to be brought back one at a
     /// time, the first first.
     pub recovered: Vec<Recovered>,
+    /// In zen mode: whether the window was fullscreen before it.
+    pub zen: Option<bool>,
     /// The sound is such a copy brought back, from this slot if known.
     pub brought_back: Option<Option<Location>>,
     /// The port names connected to, to notice when they disappear.
@@ -210,6 +212,7 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
         let settings = settings::load();
+        style::hover_help(&ctx, settings.hover_help);
         let themes_changed = Arc::new(AtomicBool::new(false));
         let fonts_changed = Arc::new(AtomicBool::new(false));
         let watcher = themes::watch(
@@ -247,6 +250,7 @@ impl App {
             connected: false,
             auditioned: None,
             recovered: Vec::new(),
+            zen: None,
             brought_back: None,
             os_version: String::new(),
             connected_ports: None,
@@ -2468,6 +2472,7 @@ impl App {
             M::Preferences => self.dialog = Some(Dialog::preferences(&self.settings.theme)),
             M::RestorePoints => self.dialog = Some(Dialog::restore()),
             M::UserGuide => self.open_user_guide(),
+            M::Zen => self.set_zen(self.zen.is_none()),
             M::ZoomIn => self.zoom(1),
             M::ZoomOut => self.zoom(-1),
             M::ZoomReset => self.zoom(0),
@@ -2486,6 +2491,22 @@ impl App {
             M::BankSheet => self.dialog = Some(Dialog::bank_sheet(self)),
             M::Backup => self.back_up_all(),
         }
+    }
+
+    /// Zen mode is the Controls page alone on the whole screen.
+    pub fn set_zen(&mut self, on: bool) {
+        if on == self.zen.is_some() {
+            return;
+        }
+        let ctx = self.backend.ctx().clone();
+        let fullscreen = if on {
+            self.show_page(Page::Controls);
+            self.zen = Some(ctx.input(|i| i.viewport().fullscreen == Some(true)));
+            true
+        } else {
+            self.zen.take() == Some(true)
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(fullscreen));
     }
 
     /// The banks read in full, for the bank sheet.
