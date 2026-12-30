@@ -556,8 +556,8 @@ channel 1 when it is set to All. The note stops early when you audition another 
 from or writes to the synth.
 
 #warning[
-  Auditioning replaces the sound currently being edited on the synth. Save any unsaved edits on the synth
-  first. To keep an auditioned sound, press #ui[Write] on the synth and choose a slot.
+  Auditioning replaces the sound currently being edited on the synth. The app asks first if that sound has changes
+  that aren't saved (@controls). To keep an auditioned sound, press #ui[Write] on the synth and choose a slot.
 ]
 
 = Renaming
@@ -890,6 +890,12 @@ synth's Global settings. Clicking the sound's name goes to the patch lists, with
 Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways to 0.
 Each change is sent to the sound being edited on the synth as you make it. Nothing is stored until you save it:
 selecting a program on the synth undoes the changes.
+
+Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶] or by auditioning, it asks.
+#ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
+#ui[Cancel] leaves everything as it is. Changes made with the synth's knobs count too, and so does a sound which
+differs from what is stored when the app connects; while the app is still looking for that sound, it asks as well.
+It can't ask when a program is selected on the synth itself.
 
 A knob with a thin track around it can be modulated. Right-click it and pick a source, such as LFO 1 or Velocity:
 the app takes a free slot of the mod matrix for it. Then drag the ring around the knob up or down to set the

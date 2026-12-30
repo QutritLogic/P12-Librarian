@@ -588,7 +588,7 @@ impl App {
                 let tip = "Store the sound being edited in a User slot, after a backup";
                 let button = egui::Button::new("Save to slot…");
                 if style::add_button(ui, ready, button, tip).clicked() {
-                    self.start_save_sound();
+                    self.start_save_sound(None);
                 }
             }
             let ready = self.connected && !self.controls.is_stale();

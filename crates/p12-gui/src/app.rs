@@ -15,7 +15,7 @@ use p12_core::Program;
 
 use crate::backend::{self, Backend, Patch, Ports};
 use crate::control::Controls;
-use crate::dialogs::{self, Dialog, Pending};
+use crate::dialogs::{self, Dialog, Pending, Replace};
 use crate::find;
 use crate::plan::{self, ALL_BANKS, PROGRAMS_PER_BANK, Pairs, Query, SearchFilter, USER_BANKS};
 use crate::settings::{self, Font, Rearrange, Settings};
@@ -97,6 +97,8 @@ pub struct App {
     /// Look for the slot of the sound when it has next been read.
     find_sound: bool,
     search: Option<find::Search>,
+    /// Which sound it is looking for, by `Controls::sounds`.
+    search_sound: u64,
     pub backend: Arc<Backend>,
     pub settings: Settings,
     /// Themes from files: those that come with the app, then the user's.
@@ -206,6 +208,7 @@ impl App {
             slot_guessed: false,
             find_sound: false,
             search: None,
+            search_sound: 0,
             polled_at: Instant::now(),
             backend: Arc::new(Backend::new(ctx.clone())),
             must_accept: settings.disclaimer_accepted < settings::DISCLAIMER_VERSION,
@@ -368,6 +371,7 @@ impl App {
                 if std::mem::take(&mut self.find_sound) {
                     let slot = self.synth_selected.or_else(|| self.last_program());
                     self.search = Some(find::Search::new(sound, slot));
+                    self.search_sound = self.controls.sounds();
                 }
             }
             Some(None) => self.controls.unread(),
@@ -1215,12 +1219,19 @@ impl App {
             return;
         };
         let asked = search.asked;
-        if let Some(found) = search.take(location, program) {
-            self.search = None;
-            match found {
-                Some(location) => self.found_sound(location, asked > 1),
-                None => self.info("The sound being edited isn't stored in any slot."),
-            }
+        let Some(found) = search.take(location, program) else {
+            return;
+        };
+        self.search = None;
+        // Not if another sound has taken over meanwhile.
+        if self.search_sound == self.controls.sounds()
+            && !found.is_some_and(|(_, as_stored)| as_stored)
+        {
+            self.controls.mark_unsaved();
+        }
+        match found {
+            Some((location, _)) => self.found_sound(location, asked > 1),
+            None => self.info("The sound being edited isn't stored in any slot."),
         }
     }
 
@@ -1275,8 +1286,7 @@ impl App {
             return;
         }
         let target = self.step_target(by);
-        self.follow_synth(target);
-        self.backend.select_program(target);
+        self.replace_sound(Replace::Step(target));
     }
 
     /// Opens the previous (-1) or next (+1) bank tab.
@@ -1824,12 +1834,58 @@ impl App {
     // ───────────────────────────── The synth ─────────────────────────────
 
     pub fn audition(&mut self, patch: Option<Patch>) {
-        let Some(patch) = patch else { return };
+        if let Some(patch) = patch {
+            self.replace_sound(Replace::Audition(patch));
+        }
+    }
+
+    /// Whether the app is still finding out if the sound being edited is stored.
+    fn sound_unchecked(&self) -> bool {
+        self.find_sound || (self.search.is_some() && self.search_sound == self.controls.sounds())
+    }
+
+    /// Does what takes over the sound being edited, after asking if that may
+    /// lose changes to it.
+    fn replace_sound(&mut self, then: Replace) {
+        let unsure = !self.controls.unsaved();
+        if self.connected && self.busy.is_none() && (!unsure || self.sound_unchecked()) {
+            // So that it can be saved from the question.
+            if self.controls.name.is_none() || self.controls.is_stale() {
+                self.backend.read_sound();
+            }
+            self.dialog = Some(Dialog::ReplaceSound {
+                then,
+                generation: self.backend.sound_generation(),
+                unsure,
+            });
+            return;
+        }
+        self.replace_now(then);
+    }
+
+    /// `replace_sound` without asking.
+    pub fn replace_now(&mut self, then: Replace) {
+        match then {
+            Replace::Step(target) => {
+                if !self.connected || self.busy.is_some() {
+                    return;
+                }
+                self.controls.let_go();
+                self.follow_synth(target);
+                self.backend.select_program(target);
+            }
+            Replace::Audition(patch) => self.audition_now(patch),
+        }
+    }
+
+    fn audition_now(&mut self, patch: Patch) {
         // `run` would drop the job, so the Controls page must not be reset for it.
         if self.busy.is_some() {
             return;
         }
         let settings = self.settings.audition;
+        // The sound a slot was to be looked for is going.
+        self.find_sound = false;
         self.controls.replaced();
         self.run("Auditioning", false, move |b| {
             b.audition(patch.id, settings)?;
@@ -1849,7 +1905,7 @@ impl App {
     }
 
     /// Asks where to store the sound being edited on the synth.
-    pub fn start_save_sound(&mut self) {
+    pub fn start_save_sound(&mut self, then: Option<Replace>) {
         let Some(name) = self.controls.name.clone() else {
             return;
         };
@@ -1858,22 +1914,38 @@ impl App {
             return;
         }
         let generation = self.backend.sound_generation();
-        self.dialog = Some(Dialog::save_sound(name, generation, self.synth_selected));
+        self.dialog = Some(Dialog::save_sound(
+            name,
+            generation,
+            self.synth_selected,
+            then,
+        ));
     }
 
-    pub fn confirm_save_sound(&mut self, target: Location, name: String, was: (String, u64)) {
+    pub fn confirm_save_sound(
+        &mut self,
+        target: Location,
+        name: String,
+        was: (String, u64),
+        then: Option<Replace>,
+    ) {
         self.run_write("Saving", move |b| {
             let report = b.save_sound(target, &name, (&was.0, was.1))?;
             Ok(Box::new(move |app: &mut App| {
                 app.absorb(&report.written, &report.unread);
-                if report.failure.is_none() {
+                let saved = report.failure.is_none();
+                if saved {
                     app.controls.name = Some(name.clone());
+                    app.controls.mark_saved();
                 }
                 app.changed(
                     &format!("Saved \"{name}\" to {target} and verified it."),
                     report.backup_path,
                     report.failure,
                 );
+                if let Some(then) = then.filter(|_| saved) {
+                    app.replace_now(then);
+                }
             }))
         });
     }
