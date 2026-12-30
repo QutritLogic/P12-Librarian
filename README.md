@@ -9,7 +9,8 @@ Free and open source, works offline.
 *Click the picture for the whole video (qutrit.se).*
 
 - **Download:** <https://qutrit.se/p12-studio/> or the [latest release](https://github.com/QutritLogic/P12-Studio/releases/latest):
-  Linux `.deb`, Arch package and AppImage, and a Windows installer
+  Linux `.deb`, Arch package and AppImage, a Windows installer, and a macOS disk image
+  ([not tried on real hardware](docs/macos.md))
 - **User guide:** [PDF](docs/user-guide.pdf), also in the app (F1)
 - **Changes:** [CHANGELOG.md](CHANGELOG.md)
 - **Contact:** qutritlogic@proton.me
@@ -54,7 +55,7 @@ Connect the Prophet 12 by USB, press **Global** and set:
 | MIDI Program Change | On |
 
 Tested with a Prophet 12 Keyboard on OS 1.4.2.3. The Module should work the same way but has not been
-tried. There is no macOS release, but the app builds on macOS from source
+tried. The macOS version has not been tried on a real Mac or with a synth there
 ([docs/macos.md](docs/macos.md)).
 
 ## Command line

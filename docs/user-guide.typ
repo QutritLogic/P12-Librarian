@@ -187,8 +187,8 @@ bottom to the knob it moves.])
 )
 
 #note[
-  The *Prophet 12 Module* is expected to work the same way, but has not been tested. There is no macOS
-  release; it can be built from source, and has not been tried with a synth there.
+  The *Prophet 12 Module* is expected to work the same way, but has not been tested. The macOS
+  version has been started against the simulated synth, and not tried on a real Mac or with a synth there.
 ]
 
 The pictures in this guide were taken with the simulated synth that comes with the source code, so the patch
@@ -224,6 +224,11 @@ file: delete the old one yourself. On Omarchy, copy the icon again (below).
   chmod +x P12-Studio_<version>_x86_64.AppImage
   ./P12-Studio_<version>_x86_64.AppImage
   ```
+
+/ macOS: Intel or Apple chip, macOS 11 or newer; not tried on real hardware. Open the `.dmg` and drag
+  P12 Studio to Applications. It isn't signed with an Apple Developer ID, so macOS blocks it the first time:
+  try to open it, then choose #ui[Open Anyway] under System Settings → Privacy & Security (before macOS 15,
+  Control-click the app and choose Open).
 
 / Windows: Windows 11, 64-bit. Run the downloaded `setup.exe`. Windows shows #emph[“Windows protected your
   PC”] because the installer isn't signed: click #ui[More info], then #ui[Run anyway]. Accept the licence, and
