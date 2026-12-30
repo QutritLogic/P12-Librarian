@@ -268,6 +268,16 @@ impl Synth {
         Ok(())
     }
 
+    /// Selects a program on the synth, by Bank Select and Program Change on
+    /// `channel` (1-16). The synth ignores it while its MIDI Program Change is
+    /// off. As from its panel, the sound being edited is replaced.
+    pub fn select_program(&mut self, channel: u8, location: Location) -> Result<()> {
+        let channel = channel.clamp(1, 16) - 1;
+        self.output.send(&[0xB0 | channel, 32, location.bank()])?;
+        self.output.send(&[0xC0 | channel, location.program()])?;
+        Ok(())
+    }
+
     /// Sends `request` and waits for the first reply that `accept` maps to a value.
     fn request<T>(
         &mut self,

@@ -113,6 +113,9 @@ pub struct Settings {
     pub cables: bool,
     /// How thick those cables are, times the usual.
     pub cable_thickness: f32,
+    /// The last program seen selected on the synth, e.g. "U1:05", for the
+    /// Controls page's arrows to step from until the synth says where it is.
+    pub last_program: Option<String>,
 }
 
 impl Default for Settings {
@@ -131,6 +134,7 @@ impl Default for Settings {
             smooth_knobs: true,
             cables: false,
             cable_thickness: 1.0,
+            last_program: None,
         }
     }
 }

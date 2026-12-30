@@ -16,8 +16,8 @@ use std::time::Duration;
 use eframe::egui;
 use p12_core::param::Layer;
 use p12_core::sysex::{
-    GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, GLOBAL_PARAM_SEND, PARAM_NRPN, global_parameter,
-    os_version_text,
+    GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, GLOBAL_PARAM_SEND, GLOBAL_PROGRAM_CHANGE,
+    PARAM_NRPN, global_parameter, os_version_text,
 };
 use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program, arp, global, name, nrpn, parse_selection};
@@ -86,12 +86,27 @@ struct Reports {
     changes: Vec<nrpn::Change>,
 }
 
+/// Another program took over the edit buffer: `selected` on the synth's panel,
+/// or `None` for one selected from here.
+fn sound_replaced(outbox: &Mutex<Outbox>, reports: &Mutex<Reports>, selected: Option<Location>) {
+    lock(outbox).clear();
+    let mut reports = lock(reports);
+    reports.selected = selected;
+    reports.replaced = true;
+    reports.generation += 1;
+    reports.sound = None;
+    reports.polled = None;
+    reports.changes.clear();
+}
+
 /// Parameter changes to send: only the latest value of each.
 #[derive(Default)]
 struct Outbox {
     queued: BTreeMap<u16, u16>,
     /// Arpeggiator patterns with another number of steps, for Layer A and B.
     patterns: [Option<arp::Pattern>; 2],
+    /// A program to select on the synth.
+    select: Option<Location>,
     /// A thread is sending them.
     sending: bool,
 }
@@ -100,6 +115,7 @@ struct Outbox {
 enum Outgoing {
     Parameter(u16, u16),
     Pattern(Layer, arp::Pattern),
+    Select(Location),
 }
 
 impl Outbox {
@@ -111,6 +127,9 @@ impl Outbox {
     }
 
     fn next(&mut self) -> Option<Outgoing> {
+        if let Some(location) = self.select.take() {
+            return Some(Outgoing::Select(location));
+        }
         for (i, layer) in [Layer::A, Layer::B].into_iter().enumerate() {
             if let Some(pattern) = self.patterns[i].take() {
                 // Notes queued for the old steps would land in the wrong ones.
@@ -132,6 +151,8 @@ pub struct MidiSetup {
     /// MIDI Param Send and Receive are on NRPN; true when not known.
     pub sends_nrpn: bool,
     pub receives_nrpn: bool,
+    /// MIDI Program Change is on; true when not known.
+    pub takes_program_change: bool,
 }
 
 impl Default for MidiSetup {
@@ -140,6 +161,7 @@ impl Default for MidiSetup {
             channel: 1,
             sends_nrpn: true,
             receives_nrpn: true,
+            takes_program_change: true,
         }
     }
 }
@@ -156,6 +178,7 @@ impl MidiSetup {
             }
             GLOBAL_PARAM_SEND => self.sends_nrpn = value == u16::from(PARAM_NRPN),
             GLOBAL_PARAM_RECEIVE => self.receives_nrpn = value == u16::from(PARAM_NRPN),
+            GLOBAL_PROGRAM_CHANGE => self.takes_program_change = value != 0,
             _ => {}
         }
     }
@@ -539,14 +562,7 @@ impl Backend {
         let listener = move |event| {
             match event {
                 FromSynth::Selected(location) => {
-                    lock(&outbox).clear();
-                    let mut reports = lock(&reports);
-                    reports.selected = Some(location);
-                    reports.replaced = true;
-                    reports.generation += 1;
-                    reports.sound = None;
-                    reports.polled = None;
-                    reports.changes.clear();
+                    sound_replaced(&outbox, &reports, Some(location));
                 }
                 FromSynth::Changed(change) => {
                     if let Some(index) = change.number.checked_sub(global::NRPN) {
@@ -565,7 +581,12 @@ impl Backend {
         // Without them the usual settings are assumed.
         let mut setup = MidiSetup::default();
         if let Ok(globals) = synth.fetch_globals() {
-            for index in [GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_SEND, GLOBAL_PARAM_RECEIVE] {
+            for index in [
+                GLOBAL_MIDI_CHANNEL,
+                GLOBAL_PARAM_SEND,
+                GLOBAL_PARAM_RECEIVE,
+                GLOBAL_PROGRAM_CHANGE,
+            ] {
                 if let Some(value) = global_parameter(&globals, index) {
                     setup.set(index, value.into());
                 }
@@ -678,6 +699,13 @@ impl Backend {
         self.send_queued();
     }
 
+    /// Selects a program on the synth, as from its panel. Returns at once;
+    /// `take_changes` reports the sound as replaced when it has been sent.
+    pub fn select_program(self: &Arc<Self>, location: Location) {
+        lock(&self.outbox).select = Some(location);
+        self.send_queued();
+    }
+
     /// Starts the sending thread, unless it is running.
     fn send_queued(self: &Arc<Self>) {
         if std::mem::replace(&mut lock(&self.outbox).sending, true) {
@@ -710,6 +738,13 @@ impl Backend {
                             lock(&backend.setup).set(index.into(), value);
                         }
                         sent
+                    }
+                    // Reported once sent, so the sound read next is the new one.
+                    Outgoing::Select(location) => {
+                        synth.select_program(channel, location).map(|()| {
+                            sound_replaced(&backend.outbox, &backend.reports, None);
+                            backend.ctx.request_repaint();
+                        })
                     }
                     Outgoing::Pattern(layer, pattern) => {
                         synth.fetch_edit_buffer().and_then(|mut sound| {

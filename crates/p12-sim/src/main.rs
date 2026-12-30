@@ -172,6 +172,8 @@ enum Event {
     Sysex(Vec<u8>),
     /// A parameter change received by NRPN.
     Changed(nrpn::Change),
+    /// A program selected by Bank Select and Program Change.
+    Selected(Location),
     /// A line typed to the simulator.
     Typed(String),
 }
@@ -208,6 +210,7 @@ fn globals() -> Vec<u8> {
     data[p12_core::sysex::GLOBAL_MIDI_CHANNEL] = 1;
     data[p12_core::sysex::GLOBAL_PARAM_SEND] = p12_core::sysex::PARAM_NRPN;
     data[p12_core::sysex::GLOBAL_PARAM_RECEIVE] = p12_core::sysex::PARAM_NRPN;
+    data[p12_core::sysex::GLOBAL_PROGRAM_CHANGE] = 1;
     data
 }
 
@@ -372,6 +375,7 @@ fn run(cli: Cli) -> Result<()> {
     let (tx, incoming) = mpsc::channel::<Event>();
     let mut assembler = p12_midi::SysexAssembler::new();
     let mut decoder = nrpn::Decoder::default();
+    let mut bank = 0;
     let mut input = MidiInput::new(&cli.name)?;
     input.ignore(Ignore::None);
     let typed = tx.clone();
@@ -384,9 +388,15 @@ fn run(cli: Cli) -> Result<()> {
                     println!("{}", change_text(change));
                     let _ = tx.send(Event::Changed(change));
                 }
-                match bytes.first().map(|b| b & 0xF0) {
-                    Some(0x90) if bytes.get(2).is_some_and(|&v| v > 0) => {
-                        println!("Note on {} (channel {})", bytes[1], (bytes[0] & 0x0F) + 1)
+                match *bytes {
+                    [status, note, velocity] if status & 0xF0 == 0x90 && velocity > 0 => {
+                        println!("Note on {note} (channel {})", (status & 0x0F) + 1)
+                    }
+                    [status, 32, value] if status & 0xF0 == 0xB0 => bank = value,
+                    [status, program] if status & 0xF0 == 0xC0 => {
+                        if let Ok(location) = Location::new(bank, program) {
+                            let _ = tx.send(Event::Selected(location));
+                        }
                     }
                     _ => {}
                 }
@@ -416,6 +426,14 @@ fn run(cli: Cli) -> Result<()> {
     for event in incoming {
         match event {
             Event::Changed(change) => apply(&mut synth, change),
+            // The synth doesn't send back what it was told.
+            Event::Selected(location) => {
+                if synth.globals[p12_core::sysex::GLOBAL_PROGRAM_CHANGE] != 0 {
+                    current = location;
+                    select(&mut synth, location);
+                    println!("Selected {location} {}", synth.edit_buffer.name());
+                }
+            }
             Event::Sysex(bytes) => {
                 if let Some(reply) = answer(&mut synth, &cli, &bytes) {
                     std::thread::sleep(Duration::from_millis(cli.delay_ms));

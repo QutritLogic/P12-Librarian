@@ -454,12 +454,33 @@ impl App {
 
     /// The sound on the Controls page: its slot, names, how the layers are
     /// played and the tags of what is stored there.
-    fn patch_info(&self, ui: &mut Ui) {
+    fn patch_info(&mut self, ui: &mut Ui) {
         let p = self.palette;
         let Some(name) = &self.controls.name else {
             return;
         };
+        let ready =
+            self.connected && self.busy.is_none() && self.backend.midi_setup().takes_program_change;
+        let mut step = None;
+        let mut show = false;
         ui.horizontal_wrapped(|ui| {
+            // First in the row, so they stay put as the names change.
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for (arrow, by) in [("◀", -1), ("▶", 1)] {
+                let tip = if !self.connected {
+                    "Connect to the Prophet 12 to change programs".to_string()
+                } else if !self.backend.midi_setup().takes_program_change {
+                    "Set MIDI Program Change to On in the synth's Global settings".to_string()
+                } else {
+                    format!(
+                        "Select {} on the synth. Changes not saved to a slot are lost.",
+                        self.step_target(by)
+                    )
+                };
+                if style::add_button(ui, ready, egui::Button::new(arrow), &tip).clicked() {
+                    step = Some(by);
+                }
+            }
             ui.spacing_mut().item_spacing.x = 16.0;
             // Audition leaves the synth on the program selected before it.
             let slot = self.synth_selected().filter(|_| self.auditioned.is_none());
@@ -476,7 +497,15 @@ impl App {
             } else {
                 p.text
             };
-            ui.label(RichText::new(name).font(style::bold(20.0)).color(colour));
+            let title = RichText::new(name).font(style::bold(20.0)).color(colour);
+            let title = egui::Label::new(title)
+                .selectable(false)
+                .sense(egui::Sense::click());
+            show = ui
+                .add(title)
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Show the patch lists")
+                .clicked();
             ui.label(style::muted(
                 format!("Layer B: {}", self.controls.name_b),
                 &p,
@@ -498,6 +527,16 @@ impl App {
                 }
             }
         });
+        if let Some(by) = step {
+            self.step_program(by);
+        }
+        if show {
+            // An auditioned sound is in no slot.
+            if let Some(location) = self.synth_selected().filter(|_| self.auditioned.is_none()) {
+                self.show_in_list(location);
+            }
+            self.show_page(Page::Patches);
+        }
     }
 
     /// The synth's parameters, with what keeps them from working said above.
