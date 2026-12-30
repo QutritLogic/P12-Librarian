@@ -487,7 +487,10 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
             state.offset = 0.0;
             scroll = scroll.vertical_scroll_offset(0.0);
         }
-        if let Some(target) = state.scroll_to.take() {
+        // A list not drawn before has no height to scroll by yet, so that waits a frame.
+        if state.viewport <= 0.0 && state.scroll_to.is_some() {
+            ui.ctx().request_repaint();
+        } else if let Some(target) = state.scroll_to.take() {
             let top = target as f32 * ROW_HEIGHT;
             let bottom = top + ROW_HEIGHT;
             if top < state.offset {
