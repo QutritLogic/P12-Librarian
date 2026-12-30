@@ -3,8 +3,10 @@
 use std::fmt;
 use std::ops::Range;
 
+use crate::arp::{self, Pattern, Step};
 use crate::pack::{self, PROGRAM_SIZE};
-use crate::{Error, Result, name};
+use crate::param::{self, Layer};
+use crate::{Error, Result, name, offsets};
 
 /// Name byte ranges, found by inspecting real dumps (OS 1.x). Each layer
 /// occupies 512 bytes (Layer B = Layer A + 512, like the NRPN numbering),
@@ -16,6 +18,12 @@ const LAYER_B_NAME: Range<usize> = 914..934;
 /// makes the B half an exact copy of the A half, name included (verified by
 /// diffing edit buffer dumps before and after it).
 const LAYER_SIZE: usize = PROGRAM_SIZE / 2;
+
+/// Where a layer keeps its arpeggiator pattern: the number of steps, the
+/// notes and the velocities.
+const ARP_LENGTH: usize = 301;
+const ARP_NOTES: usize = 306;
+const ARP_VELOCITIES: usize = 338;
 
 /// Offsets (within a layer) that hold the same value in both layers of every
 /// real program examined, even when the layers differ: probably program-wide
@@ -106,6 +114,82 @@ impl Program {
         format!("{hash:016x}")
     }
 
+    /// The value of the parameter with NRPN `number`, if it is one of
+    /// `param`'s and the byte is in its range.
+    pub fn value(&self, number: u16) -> Option<i16> {
+        let (parameter, offset) = locate(number)?;
+        parameter.from_wire(self.data[offset].into())
+    }
+
+    /// Sets the parameter with NRPN `number`, as the synth does with its edit
+    /// buffer. `value` is as shown, and ignored if out of range.
+    pub fn set_value(&mut self, number: u16, value: i16) {
+        let Some((parameter, offset)) = locate(number) else {
+            return;
+        };
+        let Ok(byte) = u8::try_from(parameter.to_wire(value)) else {
+            return;
+        };
+        if value < parameter.min || value > parameter.max {
+            return;
+        }
+        self.data[offset] = byte;
+        if parameter.shared {
+            self.data[offset + LAYER_SIZE] = byte;
+        }
+    }
+
+    /// Takes in an NRPN change to a parameter or to the arpeggiator's pattern,
+    /// as the synth does with its edit buffer. Others are ignored.
+    pub fn apply_nrpn(&mut self, number: u16, wire: u16) {
+        if let Some(place) = arp::place(number) {
+            let first = if place.velocity {
+                ARP_VELOCITIES
+            } else {
+                ARP_NOTES
+            };
+            if let Ok(byte) = u8::try_from(wire) {
+                self.data[layer_start(place.layer) + first + place.step] = byte;
+            }
+        } else if let Some((parameter, _)) = param::by_number(number)
+            && let Some(value) = parameter.from_wire(wire)
+        {
+            self.set_value(number, value);
+        }
+    }
+
+    pub fn arp_pattern(&self, layer: Layer) -> Pattern {
+        let start = layer_start(layer);
+        let length = usize::from(self.data[start + ARP_LENGTH]).min(arp::STEPS);
+        let steps = (0..length)
+            .map(|i| {
+                Step::from_bytes(
+                    self.data[start + ARP_NOTES + i],
+                    self.data[start + ARP_VELOCITIES + i],
+                )
+            })
+            .collect();
+        Pattern { steps }
+    }
+
+    /// Stores the first `arp::STEPS` steps. As the synth does, the slots after
+    /// them are filled with rests of the first note.
+    pub fn set_arp_pattern(&mut self, layer: Layer, pattern: &Pattern) {
+        let start = layer_start(layer);
+        let steps = &pattern.steps[..pattern.steps.len().min(arp::STEPS)];
+        let unused = Step {
+            note: steps.first().map_or(127, |s| s.note),
+            rest: true,
+            velocity: arp::DEFAULT_VELOCITY,
+        };
+        self.data[start + ARP_LENGTH] = steps.len() as u8;
+        for i in 0..arp::STEPS {
+            let step = steps.get(i).unwrap_or(&unused);
+            self.data[start + ARP_NOTES + i] = step.note_byte();
+            self.data[start + ARP_VELOCITIES + i] = step.velocity.clamp(1, 127);
+        }
+    }
+
     /// Sets the Layer A (panel) name, padded with spaces as the synth does.
     pub fn set_name(&mut self, name: &str) -> Result<()> {
         name::validate(name)?;
@@ -113,6 +197,23 @@ impl Program {
         field.fill(b' ');
         field[..name.len()].copy_from_slice(name.as_bytes());
         Ok(())
+    }
+}
+
+/// The parameter with NRPN `number`, and the byte it is stored in. Shared ones
+/// are read from the Layer A half.
+fn locate(number: u16) -> Option<(&'static param::Parameter, usize)> {
+    let (parameter, layer) = param::by_number(number)?;
+    Some((
+        parameter,
+        layer_start(layer) + offsets::offset(parameter.number)?,
+    ))
+}
+
+fn layer_start(layer: Layer) -> usize {
+    match layer {
+        Layer::A => 0,
+        Layer::B => LAYER_SIZE,
     }
 }
 
@@ -176,6 +277,79 @@ mod tests {
     #[test]
     fn reads_padded_name() {
         assert_eq!(named("Brass Pad").name(), "Brass Pad");
+    }
+
+    #[test]
+    fn every_parameter_has_a_byte_of_its_own() {
+        let mut offsets: Vec<usize> = param::parameters()
+            .iter()
+            .flat_map(|p| {
+                let b = (!p.shared).then(|| locate(p.number_in(Layer::B)));
+                [Some(locate(p.number)), b].into_iter().flatten()
+            })
+            .map(|found| found.expect("mapped").1)
+            .collect();
+        let count = offsets.len();
+        offsets.sort_unstable();
+        offsets.dedup();
+        assert_eq!(offsets.len(), count);
+        for name in [LAYER_A_NAME, LAYER_B_NAME] {
+            assert!(!offsets.iter().any(|o| name.contains(o)));
+        }
+    }
+
+    #[test]
+    fn reads_and_sets_parameters_where_the_synth_keeps_them() {
+        let mut program = Program::from_bytes(&[0; PROGRAM_SIZE]).unwrap();
+        let number = |name| param::find(name).unwrap().number;
+        // Offsets measured on a real synth.
+        for (name, offset, value, byte) in [
+            ("osc1.pitch", 0, 60, 60),
+            ("osc2.pitch", 1, 72, 72),
+            ("delay1.time", 96, 200, 200),
+            ("delay4.pan", 167, 64, 64),
+            ("feedback.amount", 94, -20, 107),
+            ("arp.bpm", 256, 125, 125),
+            ("osc.fm-mode", 64, 1, 1),
+        ] {
+            program.set_value(number(name), value);
+            assert_eq!(program.as_bytes()[offset], byte, "{name}");
+            assert_eq!(program.value(number(name)), Some(value), "{name}");
+        }
+        // Layer B is the second half; the split settings are kept in both.
+        program.set_value(number("osc1.pitch") + 512, 48);
+        assert_eq!(program.as_bytes()[512], 48);
+        assert_eq!(program.value(number("osc1.pitch")), Some(60));
+        program.set_value(number("split.point"), 62);
+        assert_eq!(program.as_bytes()[424], 62);
+        assert_eq!(program.as_bytes()[936], 62);
+        program.set_value(number("lpf.frequency"), 999);
+        assert_eq!(program.value(number("lpf.frequency")), Some(0));
+    }
+
+    #[test]
+    fn keeps_the_arpeggiator_pattern_as_the_synth_does() {
+        let mut program = Program::from_bytes(&[0; PROGRAM_SIZE]).unwrap();
+        assert!(program.arp_pattern(Layer::A).steps.is_empty());
+        // Four notes, as in a program from the synth.
+        let pattern = Pattern {
+            steps: [70, 61, 54, 65].map(|n| Step::new(n, 97)).to_vec(),
+        };
+        program.set_arp_pattern(Layer::B, &pattern);
+        let bytes = program.as_bytes();
+        assert_eq!(bytes[512 + 301], 4);
+        assert_eq!(bytes[512 + 306..512 + 311], [70, 61, 54, 65, 198]);
+        assert_eq!(bytes[512 + 338..512 + 343], [97, 97, 97, 97, 100]);
+        assert_eq!(program.arp_pattern(Layer::B), pattern);
+        assert!(program.arp_pattern(Layer::A).steps.is_empty());
+
+        // NRPN 814 is Layer B's second note, 846 its second velocity.
+        program.apply_nrpn(814, 128 + 62);
+        program.apply_nrpn(846, 3);
+        let second = program.arp_pattern(Layer::B).steps[1];
+        assert_eq!((second.note, second.rest, second.velocity), (62, true, 3));
+        program.apply_nrpn(90, 80);
+        assert_eq!(program.value(90), Some(80));
     }
 
     #[test]

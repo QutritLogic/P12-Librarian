@@ -8,8 +8,7 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Parser, Subcommand};
 use p12_core::param::{self, Layer, Parameter};
 use p12_core::sysex::{
-    GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, PARAM_RECEIVE_NRPN, global_parameter,
-    os_version_text,
+    GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, PARAM_NRPN, global_parameter, os_version_text,
 };
 use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program, parse_selection};
@@ -450,6 +449,17 @@ fn params(filter: Option<&str>) -> Result<()> {
         .collect();
     ensure!(!found.is_empty(), "no parameter name contains {filter:?}");
     let mut out = io::stdout().lock();
+    // One parameter with many values: list them all.
+    if let [p] = found[..]
+        && !p.values.is_empty()
+    {
+        for (value, name) in (p.min..).zip(p.values) {
+            if writeln!(out, "{value:>3}  {name}").is_err() {
+                break;
+            }
+        }
+        return Ok(());
+    }
     for p in found {
         // Stop quietly if the output is closed, as by `head`.
         if writeln!(out, "{:<22} {}", p.name, p.range()).is_err() {
@@ -475,7 +485,7 @@ fn parse_settings(settings: &[String]) -> Result<Vec<(&'static Parameter, i16)>>
 /// The synth ignores NRPN unless MIDI Param Receive says so, without a word.
 fn check_receives_nrpn(globals: &[u8]) -> Result<()> {
     let set_to = match global_parameter(globals, GLOBAL_PARAM_RECEIVE) {
-        Some(PARAM_RECEIVE_NRPN) | None => return Ok(()),
+        Some(PARAM_NRPN) | None => return Ok(()),
         Some(0) => "Off",
         Some(1) => "CC",
         Some(_) => "something else",

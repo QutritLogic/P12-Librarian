@@ -14,10 +14,14 @@ use std::thread;
 use std::time::Duration;
 
 use eframe::egui;
-use p12_core::sysex::{GLOBAL_MIDI_CHANNEL, global_parameter, os_version_text};
+use p12_core::param::Layer;
+use p12_core::sysex::{
+    GLOBAL_MIDI_CHANNEL, GLOBAL_PARAM_RECEIVE, GLOBAL_PARAM_SEND, GLOBAL_PROGRAM_CHANGE,
+    PARAM_NRPN, global_parameter, os_version_text,
+};
 use p12_core::syx::{self, Entry};
-use p12_core::{Location, Message, Program, name, parse_selection};
-use p12_midi::Synth;
+use p12_core::{Location, Message, Program, arp, global, name, nrpn, parse_selection};
+use p12_midi::{FromSynth, Synth};
 
 use crate::settings::Audition;
 use crate::{files, paths};
@@ -29,6 +33,9 @@ const WRITE_SETTLE: Duration = Duration::from_millis(150);
 /// audition note, so the note sounds with the new patch.
 const AUDITION_LOAD_SETTLE: Duration = Duration::from_millis(50);
 const AUDITION_VELOCITY: u8 = 100;
+/// Pause between selecting a program and loading a sound over it, so that the
+/// program's own doesn't land on top.
+const SELECT_SETTLE: Duration = Duration::from_millis(100);
 
 pub type CmdResult<T> = Result<T, String>;
 
@@ -48,14 +55,150 @@ pub struct Backend {
     /// The progress of the operation running now.
     progress: Mutex<Option<Progress>>,
     synth: Mutex<Option<Synth>>,
-    /// The program last selected on the synth's panel, until the app has shown it.
-    selected_on_synth: Arc<Mutex<Option<Location>>>,
+    /// What the synth has reported, until the app has shown it.
+    reports: Arc<Mutex<Reports>>,
+    /// Parameter changes waiting to be sent.
+    outbox: Arc<Mutex<Outbox>>,
+    /// The synth's MIDI settings, from its Global parameters.
+    setup: Arc<Mutex<MidiSetup>>,
     library: Mutex<Library>,
     cancel: AtomicBool,
     /// The audition note that is still sounding, if any.
     sounding: Mutex<Option<SoundingNote>>,
     /// Counts audition notes, so a timer only stops the note it started.
     note_generation: AtomicU64,
+    /// A `poll_sound` is reading.
+    polling: AtomicBool,
+}
+
+/// What was done on the synth's panel since the app last looked.
+#[derive(Default)]
+struct Reports {
+    selected: Option<Location>,
+    /// The edit buffer, as last read for the Controls page.
+    /// The sound read, or `None` if it couldn't be.
+    sound: Option<Option<Program>>,
+    /// The Global parameter dump, read along with it.
+    globals: Option<Vec<u8>>,
+    /// How many times another program has taken over the edit buffer.
+    generation: u64,
+    /// Another program took over the edit buffer.
+    replaced: bool,
+    /// The edit buffer, as read again by `poll_sound`.
+    polled: Option<Program>,
+    /// Programs read from their slots by `read_slot`.
+    slots: Vec<(Location, Program)>,
+    changes: Vec<nrpn::Change>,
+    /// Those made before the sound was replaced.
+    before: Vec<nrpn::Change>,
+}
+
+/// Another program took over the edit buffer: `selected` on the synth's panel,
+/// or `None` for one selected from here.
+fn sound_replaced(outbox: &Mutex<Outbox>, reports: &Mutex<Reports>, selected: Option<Location>) {
+    lock(outbox).clear();
+    let mut reports = lock(reports);
+    // What was changed just before belongs to the sound being replaced.
+    let changes = std::mem::take(&mut reports.changes);
+    if !reports.replaced {
+        reports.before = changes;
+    }
+    reports.selected = selected;
+    reports.replaced = true;
+    reports.generation += 1;
+    reports.sound = None;
+    reports.polled = None;
+}
+
+/// Parameter changes to send: only the latest value of each.
+#[derive(Default)]
+struct Outbox {
+    queued: BTreeMap<u16, u16>,
+    /// Arpeggiator patterns with another number of steps, for Layer A and B.
+    patterns: [Option<arp::Pattern>; 2],
+    /// A program to select on the synth.
+    select: Option<Location>,
+    /// A slot to read, for finding where the sound being edited is stored. What
+    /// is in it doesn't depend on that sound, so `clear` leaves it.
+    read: Option<Location>,
+    /// A thread is sending them.
+    sending: bool,
+}
+
+/// What the sender does next.
+enum Outgoing {
+    Parameter(u16, u16),
+    Pattern(Layer, arp::Pattern),
+    Select(Location),
+    Read(Location),
+}
+
+impl Outbox {
+    /// Drops what was for a sound that has been replaced.
+    fn clear(&mut self) {
+        // Global settings aren't part of the sound.
+        self.queued.retain(|&n, _| n >= global::NRPN);
+        self.patterns = Default::default();
+    }
+
+    fn next(&mut self) -> Option<Outgoing> {
+        if let Some(location) = self.select.take() {
+            return Some(Outgoing::Select(location));
+        }
+        for (i, layer) in [Layer::A, Layer::B].into_iter().enumerate() {
+            if let Some(pattern) = self.patterns[i].take() {
+                // Notes queued for the old steps would land in the wrong ones.
+                self.queued
+                    .retain(|&n, _| arp::place(n).is_none_or(|p| p.layer != layer));
+                return Some(Outgoing::Pattern(layer, pattern));
+            }
+        }
+        if let Some((number, value)) = self.queued.pop_first() {
+            return Some(Outgoing::Parameter(number, value));
+        }
+        self.read.take().map(Outgoing::Read)
+    }
+}
+
+/// How the synth takes and gives parameter changes.
+#[derive(Clone, Copy)]
+pub struct MidiSetup {
+    /// 1-16.
+    pub channel: u8,
+    /// MIDI Param Send and Receive are on NRPN; true when not known.
+    pub sends_nrpn: bool,
+    pub receives_nrpn: bool,
+    /// MIDI Program Change is on; true when not known.
+    pub takes_program_change: bool,
+}
+
+impl Default for MidiSetup {
+    fn default() -> Self {
+        Self {
+            channel: 1,
+            sends_nrpn: true,
+            receives_nrpn: true,
+            takes_program_change: true,
+        }
+    }
+}
+
+impl MidiSetup {
+    /// Takes in a Global parameter; `index` as in the Global parameter dump.
+    fn set(&mut self, index: usize, value: u16) {
+        match index {
+            GLOBAL_MIDI_CHANNEL => {
+                self.channel = u8::try_from(value)
+                    .ok()
+                    .filter(|c| (1..=16).contains(c))
+                    .unwrap_or(1)
+            }
+            GLOBAL_PARAM_SEND => self.sends_nrpn = value == u16::from(PARAM_NRPN),
+            GLOBAL_PARAM_RECEIVE => self.receives_nrpn = value == u16::from(PARAM_NRPN),
+            GLOBAL_PROGRAM_CHANGE => self.takes_program_change = value != 0,
+            _ => {}
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -220,6 +363,65 @@ pub struct RestoreSlot {
     pub name: String,
 }
 
+/// The folder in the backup folder for copies of sounds replaced unsaved.
+const RECOVERED_DIR: &str = "Recovered sounds";
+/// How many of them are kept.
+const RECOVERED_KEPT: usize = 10;
+
+/// Saves a copy of a sound that was replaced before it was stored.
+pub fn keep_recovered(program: &Program) -> CmdResult<()> {
+    keep_in(
+        &paths::backup_dir()?.join(RECOVERED_DIR),
+        program,
+        &timestamp(),
+    )
+}
+
+/// `keep_recovered` in `dir`, removing all but the newest copies there.
+fn keep_in(dir: &Path, program: &Program, stamp: &str) -> CmdResult<()> {
+    let name = syx::file_name(None, program);
+    let name = name.strip_prefix("edit ").unwrap_or(&name);
+    let message = Message::EditBufferDump(program.clone());
+    let data = syx::encode([&message]);
+    let path = split_path(dir, &format!("{stamp} {name}"), &data, &BTreeSet::new());
+    write_syx(&path, &[message])?;
+
+    let entries = fs::read_dir(dir).map_err(|e| format!("Reading {}: {e}", dir.display()))?;
+    let mut copies = Vec::new();
+    let found = entries.flatten().map(|entry| entry.path()).filter(|path| {
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_copy)
+    });
+    let remove =
+        |old: &Path| fs::remove_file(old).map_err(|e| format!("Deleting {}: {e}", old.display()));
+    for old in found {
+        // The same sound again, brought back and left once more, is kept once.
+        if old != path && fs::read(&old).is_ok_and(|held| held == data) {
+            remove(&old)?;
+        } else {
+            copies.push(old);
+        }
+    }
+    copies.sort();
+    for old in copies.iter().rev().skip(RECOVERED_KEPT) {
+        remove(old)?;
+    }
+    Ok(())
+}
+
+/// Whether a file is named as `keep_in` names them, `YYYYMMDD-HHMMSS ….syx`,
+/// so nothing else put in the folder is removed.
+fn is_copy(name: &str) -> bool {
+    let stamped = name.len() > 16
+        && name.bytes().take(16).enumerate().all(|(i, b)| match i {
+            8 => b == b'-',
+            15 => b == b' ',
+            _ => b.is_ascii_digit(),
+        });
+    stamped && name.ends_with(".syx")
+}
+
 /// Programs read from a .syx file, with their slots (None for an edit buffer dump).
 type FilePrograms = Vec<(Option<Location>, Program)>;
 
@@ -336,11 +538,14 @@ impl Backend {
             ctx,
             progress: Mutex::new(None),
             synth: Mutex::new(None),
-            selected_on_synth: Arc::default(),
+            reports: Arc::default(),
+            outbox: Arc::default(),
+            setup: Arc::default(),
             library: Mutex::new(Library::default()),
             cancel: AtomicBool::new(false),
             sounding: Mutex::new(None),
             note_generation: AtomicU64::new(0),
+            polling: AtomicBool::new(false),
         }
     }
 
@@ -386,7 +591,8 @@ impl Backend {
             self.stop_note(synth);
         }
         *guard = None;
-        *lock(&self.selected_on_synth) = None;
+        *lock(&self.reports) = Reports::default();
+        lock(&self.outbox).clear();
     }
 
     /// Reads programs one by one, calling `each` as they arrive. Stops early if cancelled.
@@ -425,17 +631,44 @@ impl Backend {
     /// Returns its OS version, e.g. "1.4.2".
     pub fn connect(&self, input: usize, output: usize) -> CmdResult<String> {
         self.close_synth(); // close any previous connection first
-        let selected = Arc::clone(&self.selected_on_synth);
+        let reports = Arc::clone(&self.reports);
+        let outbox = Arc::clone(&self.outbox);
+        let setup = Arc::clone(&self.setup);
         let ctx = self.ctx.clone();
-        let mut synth =
-            Synth::connect_following(&input.to_string(), &output.to_string(), move |location| {
-                *lock(&selected) = Some(location);
-                ctx.request_repaint();
-            })
+        let listener = move |event| {
+            match event {
+                FromSynth::Selected(location) => {
+                    sound_replaced(&outbox, &reports, Some(location));
+                }
+                FromSynth::Changed(change) => {
+                    if let Some(index) = change.number.checked_sub(global::NRPN) {
+                        lock(&setup).set(index.into(), change.value);
+                    }
+                    lock(&reports).changes.push(change);
+                }
+            }
+            ctx.request_repaint();
+        };
+        let mut synth = Synth::connect_following(&input.to_string(), &output.to_string(), listener)
             .str_err()?;
         let version = synth
             .identify()
             .map_err(|e| format!("The ports opened, but no Prophet 12 answered. {e}"))?;
+        // Without them the usual settings are assumed.
+        let mut setup = MidiSetup::default();
+        if let Ok(globals) = synth.fetch_globals() {
+            for index in [
+                GLOBAL_MIDI_CHANNEL,
+                GLOBAL_PARAM_SEND,
+                GLOBAL_PARAM_RECEIVE,
+                GLOBAL_PROGRAM_CHANGE,
+            ] {
+                if let Some(value) = global_parameter(&globals, index) {
+                    setup.set(index, value.into());
+                }
+            }
+        }
+        *lock(&self.setup) = setup;
         *lock(&self.synth) = Some(synth);
         Ok(os_version_text(&version))
     }
@@ -446,7 +679,183 @@ impl Backend {
 
     /// The program selected on the synth since this was last asked, if any.
     pub fn take_selection(&self) -> Option<Location> {
-        lock(&self.selected_on_synth).take()
+        lock(&self.reports).selected.take()
+    }
+
+    /// The parameter changes made on the synth since this was last asked, and
+    /// whether the sound was replaced. The first are those made before that,
+    /// to the sound that was there; the last are to the one there now.
+    pub fn take_changes(&self) -> (Vec<nrpn::Change>, bool, Vec<nrpn::Change>) {
+        let mut reports = lock(&self.reports);
+        (
+            std::mem::take(&mut reports.before),
+            std::mem::take(&mut reports.replaced),
+            std::mem::take(&mut reports.changes),
+        )
+    }
+
+    /// Reads the sound being edited on the synth and the Global settings, for
+    /// `take_sound` and `take_globals`. Returns at once; an audition note keeps
+    /// sounding.
+    pub fn read_sound(self: &Arc<Self>) {
+        let backend = Arc::clone(self);
+        thread::spawn(move || {
+            let generation = lock(&backend.reports).generation;
+            let (sound, globals) = match lock(&backend.synth).as_mut() {
+                // Another program was selected while waiting, and is read in its turn.
+                Some(_) if lock(&backend.reports).generation != generation => return,
+                Some(synth) => (synth.fetch_edit_buffer().ok(), synth.fetch_globals().ok()),
+                None => (None, None),
+            };
+            let mut reports = lock(&backend.reports);
+            reports.globals = globals;
+            // Not if another program was selected meanwhile.
+            if reports.generation == generation {
+                reports.sound = Some(sound);
+            }
+            backend.ctx.request_repaint();
+        });
+    }
+
+    /// The outcome of `read_sound` since this was last asked.
+    pub fn take_sound(&self) -> Option<Option<Program>> {
+        lock(&self.reports).sound.take()
+    }
+
+    /// Reads the sound again, for `take_polled`, to catch what the synth
+    /// doesn't report, such as a basic patch loaded from its panel. Returns at
+    /// once, and does nothing while the synth is busy or changes are waiting to
+    /// be sent.
+    pub fn poll_sound(self: &Arc<Self>) {
+        if self.polling.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let backend = Arc::clone(self);
+        thread::spawn(move || {
+            let generation = lock(&backend.reports).generation;
+            let idle = !lock(&backend.outbox).sending;
+            let sound = backend
+                .synth
+                .try_lock()
+                .ok()
+                .filter(|_| idle)
+                .and_then(|mut synth| synth.as_mut()?.fetch_edit_buffer().ok());
+            let mut reports = lock(&backend.reports);
+            if let Some(sound) = sound
+                && reports.generation == generation
+            {
+                reports.polled = Some(sound);
+                backend.ctx.request_repaint();
+            }
+            backend.polling.store(false, Ordering::Relaxed);
+        });
+    }
+
+    pub fn take_polled(&self) -> Option<Program> {
+        lock(&self.reports).polled.take()
+    }
+
+    pub fn take_globals(&self) -> Option<Vec<u8>> {
+        lock(&self.reports).globals.take()
+    }
+
+    pub fn midi_setup(&self) -> MidiSetup {
+        *lock(&self.setup)
+    }
+
+    /// Changes a parameter, or a note or velocity of the arpeggiator's pattern,
+    /// in the sound being edited on the synth; nothing is stored. Returns at
+    /// once: a thread sends what is queued, when the synth is free, leaving out
+    /// values already replaced by newer ones.
+    pub fn set_parameter(self: &Arc<Self>, number: u16, value: u16) {
+        lock(&self.outbox).queued.insert(number, value);
+        self.send_queued();
+    }
+
+    /// Gives the sound being edited a pattern with another number of steps.
+    /// That number has no NRPN, so the sound is read, changed and sent back.
+    pub fn set_pattern(self: &Arc<Self>, layer: Layer, pattern: arp::Pattern) {
+        lock(&self.outbox).patterns[layer as usize] = Some(pattern);
+        self.send_queued();
+    }
+
+    /// Selects a program on the synth, as from its panel. Returns at once;
+    /// `take_changes` reports the sound as replaced when it has been sent.
+    pub fn select_program(self: &Arc<Self>, location: Location) {
+        lock(&self.outbox).select = Some(location);
+        self.send_queued();
+    }
+
+    /// Reads the program stored in a slot, for `take_slots`. Returns at once;
+    /// changes waiting to be sent go first, and a slot not yet asked for gives
+    /// way to this one.
+    pub fn read_slot(self: &Arc<Self>, location: Location) {
+        lock(&self.outbox).read = Some(location);
+        self.send_queued();
+    }
+
+    /// The slots `read_slot` has read since this was last asked.
+    pub fn take_slots(&self) -> Vec<(Location, Program)> {
+        std::mem::take(&mut lock(&self.reports).slots)
+    }
+
+    /// Starts the sending thread, unless it is running.
+    fn send_queued(self: &Arc<Self>) {
+        if std::mem::replace(&mut lock(&self.outbox).sending, true) {
+            return;
+        }
+        let backend = Arc::clone(self);
+        thread::spawn(move || {
+            loop {
+                // Of the sound that the changes taken next were made for.
+                let generation = lock(&backend.reports).generation;
+                let next = {
+                    let mut outbox = lock(&backend.outbox);
+                    let next = outbox.next();
+                    outbox.sending = next.is_some();
+                    next
+                };
+                let Some(next) = next else { break };
+                let channel = lock(&backend.setup).channel;
+                // The audition note keeps sounding, so the change can be heard.
+                let mut synth = lock(&backend.synth);
+                let Some(synth) = synth.as_mut() else {
+                    continue;
+                };
+                // A failure means the synth is gone, which the port watch reports.
+                let _ = match next {
+                    Outgoing::Parameter(number, value) => {
+                        let sent = synth.send_nrpn(channel, number, value);
+                        // Later changes go by the new channel or setting.
+                        if let Some(index) = number.checked_sub(global::NRPN) {
+                            lock(&backend.setup).set(index.into(), value);
+                        }
+                        sent
+                    }
+                    // Reported once sent, so the sound read next is the new one.
+                    Outgoing::Select(location) => {
+                        synth.select_program(channel, location).map(|()| {
+                            sound_replaced(&backend.outbox, &backend.reports, None);
+                            backend.ctx.request_repaint();
+                        })
+                    }
+                    Outgoing::Read(location) => synth.fetch_program(location).map(|program| {
+                        lock(&backend.reports).slots.push((location, program));
+                        backend.ctx.request_repaint();
+                    }),
+                    Outgoing::Pattern(layer, pattern) => {
+                        synth.fetch_edit_buffer().and_then(|mut sound| {
+                            // Another program selected meanwhile keeps its own pattern.
+                            if lock(&backend.reports).generation != generation {
+                                return Ok(());
+                            }
+                            sound.set_arp_pattern(layer, &pattern);
+                            synth.send_edit_buffer(&sound)
+                        })
+                    }
+                };
+            }
+        });
     }
 
     pub fn cancel(&self) {
@@ -568,6 +977,8 @@ impl Backend {
     /// plays a note with it if the audition settings ask for one.
     pub fn audition(self: &Arc<Self>, id: u32, settings: Audition) -> CmdResult<()> {
         let program = lock(&self.library).get(id)?.program.clone();
+        // Changes still waiting were for the sound being replaced.
+        lock(&self.outbox).clear();
         let started = self.with_synth(|synth| {
             synth.send_edit_buffer(&program).str_err()?;
             if !settings.play_note {
@@ -605,6 +1016,22 @@ impl Backend {
             });
         }
         Ok(())
+    }
+
+    /// Puts a sound in the edit buffer, first selecting `slot` on the synth if
+    /// given, so that its panel shows where the sound came from. Nothing is
+    /// stored on the synth.
+    pub fn load_sound(&self, program: &Program, slot: Option<Location>) -> CmdResult<()> {
+        // Changes still waiting were for the sound being replaced.
+        lock(&self.outbox).clear();
+        self.with_synth(|synth| {
+            if let Some(slot) = slot {
+                let channel = synth_channel(synth);
+                synth.select_program(channel, slot).str_err()?;
+                thread::sleep(SELECT_SETTLE);
+            }
+            synth.send_edit_buffer(program).str_err()
+        })
     }
 
     /// The one way programs get stored on the synth: reads the current contents
@@ -732,6 +1159,54 @@ impl Backend {
                 ("Writing", "before-write"),
                 |location, _, _| Ok(plan[&location].clone()),
             )
+        })
+    }
+
+    /// How many times another program has taken over the edit buffer.
+    pub fn sound_generation(&self) -> u64 {
+        lock(&self.reports).generation
+    }
+
+    /// Stores the sound being edited on the synth in a User slot under `name`,
+    /// with backup and verification. `was` and `generation` are the sound's
+    /// name and `sound_generation` when saving was asked for; nothing is
+    /// written if another sound is on the synth by now.
+    pub fn save_sound(
+        &self,
+        target: Location,
+        name: &str,
+        (was, generation): (&str, u64),
+    ) -> CmdResult<WriteReport> {
+        if !target.is_user() {
+            return Err(read_only_error(target));
+        }
+        // Changes still on their way are part of the sound.
+        while lock(&self.outbox).sending {
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.with_synth(|synth| {
+            let mut sound = synth.fetch_edit_buffer().str_err()?;
+            if sound.name() != was || self.sound_generation() != generation {
+                return Err(
+                    "Another sound is on the synth than when you chose Save. Nothing was written."
+                        .into(),
+                );
+            }
+            if name != was {
+                sound.set_name(name).str_err()?;
+            }
+            let report = self.write_and_verify(
+                synth,
+                &BTreeSet::from([target]),
+                ("Saving", "before-write"),
+                |_, _, _| Ok(sound.clone()),
+            )?;
+            // So that the sound being edited carries the name it was saved under.
+            // It is stored by now, so a failure here isn't one of saving.
+            if name != was && report.failure.is_none() {
+                let _ = synth.send_edit_buffer(&sound);
+            }
+            Ok(report)
         })
     }
 
@@ -1129,12 +1604,56 @@ pub fn delete_restore_point(path: &str) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_selection_goes_first_and_reading_slots_last() {
+        let at = |slot: &str| slot.parse::<Location>().unwrap();
+        let mut outbox = Outbox {
+            read: Some(at("U1:01")),
+            ..Default::default()
+        };
+        // A newer slot takes the place of one still waiting.
+        outbox.read = Some(at("U1:02"));
+        outbox.queued.insert(20, 1);
+        outbox.select = Some(at("U1:03"));
+        assert!(matches!(outbox.next(), Some(Outgoing::Select(l)) if l == at("U1:03")));
+        // Another program takes over: the changes to the old sound go, the reading doesn't.
+        outbox.clear();
+        assert!(matches!(outbox.next(), Some(Outgoing::Read(l)) if l == at("U1:02")));
+        assert!(outbox.next().is_none());
+    }
     use p12_core::pack::PROGRAM_SIZE;
 
     fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
         list.iter()
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn only_the_newest_recovered_sounds_are_kept() {
+        let dir = std::env::temp_dir().join(format!("p12-recovered-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("my own.syx"), "").unwrap();
+        let mut program = Program::from_bytes(&[0; 1024]).unwrap();
+        for second in 10..22 {
+            program.set_value(90, second);
+            keep_in(&dir, &program, &format!("20261230-1200{second}")).unwrap();
+        }
+        // The same sound again takes the place of its earlier copy.
+        keep_in(&dir, &program, "20261230-120030").unwrap();
+        let mut names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(names.len(), RECOVERED_KEPT + 1);
+        assert!(names[0].starts_with("20261230-120012"));
+        assert!(names[RECOVERED_KEPT - 1].starts_with("20261230-120030"));
+        assert!(!names.iter().any(|n| n.starts_with("20261230-120021")));
+        assert_eq!(names.last().unwrap(), "my own.syx");
     }
 
     #[test]

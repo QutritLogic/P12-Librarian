@@ -19,6 +19,61 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - `p12 set` changes sound parameters of the program being edited on the synth, such as
   `p12 set osc1.shape=saw lpf.frequency=80`, on Layer A or B, without storing anything.
   `p12 params` lists the parameters and their values.
+- Zen mode (View, F11): the Controls page alone on the whole screen.
+- The help shown on pointing at things can be turned off: Preferences, Help.
+- Arrows on the Controls page select the previous or next program on the synth, and clicking
+  the sound's name there shows it in the patch lists.
+- If the sound being edited is replaced before it was saved, such as by selecting another
+  program on the synth, the app keeps a copy and offers to bring it back, selecting its slot on
+  the synth again. The last 10 copies are kept in Recovered sounds in the backup folder.
+- After connecting, the app looks up the slot of the sound being edited, shows it on the
+  Controls page and selects it in the Prophet 12 pane.
+- A Controls page in the app (Ctrl+2) with every parameter `set` takes as a knob, switch or
+  list, for Layer A or B. It shows the values of the sound being edited, and knobs turned on
+  the synth show on it.
+- An arpeggiator pattern editor on the Controls page: draw the notes, set velocities and rests,
+  and add or remove steps.
+- Modulation can be assigned on the knobs: right-click one to choose a source, which takes a
+  free slot of the mod matrix, then drag the ring around the knob, or Ctrl-drag the knob, to set
+  the amount. The bar counts the matrix slots in use, and says beside the knob when there is
+  none left for a dropped source.
+- A bar of modulation sources on the Controls page: drag one onto a knob to assign it, holding it
+  over a tab to get there, or click it to have the rings show and set its amounts. Each source has
+  its own colour. Pointing at a source or a knob shows cables to what it is connected with, and
+  all cables can be switched on, faintly. Delete removes the modulation of a clicked cable, and D
+  disables it for the time being, shown as a dotted cable. Cables pass behind the settings
+  above the bar, and the Mod matrix and Arp pattern tabs show
+  none.
+- The cables can be made thicker: Cable thickness in Preferences, 100 to 300 %.
+- Undo and Redo on the Controls page (Ctrl+Z, Ctrl+Shift+Z).
+- Clicking an LFO or envelope in the Controls page's source bar slides its settings open above the bar,
+  with a picture of an envelope whose points can be dragged. Its panel is outlined in its colour, and scrolled into view
+  on its own tab.
+- Values can be typed on the Controls page: click the number under a knob. A modulation's amount
+  can be typed in the knob's right-click menu.
+- The Controls page's knobs move smoothly to the values of a newly selected sound. This can be
+  turned off in Preferences.
+- Save to slot on the Controls page stores the sound being edited in a User slot, with the same
+  backup and verification as other writes.
+- The synth's 26 Global settings on the Controls page. Those that could cut the connection are
+  shown but can't be changed there.
+- The top of the Controls page says which sound it shows: the slot selected on the synth, both
+  layers' names, split or stack, and the stored patch's favourite mark and tags.
+- The Controls page reads the sound from the synth every two seconds, so that it also follows
+  changes the synth doesn't report, such as loading a basic patch.
+
+### Changed
+
+- The connection is a green or red light at the top right. Clicking it shows the model, OS
+  version and MIDI ports, with Connect or Disconnect. The separate row for connecting is gone.
+- The standing hints in the status bar and on the Controls page, and the version number in the
+  status bar, are gone. The explanations show on pointing at things; the version is in About.
+- Auditioning a patch, and the Controls page's arrows, ask first if the sound being edited
+  has changes that aren't saved, with the choice of saving it to a slot.
+- The app opens on the Controls page. Ctrl+1 or Patches shows the patch lists, which also come up
+  when a file is opened or added, or a new list started.
+- Preferences is in four sections, Audition, Controls, Appearance and Help, listed on the left. View →
+  Appearance… (Ctrl+Shift+A) opens it at Appearance.
 
 ## [2.2.2] - 2026-12-30
 

@@ -248,16 +248,16 @@ The Prophet 12 ignores SysEx until it's enabled. Press #ui[Global] and set:
 == Connecting
 
 Connect the Prophet 12 by USB and start the app. It looks for MIDI ports with “Prophet 12” in the name and
-connects automatically. The row with the MIDI ports then goes away, and the right-hand end of the menu bar
-shows the model and OS version, e.g. #text(fill: ok)[● Prophet 12 Keyboard OS 1.4.2] (the synth
-reports its OS version without the last part; the Global screen shows all of it). Click it for the #ui[In]
-and #ui[Out] ports, #ui[Rescan MIDI ports] and #ui[Disconnect].
+connects automatically. The light at the right-hand end of the menu bar is then green, and red while no synth is
+connected. Click it for the model and OS version, e.g. Prophet 12 Keyboard, OS 1.4.2 (the synth reports its OS
+version without the last part; the Global screen shows all of it), the #ui[In] and #ui[Out] ports,
+#ui[Rescan MIDI ports], and #ui[Disconnect] or #ui[Connect].
 
 If the synth is unplugged or switched off, the app notices within a few seconds and says so. When it comes
 back, the app connects again by itself, unless you clicked #ui[Disconnect]; #ui[Connect] turns this back on.
 
-If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click #ui[Connect], and use
-#ui[↻] to rescan the ports. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
+If it doesn't connect, click the red light, choose the ports under #ui[In] and #ui[Out] and click #ui[Connect];
+#ui[Rescan MIDI ports] looks for them again. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
 
 #note[
   On *Windows*, only one program at a time can use a MIDI port. Close any DAW, editor or other MIDI software
@@ -285,7 +285,7 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
     #set text(8.5pt)
     #grid(
       columns: (1fr, auto),
-      align(left)[File View Help], [▶ Velvet Sweep #h(6pt) #text(fill: ok)[● Prophet 12 OS 1.4.2 ▾]],
+      align(left)[File View Help], [▶ Velvet Sweep #h(6pt) #text(fill: ok)[●]],
     )
     #v(2pt)
     #grid(
@@ -317,9 +317,8 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
   caption: [The main window: the synth on the left, an opened file on the right.],
 )
 
-- *Menu bar:* at the right, the patch last auditioned and the synth's connection, which you click for the
-  MIDI ports and #ui[Disconnect]. While no synth is connected, a row under the menu bar has the ports and
-  #ui[Connect] instead.
+- *Menu bar:* at the right, the patch last auditioned and the connection light, green or red, which you click
+  for the MIDI ports and #ui[Connect] or #ui[Disconnect].
 - *Prophet 12 pane (left):* the programs on the synth, one bank at a time. Tabs #raw("U1")–#raw("U4") are the
   User banks; #raw("F1")–#raw("F4") (in dimmer italics, a little apart) are the read-only Factory banks. The small number on a tab is
   how many of its 99 slots have been read. Slots not read yet show “—”.
@@ -330,7 +329,8 @@ If it doesn't connect, choose the ports in the #ui[In] and #ui[Out] lists, click
 Drag the gap between the panes to make one wider; double-click it for equal widths. The app remembers the
 width.
 
-Every button has a tooltip. If a button is greyed out, its tooltip says why.
+Point at a button or knob to see what it does; if it is greyed out, this also says why. This help can be turned
+off under #ui[Help] in #ui[File → Preferences…].
 
 == Slots
 
@@ -547,14 +547,17 @@ again. The menu bar shows the name of the patch last auditioned, e.g. #ui[▶ Ve
 To step through a bank by ear, turn on #ui[Audition each patch as you move with the arrow keys] in
 #ui[File → Preferences…]: every #key("↑") or #key("↓") then loads and plays the next patch.
 
+Preferences has its sections listed on the left: #ui[Audition], #ui[Controls], #ui[Appearance] (@appearance) and #ui[Help].
+It opens at the one shown last.
+
 #ui[File → Preferences…] (#key("Ctrl", ",")) also sets the note, its length (0.25–4 s) and the MIDI channel, or turns
 the note off. The channel is normally *automatic*: the app asks the synth which channel it receives on, and uses
 channel 1 when it is set to All. The note stops early when you audition another patch, or when the app reads
 from or writes to the synth.
 
 #warning[
-  Auditioning replaces the sound currently being edited on the synth. Save any unsaved edits on the synth
-  first. To keep an auditioned sound, press #ui[Write] on the synth and choose a slot.
+  Auditioning replaces the sound currently being edited on the synth. The app asks first if that sound has changes
+  that aren't saved (@controls). To keep an auditioned sound, press #ui[Write] on the synth and choose a slot.
 ]
 
 = Renaming
@@ -730,7 +733,7 @@ A restore point marked #emph[Damaged] is a file that can only partly be read, so
 
 = Settings
 
-== Zoom, font and theme
+== Zoom, font and theme <appearance>
 
 #table(
   columns: (auto, 1fr),
@@ -744,9 +747,9 @@ A restore point marked #emph[Damaged] is a file that can only partly be read, so
 
 The #ui[View] menu has the same commands.
 
-#ui[View → Appearance…] (#key("Ctrl", "Shift", "A")) lists the themes by name, with a preview beside the list of
-the one chosen, and every font with a sample line. #key("↑") and #key("↓") or a click in the list change the
-theme at once; a click on a font uses it.
+#ui[View → Appearance…] (#key("Ctrl", "Shift", "A")) opens Preferences at #ui[Appearance], which lists
+the themes by name, with a preview beside the list of the one chosen, and every font with a sample line.
+#key("↑") and #key("↓") or a click in the list change the theme at once; a click on a font uses it.
 
 - *Themes:* System (light or dark, following the desktop; on Omarchy, the desktop's current theme, which
   changes with it), Dracula, Catppuccin Mocha, Catppuccin Latte (light),
@@ -763,7 +766,7 @@ Zoom (80–250%), font and theme are remembered.
 == Your own themes <own-themes>
 
 A theme is a small text file in the themes folder (`~/.config/app.p12librarian/themes` on Linux,
-`%APPDATA%\app.p12librarian\themes` on Windows); #ui[Open themes folder] in the Appearance dialog opens it.
+`%APPDATA%\app.p12librarian\themes` on Windows); #ui[Open themes folder] under #ui[Appearance] in Preferences opens it.
 The app reads two kinds:
 
 - *Theme files* (`.toml`). The quickest start is #ui[Save current theme as…]: it writes the theme you see as a
@@ -785,7 +788,7 @@ highlight  = "#6b6555"   # search matches
 
 The other colours are `alt_row` (table headers, tags), `hover`, `border`, `muted`, `on_accent` (text on the
 accent), `ok` and `danger`. Colours are written `#rrggbb` or `#rgb`. Save the file and the app shows the change
-at once. Colours it mixes are made readable; colours you set are kept as they are, and the Appearance dialog
+at once. Colours it mixes are made readable; colours you set are kept as they are, and #ui[Appearance]
 notes the ones that are hard to read (text needs a contrast of about 4.5:1). A file with a mistake is listed
 with what is wrong, and isn't used; while the theme you chose can't be used, the app shows System.
 
@@ -833,8 +836,9 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   [#key("↓") in a search box], [Jump to the first result],
   [#key("Ctrl", "Z")], [Undo the last change on the synth],
   [#key("Ctrl") + drag], [Copy patches instead of moving them],
-  [#key("Ctrl", ",")], [Preferences (audition note)],
-  [#key("Ctrl", "Shift", "A")], [Appearance (theme and font)],
+  [#key("Ctrl", ",")], [Preferences (audition, controls, appearance, help)],
+  [#key("Ctrl", "Shift", "A")], [Preferences at Appearance (theme and font)],
+  [#key("F11")], [Zen mode on or off],
   [#key("F1")], [Open this guide],
   [#key("Ctrl", "+") #key("Ctrl", "−") #key("Ctrl", "0")], [Zoom in, out, actual size],
   [#key("Esc")], [Close a dialog or menu; clear a search; clear the selection],
@@ -850,17 +854,149 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   problems with Native Instruments Maschine MIDI ports, Digidesign Mbox and CME U2MIDI interfaces. Connect the
   synth directly by USB.
 
-/ The app doesn't find the synth after plugging it in: Click #ui[↻] next to the port lists (#ui[Rescan MIDI
-  ports] in the connection menu while connected).
+/ The app doesn't find the synth after plugging it in: Click the light at the top right, then #ui[Rescan
+  MIDI ports].
 
 / Connecting fails on Windows although the synth is listed: Another program is using the Prophet 12's MIDI
-  port; Windows allows only one at a time. Close DAWs, editors and other MIDI software, then click #ui[Connect].
+  port; Windows allows only one at a time. Close DAWs, editors and other MIDI software, then click #ui[Connect]
+  under the light at the top right.
 
 / A patch sounds different after auditioning: Auditioning replaced the edit buffer. Select the program on the
   synth again to reload it.
 
 / Layer B can't be heard: Turn on #ui[Split A | B] or #ui[Stack A + B] on the synth, or press #ui[Edit Layer B]
   to play Layer B alone.
+
+= Controls <controls>
+
+#ui[Controls] in the menu bar (#key("Ctrl", "2")) shows the synth's parameters, in tabs for the oscillators, filter
+and amplifier, envelopes, LFOs, delay, modulation matrix, and unison and arpeggiator, for Layer A or Layer B.
+#ui[Patches] (#key("Ctrl", "1")) goes to the patch lists. The app opens on the Controls page; opening or adding a
+file, or starting a new list, shows the lists.
+
+#ui[View → Zen mode] (#key("F11")) shows this page alone on the whole screen, without the menu bar and the status
+bar, for undisturbed editing. The connection light and #ui[×], which leaves it, are on the row with
+#ui[Save to slot…]. Errors, and the progress of a write, still appear at the bottom. #key("F11") or going to the
+patch lists also leaves it.
+
+The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B, and
+whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name
+that has them.
+
+The synth sends the sound but can't be asked which program it is on. After connecting, the app therefore looks for the
+sound among the programs, starting with the slot it was last seen in, shows that slot and selects it in the
+_Prophet 12_ pane. Nothing is added to the pane: it is filled by reading it on the Patches page. A sound that was
+changed without being stored and has moved since is found by its names, which takes longer; one stored in no slot
+isn't found. #ui[Read again] reads the sound and the Global settings again.
+
+#ui[◀] and #ui[▶] select the previous or next program on the synth, through all eight banks and round again. The
+synth can't be asked which program it is on, so until it has said, they step from the last one the app saw. As when
+selecting on the synth, changes that aren't saved to a slot are lost. *MIDI Program Change* must be on in the
+synth's Global settings. Clicking the sound's name goes to the patch lists, with its slot selected.
+
+Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways to 0.
+Each change is sent to the sound being edited on the synth as you make it. Nothing is stored until you save it:
+selecting a program on the synth undoes the changes.
+
+Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶] or by auditioning, it asks.
+#ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
+#ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
+Changes made before it connected don't: the synth alters some stored sounds as it loads them, so the app can't
+tell those from edits.
+
+The app can't ask before a program is selected on the synth itself. Instead it keeps a copy of a sound that is
+replaced with unsaved changes, in whichever way, and a window explains what happened. After #ui[Continue without
+saving], where you have already chosen, it only says so at the bottom of the window. #ui[Bring it back] selects the slot the sound came from on the synth again and loads the copy into the edit buffer,
+so it is as you left it; nothing is stored until you use #ui[Save to slot…]. If the slot isn't known, or
+*MIDI Program Change* is off, only the copy is loaded. #ui[Dismiss] or #key("Esc")
+closes the window or message. The synth is followed while the window is open; should another sound be replaced with
+unsaved changes meanwhile, it is offered after the first. The last 10 copies are also kept as `.syx` files in _Recovered sounds_ in the backup folder, which can be
+opened in the _File_ pane. A copy needs the app to be running and connected while you edit. The last change before
+switching programs can be missed if the synth doesn't report it, such as some made in its menus.
+
+A knob with a thin track around it can be modulated. Right-click it and pick a source, such as LFO 1 or Velocity:
+the app takes a free slot of the mod matrix for it. Then drag the ring around the knob up or down to set the
+amount, or hold #key("Ctrl") and drag the knob itself. The amount can also be typed in the right-click menu. It starts at the top: clockwise is more, anticlockwise less than none, and a double-click on the ring
+takes it back to none. The knob itself is turned as before.
+
+The ring also shows what was assigned on the synth, or on the Mod matrix tab, or as an LFO's or envelope's own
+destination. When several sources modulate a knob, dots below it show the others; right-click to choose which one
+the ring sets, or to remove one. Some knobs can also be reached through a destination they share, such as
+_Osc All Shape Mod_, which the menu offers beside their own. _Slots_ in the bar along the bottom counts the mod
+matrix slots in use on the layer shown. With all 16 in use, no new source can be added: dropping one on a knob says
+so beside the knob. The ring shows the amount as set, not how far the sound will move.
+
+The bar along the bottom holds every source. Drag one onto a knob to assign it: the knobs that can take it light
+up, and holding the source over a tab opens that tab. Each source has its own colour, used for its rings, and the
+number beside its name says how many things it modulates on the layer shown. Click a source to have the rings show
+and set that source's amounts; click it again to let go. Clicking an LFO or envelope also shows its settings just
+above the bar, so that they can be changed without leaving the tab; close them with the × or by clicking the source
+again.
+
+An envelope is also drawn there, on the Envelopes tab too. Drag its points to set it: sideways for the delay,
+attack, decay and release, and the point where the decay ends also up and down for the sustain. Hold
+#key("Shift") for fine steps. The picture compares the settings; it doesn't show times in seconds.
+
+Shared destinations, such as _Osc All Shape Mod_, have no
+knob of their own to drop on; choose them in a knob's right-click menu.
+
+Pointing at a source or a knob draws cables between it and what it is connected with, or to the tab where that is,
+and rings them. Clicking a source keeps its cables. #ui[Cables], at the end of the bar, also draws all the others,
+faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them all thicker); click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go, or press
+#key("Delete") or #key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it.
+Thinner cables go through a shared destination.
+The panel of the LFO or envelope clicked is outlined in its colour, above the bar or on its own tab, where the page also scrolls to it.
+Cables pass behind an LFO's or envelope's settings above the bar, only faintly seen across them, and the Mod matrix
+and Arp pattern tabs show none.
+
+A disabled modulation has its amount at none until it is enabled, which gives the amount back. Its cable is dotted,
+and dots on the knob's ring show where the amount returns to. It can also be done from the knob's right-click menu.
+The synth itself only has the amount at none, so a sound saved to a slot keeps it that way, and the amount to give
+back is forgotten when another program is selected or the app is closed.
+
+#ui[Undo] and #ui[Redo] above the page (#key("Ctrl", "Z") and #key("Ctrl", "Shift", "Z")) take back and repeat
+changes made on the page: knobs, lists, assignments and the arpeggiator pattern, one drag or action at a time.
+Selecting another program starts afresh. They don't undo a sound saved to a slot.
+
+To type a value, click the number under a knob, type it and press #key("Enter"). #key("Esc") leaves it as it was.
+
+When another sound is selected, the knobs move to its values. To have them jump instead, turn off
+#ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
+
+#ui[Save to slot…] stores the sound being edited in a User slot, under a name you can change. It starts at the slot
+selected on the synth, when that is a User slot, and shows what the slot holds before #ui[Save] can be used. As with other writes, the slot's contents are backed up first, the
+sound is read back and checked, and #ui[Undo] restores the slot.
+
+The page shows the values of the sound being edited, read from the synth when the page is opened and when a program
+is selected. The synth doesn't report every change, such as loading a basic patch or one made in its menus, so the
+page also reads the sound every two seconds. #ui[Read again] reads it at once, with the Global settings. When the
+whole sound has changed like this, #ui[Undo] starts afresh.
+
+In the synth's Global settings, *MIDI Param Receive* must be NRPN for the changes to take effect, and *MIDI Param
+Send* must be NRPN for knobs turned on the synth to show. The page says so when they aren't.
+
+== Arpeggiator pattern <arp-pattern>
+
+The #ui[Arp pattern] tab shows the notes the synth plays when the arpeggiator's #ui[Lock] is on, one pattern of up to
+32 steps for each layer.
+
+- Click or drag in the roll to set the steps' notes. #ui[Higher] and #ui[Lower] move the view by an octave.
+- Drag across the bars below it to set velocities.
+- Click a square in the #ui[Rest] row to make a step a rest, or a note again.
+- #ui[+] and #ui[−] add and remove steps at the end; right-click a step in the roll to insert or delete one there.
+  A pattern keeps at least one step.
+
+Adding or removing steps sends the whole sound back to the synth, since the number of steps can't be sent on its own.
+
+== Global settings <globals>
+
+The #ui[Global] tab shows the synth's own settings, such as tuning, MIDI channel and pedal functions. A change takes
+effect at once and stays, whichever sound is selected. The greyed settings could stop the app and the synth from
+hearing each other, so change those on the synth.
+
+#warning[
+  The changes replace the sound currently being edited. Save any unsaved edits on the synth first.
+]
 
 = Command-line tool <cli>
 

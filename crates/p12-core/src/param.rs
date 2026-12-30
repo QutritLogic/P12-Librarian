@@ -1,9 +1,21 @@
-//! The sound parameters of a program that can be set over NRPN, from the
-//! *Prophet 12 Operation Manual v1.1*, Appendix D (p.57-89).
+//! The parameters of a program that can be set over NRPN, from the MIDI
+//! implementation in the Prophet 12 operation manual (module manual v1.2).
 //!
-//! Not here yet: split, stack, the arpeggiator, names and the Global
-//! parameters. The manual lists no names for the modulation sources and
-//! destinations in NRPN order, so those are numbers.
+//! A real synth (OS 1.4.2.3) differs from the manual: BPM is 296 (the manual
+//! gives it the A/B mode's 288), the delay pans are 429-432, the mod
+//! destinations and unison modes go further, and the arpeggiator's pattern is
+//! 301-332 (notes) and 333-364 (velocities).
+//!
+//! Number 77, not in the manual, is OS 1.4's choice of linear FM.
+//!
+//! The arpeggiator's pattern is in `arp`, the Global settings in `global`. The
+//! synth's eight fixed-source mod paths are the LFOs' and envelopes' amounts
+//! and destinations here; turning the envelope slots' destination on its
+//! screen also changes program bytes 441 and 442, which nothing shows.
+//!
+//! Not here yet: names, two switches it has at 102 and 297 whose purpose isn't
+//! known, and the Global parameters.
+//! NRPN 500 and 501 rewrite large parts of the sound; never send them.
 
 use std::sync::LazyLock;
 
@@ -31,6 +43,8 @@ pub struct Parameter {
     pub max: i16,
     /// Names of the values from `min` up, when they have names.
     pub values: &'static [&'static str],
+    /// One setting for the program, not one for each layer.
+    pub shared: bool,
 }
 
 const OFF_ON: &[&str] = &["off", "on"];
@@ -91,6 +105,8 @@ const DELAY_RATES: &[&str] = &[
     "dotted-half",
     "whole",
 ];
+/// All four oscillators' FM, which the synth's screen sets from any of them.
+const FM_MODES: &[&str] = &["exponential", "linear"];
 const GLIDE_MODES: &[&str] = &["fix-rate", "fix-rate-a", "fix-time", "fix-time-a"];
 const POLES: &[&str] = &["2-pole", "4-pole"];
 /// A real synth takes these 12 values and its screen lists "1 voice" to
@@ -118,9 +134,167 @@ const KEY_ASSIGNS: &[&str] = &[
     "last-retrig",
 ];
 
-/// Highest modulation source and destination numbers.
-const SOURCES: i16 = 27;
-const DESTINATIONS: i16 = 104;
+const WAVES: &[&str] = &[
+    "tines", "mellow", "church", "muted", "nasal", "boing", "gothic", "ahhh", "shrill", "ohhhh",
+    "buzzzz", "meh",
+];
+const AB_MODES: &[&str] = &["normal", "split", "stack"];
+const ARP_MODES: &[&str] = &["up", "down", "up-down", "assign", "random"];
+const ARP_RANGES: &[&str] = &["1-octave", "2-octaves", "3-octaves"];
+const ARP_DIVIDES: &[&str] = &[
+    "half",
+    "quarter",
+    "8th",
+    "8th-half-swing",
+    "8th-full-swing",
+    "8th-triplet",
+    "16th",
+    "16th-half-swing",
+    "16th-full-swing",
+    "16th-triplet",
+    "32nd",
+];
+/// Modulation sources in NRPN order (manual, "Mod Source").
+const SOURCES: &[&str] = &[
+    "Off",
+    "Osc 1",
+    "Osc 2",
+    "Osc 3",
+    "Osc 4",
+    "LFO 1",
+    "LFO 2",
+    "LFO 3",
+    "LFO 4",
+    "Lowpass Env",
+    "VCA Env",
+    "Env 3",
+    "Env 4",
+    "Pitchbend",
+    "Mod Wheel",
+    "Slider 1 Position",
+    "Slider 2 Position",
+    "Slider 1 Pressure",
+    "Slider 2 Pressure",
+    "Aftertouch",
+    "Breath",
+    "Foot Pedal",
+    "Expression",
+    "Velocity",
+    "Note Number",
+    "Random",
+    "DC",
+    "Audio Out",
+];
+/// Modulation destinations in NRPN order: the manual's "Mod Destination" list,
+/// with the six that OS 1.4 put into it. Where those went was checked on a real
+/// synth, and moves the numbers of everything after them.
+const DESTINATIONS: &[&str] = &[
+    "Off",
+    "Osc 1 Freq",
+    "Osc 2 Freq",
+    "Osc 3 Freq",
+    "Osc 4 Freq",
+    "Osc All Freq",
+    "Osc 1 Level",
+    "Osc 2 Level",
+    "Osc 3 Level",
+    "Osc 4 Level",
+    "Osc 1 Shape Mod",
+    "Osc 2 Shape Mod",
+    "Osc 3 Shape Mod",
+    "Osc 4 Shape Mod",
+    "Osc All Shape Mod",
+    "Sub Osc Level",
+    "Osc 1 FM",
+    "Osc 2 FM",
+    "Osc 3 FM",
+    "Osc 4 FM",
+    "Osc All FM",
+    "Osc 1 AM",
+    "Osc 2 AM",
+    "Osc 3 AM",
+    "Osc 4 AM",
+    "Osc All AM",
+    "Osc 1 Slop",
+    "Osc 2 Slop",
+    "Osc 3 Slop",
+    "Osc 4 Slop",
+    "Osc All Slop",
+    "Air",
+    "Girth",
+    "Hack",
+    "Decimate",
+    "Drive",
+    "LPF Cutoff",
+    "LPF Resonance",
+    "HPF Cutoff",
+    "HPF Resonance",
+    "VCA",
+    "Pan",
+    "Pan Spread",
+    "Feedback Amount",
+    "Feedback Tuning",
+    "Delay 1 Amount",
+    "Delay 2 Amount",
+    "Delay 3 Amount",
+    "Delay 4 Amount",
+    "Delay 1 Time",
+    "Delay 2 Time",
+    "Delay 3 Time",
+    "Delay 4 Time",
+    "Delay All Time",
+    "Delay 1 Feedback",
+    "Delay 2 Feedback",
+    "Delay 3 Feedback",
+    "Delay 4 Feedback",
+    "Delay 1 Pan",
+    "Delay 2 Pan",
+    "Delay 3 Pan",
+    "Delay 4 Pan",
+    "LFO 1 Freq",
+    "LFO 2 Freq",
+    "LFO 3 Freq",
+    "LFO 4 Freq",
+    "LFO 1 Amount",
+    "LFO 2 Amount",
+    "LFO 3 Amount",
+    "LFO 4 Amount",
+    "LPF Env Amount",
+    "Amp Env Amount",
+    "Env 3 Amount",
+    "Env 4 Amount",
+    "LPF Env Attack",
+    "Amp Env Attack",
+    "Env 3 Attack",
+    "Env 4 Attack",
+    "All Env Attack",
+    "LPF Env Decay",
+    "Amp Env Decay",
+    "Env 3 Decay",
+    "Env 4 Decay",
+    "All Env Decay",
+    "LPF Env Release",
+    "Amp Env Release",
+    "Env 3 Release",
+    "Env 4 Release",
+    "All Env Release",
+    "Mod 1 Amount",
+    "Mod 2 Amount",
+    "Mod 3 Amount",
+    "Mod 4 Amount",
+    "Mod 5 Amount",
+    "Mod 6 Amount",
+    "Mod 7 Amount",
+    "Mod 8 Amount",
+    "Mod 9 Amount",
+    "Mod 10 Amount",
+    "Mod 11 Amount",
+    "Mod 12 Amount",
+    "Mod 13 Amount",
+    "Mod 14 Amount",
+    "Mod 15 Amount",
+    "Mod 16 Amount",
+];
 
 #[derive(Default)]
 struct Table(Vec<Parameter>);
@@ -134,6 +308,7 @@ impl Table {
             min: 0,
             max,
             values: &[],
+            shared: false,
         });
     }
 
@@ -145,6 +320,7 @@ impl Table {
             min: -127,
             max: 127,
             values: &[],
+            shared: false,
         });
     }
 
@@ -156,7 +332,23 @@ impl Table {
             min: 0,
             max: values.len() as i16 - 1,
             values,
+            shared: false,
         });
+    }
+
+    /// Makes the parameter added last one for both layers.
+    fn shared(&mut self) {
+        if let Some(parameter) = self.0.last_mut() {
+            parameter.shared = true;
+        }
+    }
+
+    /// A parameter from `min`, above 0, to `max`.
+    fn between(&mut self, name: impl Into<String>, number: u16, min: i16, max: i16) {
+        self.add(name, number, max);
+        if let Some(parameter) = self.0.last_mut() {
+            parameter.min = min;
+        }
     }
 
     /// The stages and repeat switch of an envelope, from its Delay on.
@@ -182,8 +374,8 @@ fn table() -> Vec<Parameter> {
         t.add(name("level"), base + 2, 127);
         t.named(name("shape"), base + 3, SHAPES);
         t.add(name("shape-mod"), base + 4, 127);
-        t.add(name("wave-left"), base + 5, 11);
-        t.add(name("wave-right"), base + 6, 11);
+        t.named(name("wave-left"), base + 5, WAVES);
+        t.named(name("wave-right"), base + 6, WAVES);
         t.add(name("fm"), base + 7, 255);
         t.add(name("am"), base + 8, 255);
         t.add(name("slop"), base + 9, 127);
@@ -229,7 +421,7 @@ fn table() -> Vec<Parameter> {
         t.signed(format!("{envelope}.amount"), base);
         t.add(format!("{envelope}.velocity"), base + 1, 127);
         t.stages(envelope, base + 2);
-        t.add(format!("{envelope}.destination"), base + 8, DESTINATIONS);
+        t.named(format!("{envelope}.destination"), base + 8, DESTINATIONS);
     }
 
     for lfo in 1..=4 {
@@ -243,7 +435,7 @@ fn table() -> Vec<Parameter> {
         t.add(name("slew"), base + 5, 127);
         t.add(name("phase"), base + 6, 127);
         t.named(name("wave-reset"), base + 7, OFF_ON);
-        t.add(name("destination"), base + 8, DESTINATIONS);
+        t.named(name("destination"), base + 8, DESTINATIONS);
     }
 
     for delay in 1..=4 {
@@ -263,15 +455,31 @@ fn table() -> Vec<Parameter> {
 
     for slot in 1..=16 {
         let base = 219 + (slot - 1) * 4;
-        t.add(format!("mod{slot}.source"), base, SOURCES);
+        t.named(format!("mod{slot}.source"), base, SOURCES);
         t.signed(format!("mod{slot}.amount"), base + 1);
-        t.add(format!("mod{slot}.destination"), base + 2, DESTINATIONS);
+        t.named(format!("mod{slot}.destination"), base + 2, DESTINATIONS);
     }
 
     t.named("unison.on", 283, OFF_ON);
     t.add("unison.detune", 284, 127);
     t.named("unison.mode", 285, UNISON_MODES);
     t.named("unison.key-assign", 286, KEY_ASSIGNS);
+
+    t.named("osc.fm-mode", 77, FM_MODES);
+
+    t.add("split.point", 287, 127);
+    t.shared();
+    t.named("split.mode", 288, AB_MODES);
+    t.shared();
+
+    t.named("arp.on", 289, OFF_ON);
+    t.named("arp.mode", 290, ARP_MODES);
+    t.named("arp.range", 291, ARP_RANGES);
+    t.named("arp.divide", 292, ARP_DIVIDES);
+    t.add("arp.repeats", 293, 3);
+    t.named("arp.latch", 294, OFF_ON);
+    t.named("arp.lock", 295, OFF_ON);
+    t.between("arp.bpm", 296, 30, 250);
 
     t.0
 }
@@ -300,13 +508,16 @@ pub fn find(name: &str) -> Result<&'static Parameter> {
         .ok_or_else(|| Error::UnknownParameter(name.to_string()))
 }
 
-/// The parameter and layer an NRPN number stands for.
+/// The parameter and layer an NRPN number stands for. A shared parameter
+/// counts as Layer A.
 pub fn by_number(number: u16) -> Option<(&'static Parameter, Layer)> {
     let (number, layer) = match number.checked_sub(LAYER_B_OFFSET) {
         Some(number) => (number, Layer::B),
         None => (number, Layer::A),
     };
-    let parameter = parameters().iter().find(|p| p.number == number)?;
+    let parameter = parameters()
+        .iter()
+        .find(|p| p.number == number && (layer == Layer::A || !p.shared))?;
     Some((parameter, layer))
 }
 
@@ -334,6 +545,8 @@ impl Parameter {
     pub fn range(&self) -> String {
         if self.values.is_empty() {
             format!("{} to {}", self.min, self.max)
+        } else if self.values.len() > 24 {
+            format!("{} to {}, or a name", self.min, self.max)
         } else {
             self.values.join(", ")
         }
@@ -351,19 +564,23 @@ impl Parameter {
     pub fn number_in(&self, layer: Layer) -> u16 {
         match layer {
             Layer::A => self.number,
+            Layer::B if self.shared => self.number,
             Layer::B => self.number + LAYER_B_OFFSET,
         }
     }
 
-    /// The NRPN value that stands for `value`, which counts from `min`.
+    /// The NRPN value that stands for `value`: the value itself, or counted
+    /// from `min` when that is negative.
     pub fn to_wire(&self, value: i16) -> u16 {
-        (value.clamp(self.min, self.max) - self.min) as u16
+        (value.clamp(self.min, self.max) - self.min.min(0)) as u16
     }
 
     /// The value an NRPN value stands for, if it is in range.
     pub fn from_wire(&self, wire: u16) -> Option<i16> {
-        let value = i32::from(wire) + i32::from(self.min);
-        i16::try_from(value).ok().filter(|v| *v <= self.max)
+        let value = i32::from(wire) + i32::from(self.min.min(0));
+        i16::try_from(value)
+            .ok()
+            .filter(|v| (self.min..=self.max).contains(v))
     }
 }
 
@@ -400,6 +617,8 @@ mod tests {
             ("mod1.source", 219),
             ("mod16.destination", 281),
             ("unison.key-assign", 286),
+            ("split.mode", 288),
+            ("arp.lock", 295),
         ] {
             assert_eq!(find(name).unwrap().number, number, "{name}");
         }
@@ -416,6 +635,21 @@ mod tests {
         assert_eq!(shape.describe(4), "sine");
         assert_eq!(find("lpf.poles").unwrap().parse("4pole").unwrap(), 1);
         assert!(find("osc5.shape").is_err());
+        let destination = find("mod1.destination").unwrap();
+        assert_eq!(destination.parse("lpf cutoff").unwrap(), 36);
+        assert_eq!(destination.max, 104);
+        // As a real synth counts them.
+        for (value, name) in [
+            (14, "Osc All Shape Mod"),
+            (26, "Osc 1 Slop"),
+            (30, "Osc All Slop"),
+            (53, "Delay All Time"),
+            (89, "Mod 1 Amount"),
+            (104, "Mod 16 Amount"),
+        ] {
+            assert_eq!(destination.describe(value), name);
+        }
+        assert_eq!(find("mod1.source").unwrap().parse("velocity").unwrap(), 23);
     }
 
     #[test]
@@ -430,11 +664,24 @@ mod tests {
     }
 
     #[test]
+    fn bpm_is_sent_as_it_is() {
+        let bpm = find("arp.bpm").unwrap();
+        assert_eq!((bpm.to_wire(120), bpm.from_wire(120)), (120, Some(120)));
+        assert_eq!(bpm.from_wire(29), None);
+        assert_eq!(bpm.to_wire(0), 30);
+        assert!(bpm.parse("29").is_err());
+        assert_eq!(bpm.range(), "30 to 250");
+    }
+
+    #[test]
     fn layer_b_is_512_higher() {
         let cutoff = find("lpf.frequency").unwrap();
         assert_eq!(cutoff.number_in(Layer::B), 602);
         assert_eq!(by_number(602), Some((cutoff, Layer::B)));
         assert_eq!(by_number(90), Some((cutoff, Layer::A)));
         assert_eq!(by_number(1026), None);
+        let split = find("split.point").unwrap();
+        assert_eq!(split.number_in(Layer::B), 287);
+        assert_eq!(by_number(799), None);
     }
 }

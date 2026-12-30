@@ -4,9 +4,13 @@
 //! program model, SysEx message parsing/encoding and `.syx` file handling.
 //! Formats follow the *Prophet 12 Operation Manual v1.1*, Appendix D (p.86–89).
 
+pub mod arp;
+pub mod global;
 pub mod location;
+pub mod modulation;
 pub mod name;
 pub mod nrpn;
+mod offsets;
 pub mod pack;
 pub mod param;
 pub mod program;

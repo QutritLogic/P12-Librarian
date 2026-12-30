@@ -2,8 +2,11 @@
 //! opens virtual MIDI ports named "Prophet 12 Simulator" and answers the
 //! app's SysEx like the real synth: Device Inquiry, program and edit buffer
 //! requests, the Global parameters, and program dumps written to the User
-//! banks. Parameter changes (NRPN) are printed. Type a slot such as `U2:38`, or `+` or `-`, and Enter to select a
-//! program as from the synth's panel. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
+//! banks. Parameter changes (NRPN) are applied to the edit buffer and printed,
+//! and typing `lpf.frequency=80` sends one as from the synth's knobs. Type a
+//! slot such as `U2:38`, or `+` or `-`, and Enter to select a
+//! program as from the synth's panel, or `init` to load a basic patch, which the
+//! synth says nothing about. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
 //! Windows.
 
 // On Windows `run` only reports that, so the simulator itself goes unused.
@@ -19,7 +22,7 @@ use p12_core::location::{BANKS, bank_name};
 use p12_core::nrpn;
 use p12_core::param::{self, Layer};
 use p12_core::syx::{self, Entry};
-use p12_core::{Location, Message, Program};
+use p12_core::{Location, Message, Program, arp, global};
 
 /// A simulated Prophet 12 on virtual MIDI ports, for testing P12 Librarian
 /// without the synth. Start it, then start the app: it connects by itself.
@@ -58,6 +61,7 @@ struct Synth {
     programs: BTreeMap<Location, Program>,
     edit_buffer: Program,
     writes: usize,
+    globals: Vec<u8>,
 }
 
 // ───────────────────────────── Generated programs ─────────────────────────────
@@ -129,6 +133,13 @@ fn generated_banks() -> BTreeMap<Location, Program> {
     programs
 }
 
+/// A program with every value at nought, as for the panel's Basic Patch.
+fn basic_program() -> Program {
+    let mut program = Program::from_bytes(&[0; p12_core::pack::PROGRAM_SIZE]).expect("right size");
+    program.set_name("Basic Program").expect("valid name");
+    program.with_layer_b_from(&program)
+}
+
 /// Puts the programs stored in a .syx file into their slots. Returns how many.
 fn load(programs: &mut BTreeMap<Location, Program>, path: &Path) -> Result<usize> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
@@ -159,6 +170,10 @@ fn save(programs: &BTreeMap<Location, Program>, path: &Path) -> Result<()> {
 /// Something for the simulated synth to act on.
 enum Event {
     Sysex(Vec<u8>),
+    /// A parameter change received by NRPN.
+    Changed(nrpn::Change),
+    /// A program selected by Bank Select and Program Change.
+    Selected(Location),
     /// A line typed to the simulator.
     Typed(String),
 }
@@ -184,17 +199,63 @@ fn select(synth: &mut Synth, location: Location) -> ([u8; 3], [u8; 2]) {
 // ───────────────────────────── Answering the app ─────────────────────────────
 
 /// One byte per Global parameter, as OS 1.4.2.3 sends them (26 bytes). Only
-/// the MIDI channel (1) and MIDI Param Receive (NRPN) are used.
+/// the MIDI channel (1) and MIDI Param Send and Receive (NRPN) are used.
 fn globals() -> Vec<u8> {
     let mut data = vec![0; 26];
+    // Master tune in the middle.
+    data[0] = 12;
+    data[1] = 50;
+    // Screen saver on.
+    data[22] = 1;
     data[p12_core::sysex::GLOBAL_MIDI_CHANNEL] = 1;
-    data[p12_core::sysex::GLOBAL_PARAM_RECEIVE] = p12_core::sysex::PARAM_RECEIVE_NRPN;
+    data[p12_core::sysex::GLOBAL_PARAM_SEND] = p12_core::sysex::PARAM_NRPN;
+    data[p12_core::sysex::GLOBAL_PARAM_RECEIVE] = p12_core::sysex::PARAM_NRPN;
+    data[p12_core::sysex::GLOBAL_PROGRAM_CHANGE] = 1;
     data
 }
 
+/// The MIDI the synth sends for a typed line such as `lpf.frequency=80`, as
+/// when a knob is turned on its panel.
+fn typed_knob(line: &str) -> Option<[[u8; 3]; 4]> {
+    let (name, value) = line.trim().split_once('=')?;
+    let parameter = param::find(name).ok()?;
+    let value = parameter.parse(value).ok()?;
+    Some(nrpn::messages(
+        1,
+        parameter.number,
+        parameter.to_wire(value),
+    ))
+}
+
+/// Takes in a parameter change, to the sound or to a Global setting.
+fn apply(synth: &mut Synth, change: nrpn::Change) {
+    let Some(index) = change.number.checked_sub(global::NRPN) else {
+        synth.edit_buffer.apply_nrpn(change.number, change.value);
+        return;
+    };
+    let byte = synth.globals.get_mut(usize::from(index));
+    if let (Some(byte), Ok(value)) = (byte, u8::try_from(change.value)) {
+        *byte = value;
+    }
+}
+
 /// What a received parameter change says, e.g. "Layer A lpf.frequency = 80".
-/// The edit buffer keeps its bytes: where parameters are in them isn't known.
 fn change_text(change: nrpn::Change) -> String {
+    if let Some(setting) = global::by_number(change.number) {
+        let value = setting
+            .from_wire(change.value)
+            .map_or_else(|| change.value.to_string(), |v| setting.describe(v));
+        return format!("{} = {value}", setting.name);
+    }
+    if let Some(place) = arp::place(change.number) {
+        let what = if place.velocity { "velocity" } else { "note" };
+        return format!(
+            "Layer {:?} arp step {} {what} = {}",
+            place.layer,
+            place.step + 1,
+            change.value
+        );
+    }
     let known = param::by_number(change.number)
         .and_then(|(p, layer)| Some((p, layer, p.from_wire(change.value)?)));
     match known {
@@ -240,7 +301,7 @@ fn answer(synth: &mut Synth, cli: &Cli, bytes: &[u8]) -> Option<Message> {
         }
         Message::RequestGlobals => {
             println!("Global parameters requested");
-            Some(Message::GlobalsDump(globals()))
+            Some(Message::GlobalsDump(synth.globals.clone()))
         }
         Message::ProgramDump { location, program } => {
             synth.writes += 1;
@@ -304,6 +365,7 @@ fn run(cli: Cli) -> Result<()> {
         programs,
         edit_buffer,
         writes: 0,
+        globals: globals(),
     };
 
     // The simulator's output is the app's input, and the other way round.
@@ -313,6 +375,7 @@ fn run(cli: Cli) -> Result<()> {
     let (tx, incoming) = mpsc::channel::<Event>();
     let mut assembler = p12_midi::SysexAssembler::new();
     let mut decoder = nrpn::Decoder::default();
+    let mut bank = 0;
     let mut input = MidiInput::new(&cli.name)?;
     input.ignore(Ignore::None);
     let typed = tx.clone();
@@ -323,10 +386,17 @@ fn run(cli: Cli) -> Result<()> {
                 // Notes from auditioning and parameter changes come as plain MIDI.
                 if let Some(change) = decoder.feed(bytes) {
                     println!("{}", change_text(change));
+                    let _ = tx.send(Event::Changed(change));
                 }
-                match bytes.first().map(|b| b & 0xF0) {
-                    Some(0x90) if bytes.get(2).is_some_and(|&v| v > 0) => {
-                        println!("Note on {} (channel {})", bytes[1], (bytes[0] & 0x0F) + 1)
+                match *bytes {
+                    [status, note, velocity] if status & 0xF0 == 0x90 && velocity > 0 => {
+                        println!("Note on {note} (channel {})", (status & 0x0F) + 1)
+                    }
+                    [status, 32, value] if status & 0xF0 == 0xB0 => bank = value,
+                    [status, program] if status & 0xF0 == 0xC0 => {
+                        if let Ok(location) = Location::new(bank, program) {
+                            let _ = tx.send(Event::Selected(location));
+                        }
                     }
                     _ => {}
                 }
@@ -344,7 +414,9 @@ fn run(cli: Cli) -> Result<()> {
         cli.name,
         banks.join(" ")
     );
-    println!("Type a slot such as U2:38, or + or -, to select it as on the synth.");
+    println!(
+        "Type a slot such as U2:38, or + or -, to select it as on the synth, or lpf.frequency=80 to turn a knob."
+    );
     std::thread::spawn(move || {
         for line in std::io::stdin().lines().map_while(Result::ok) {
             let _ = typed.send(Event::Typed(line));
@@ -353,11 +425,37 @@ fn run(cli: Cli) -> Result<()> {
     let mut current = Location::new(0, 0).expect("valid");
     for event in incoming {
         match event {
+            Event::Changed(change) => apply(&mut synth, change),
+            // The synth doesn't send back what it was told.
+            Event::Selected(location) => {
+                if synth.globals[p12_core::sysex::GLOBAL_PROGRAM_CHANGE] != 0 {
+                    current = location;
+                    select(&mut synth, location);
+                    println!("Selected {location} {}", synth.edit_buffer.name());
+                }
+            }
             Event::Sysex(bytes) => {
                 if let Some(reply) = answer(&mut synth, &cli, &bytes) {
                     std::thread::sleep(Duration::from_millis(cli.delay_ms));
                     output.send(&reply.to_bytes())?;
                 }
+            }
+            Event::Typed(line) if line.contains('=') => match typed_knob(&line) {
+                Some(messages) => {
+                    let mut decoder = nrpn::Decoder::default();
+                    for message in messages {
+                        if let Some(change) = decoder.feed(&message) {
+                            synth.edit_buffer.apply_nrpn(change.number, change.value);
+                        }
+                        output.send(&message)?;
+                    }
+                    println!("Turned {}", line.trim());
+                }
+                None => println!("Not a parameter and value: {line}"),
+            },
+            Event::Typed(line) if line.trim() == "init" => {
+                synth.edit_buffer = basic_program();
+                println!("Loaded a basic patch");
             }
             Event::Typed(line) => match typed_location(current, &line) {
                 Some(location) => {
@@ -415,6 +513,13 @@ mod tests {
     }
 
     #[test]
+    fn typed_lines_turn_knobs() {
+        assert_eq!(typed_knob("osc1.shape=saw"), Some(nrpn::messages(1, 3, 1)));
+        assert_eq!(typed_knob("osc1.shape=nothing"), None);
+        assert_eq!(typed_knob("U1:01"), None);
+    }
+
+    #[test]
     fn typed_lines_select_slots() {
         let at = |s: &str| s.parse::<Location>().unwrap();
         assert_eq!(typed_location(at("U1:01"), " u2:38 "), Some(at("U2:38")));
@@ -434,7 +539,8 @@ mod tests {
         };
         assert_eq!(change_text(change(602, 80)), "Layer B lpf.frequency = 80");
         assert_eq!(change_text(change(98, 24)), "Layer A feedback.tuning = 24");
-        assert!(change_text(change(1048, 1)).contains("not a sound parameter"));
+        assert_eq!(change_text(change(1048, 1)), "global.program-change = on");
+        assert!(change_text(change(900, 1)).contains("not a sound parameter"));
     }
 
     #[test]
@@ -446,6 +552,7 @@ mod tests {
             programs,
             edit_buffer,
             writes: 0,
+            globals: globals(),
         };
         let ask = |synth: &mut Synth, m: Message| answer(synth, &cli, &m.to_bytes());
 

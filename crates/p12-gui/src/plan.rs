@@ -1,6 +1,8 @@
 //! Slots, rearranging plans, names and search: the rules the UI works by,
 //! without any drawing.
 
+use p12_core::Location;
+
 pub const USER_BANKS: [&str; 4] = ["U1", "U2", "U3", "U4"];
 pub const ALL_BANKS: [&str; 8] = ["U1", "U2", "U3", "U4", "F1", "F2", "F3", "F4"];
 pub const PROGRAMS_PER_BANK: usize = 99;
@@ -126,6 +128,16 @@ pub fn name_problem(name: &str) -> Option<String> {
     name.chars()
         .find(|&c| !(' '..='}').contains(&c) || "*/:<>?\\|".contains(c))
         .map(|bad| format!("“{bad}” can't be used in a name"))
+}
+
+/// The program `by` places after `from`, through all the banks and round again.
+pub fn step_program(from: Location, by: isize) -> Location {
+    let per_bank = PROGRAMS_PER_BANK as isize;
+    let all = per_bank * ALL_BANKS.len() as isize;
+    let at = isize::from(from.bank()) * per_bank + isize::from(from.program());
+    let at = (at + by).rem_euclid(all);
+    // In range, being a remainder of the number of programs.
+    Location::new((at / per_bank) as u8, (at % per_bank) as u8).unwrap_or(from)
 }
 
 /// Note name as the Prophet 12 shows it: C3 is middle C (MIDI note 60).
@@ -438,5 +450,19 @@ mod tests {
         assert!(is_restore_point("C:\\x\\before-send-20261008-213831.syx"));
         assert!(!is_restore_point("/x/before-the-gig.syx"));
         assert!(!is_restore_point("/x/before-2026.syx"));
+    }
+
+    #[test]
+    fn steps_through_the_banks_and_round() {
+        let at = |slot: &str| slot.parse::<Location>().unwrap();
+        for (from, by, to) in [
+            ("U1:01", 1, "U1:02"),
+            ("U1:99", 1, "U2:01"),
+            ("U2:01", -1, "U1:99"),
+            ("F4:99", 1, "U1:01"),
+            ("U1:01", -1, "F4:99"),
+        ] {
+            assert_eq!(step_program(at(from), by), at(to), "{from} {by}");
+        }
     }
 }

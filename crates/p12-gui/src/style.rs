@@ -37,7 +37,7 @@ pub fn sample_family(font: Font) -> FontFamily {
     FontFamily::Name(name.into())
 }
 
-/// The family that shows the Omarchy desktop's font, for its sample in the Appearance dialog.
+/// The family that shows the Omarchy desktop's font, for its sample in the Appearance preferences.
 pub fn desktop_sample_family() -> FontFamily {
     FontFamily::Name("sample-desktop".into())
 }
@@ -135,7 +135,7 @@ pub fn fonts(font: Font, desktop: Option<&DesktopFont>, use_desktop: bool) -> Fo
             .chain(rest.iter().cloned())
             .collect::<Vec<_>>()
     };
-    // Each font under its own name too, for the samples in the Appearance dialog.
+    // Each font under its own name too, for the samples in the Appearance preferences.
     for (f, first) in [
         (Font::Fira, "fira"),
         (Font::JetbrainsMono, "jetbrains"),
@@ -270,6 +270,16 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
         }
         // Text fields and focused widgets: the accent, as the browser's focus ring.
         w.active.bg_stroke = Stroke::new(1.0, p.accent);
+    });
+}
+
+/// Whether tooltips appear when something is pointed at.
+pub fn hover_help(ctx: &egui::Context, on: bool) {
+    let usual = egui::style::Interaction::default();
+    ctx.all_styles_mut(|style| {
+        // egui has no switch for them; waiting this long is one.
+        style.interaction.tooltip_delay = if on { usual.tooltip_delay } else { 1e6 };
+        style.interaction.tooltip_grace_time = if on { usual.tooltip_grace_time } else { 0.0 };
     });
 }
 

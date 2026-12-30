@@ -106,6 +106,18 @@ pub struct Settings {
     /// `.syx` files opened or saved in the File pane, newest first.
     pub recent_files: Vec<String>,
     pub rearrange: Rearrange,
+    /// Whether the Controls page's knobs move to a new sound's values rather
+    /// than jump.
+    pub smooth_knobs: bool,
+    /// Whether pointing at things shows what they do.
+    pub hover_help: bool,
+    /// Whether the Controls page draws cables from the modulation sources.
+    pub cables: bool,
+    /// How thick those cables are, times the usual.
+    pub cable_thickness: f32,
+    /// The last program seen selected on the synth, e.g. "U1:05", for the
+    /// Controls page's arrows to step from until the synth says where it is.
+    pub last_program: Option<String>,
 }
 
 impl Default for Settings {
@@ -121,6 +133,11 @@ impl Default for Settings {
             split: 0.5,
             recent_files: Vec::new(),
             rearrange: Rearrange::Swap,
+            hover_help: true,
+            smooth_knobs: true,
+            cables: false,
+            cable_thickness: 1.0,
+            last_program: None,
         }
     }
 }

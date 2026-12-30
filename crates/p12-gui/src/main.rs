@@ -4,8 +4,10 @@
 
 mod app;
 mod backend;
+mod control;
 mod dialogs;
 mod files;
+mod find;
 mod paths;
 mod plan;
 mod settings;

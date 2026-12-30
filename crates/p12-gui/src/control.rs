@@ -1,0 +1,1859 @@
+//! The Controls page: every parameter of `p12_core::param` as a knob, switch or
+//! list, grouped as on the synth's panel, for Layer A or B; the arpeggiator's
+//! pattern; and the Global settings.
+
+use std::collections::{BTreeSet, HashMap};
+use std::f32::consts::PI;
+use std::time::{Duration, Instant};
+
+use eframe::egui::{
+    self, Align, Color32, Id, Key, Layout, Modifiers, PointerButton, Popup, PopupCloseBehavior,
+    Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
+};
+use p12_core::param::{self, Layer, Parameter};
+use p12_core::{Program, arp, global, nrpn};
+
+use crate::style;
+use crate::themes::Palette;
+use history::{Edit, History};
+
+mod envelope;
+mod history;
+mod modulation;
+mod pattern;
+mod sources;
+
+/// How long the synth's own report of a parameter is ignored after it was
+/// changed here, so a knob being turned doesn't jump back.
+const HOLD: Duration = Duration::from_millis(500);
+/// Points of vertical drag for a knob's whole range, and with Shift held.
+const TRAVEL: f32 = 200.0;
+/// How long knobs take to move to a new sound's values.
+const GLIDE: Duration = Duration::from_millis(300);
+/// Seconds for the settings above the source bar to slide open or shut.
+const SLIDE: f32 = 0.18;
+/// The room between those settings and the bar.
+const SETTINGS_GAP: f32 = 8.0;
+const FINE_TRAVEL: f32 = 1200.0;
+/// More values than this changed without the synth saying so, and it is taken
+/// to be another sound.
+const ANOTHER: usize = 8;
+const KNOB: f32 = 40.0;
+/// How much wider than the knob the space for its modulation ring is, and for
+/// the matrix's small knobs.
+const RING: f32 = 22.0;
+const SMALL_RING: f32 = 16.0;
+/// The modulation ring's thickness.
+const BAND: f32 = 5.0;
+const CELL: Vec2 = Vec2::new(82.0, 98.0);
+const LIST_CELL: Vec2 = Vec2::new(170.0, 98.0);
+/// The most either way an amount can be.
+const FULL_AMOUNT: f32 = 127.0;
+
+/// How long a source held over a tab takes to open it.
+const HOVER: Duration = Duration::from_millis(400);
+/// How long it rests at the top or bottom before the page scrolls, so that
+/// dragging past on the way doesn't.
+const LINGER: Duration = Duration::from_millis(350);
+
+/// A tab of the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Section {
+    #[default]
+    Oscillators,
+    Filter,
+    Envelopes,
+    Lfos,
+    Delay,
+    Matrix,
+    Voice,
+    Pattern,
+    Global,
+}
+
+impl Section {
+    const ALL: [Self; 9] = [
+        Self::Oscillators,
+        Self::Filter,
+        Self::Envelopes,
+        Self::Lfos,
+        Self::Delay,
+        Self::Matrix,
+        Self::Voice,
+        Self::Pattern,
+        Self::Global,
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Oscillators => "Oscillators",
+            Self::Filter => "Filter & amp",
+            Self::Envelopes => "Envelopes",
+            Self::Lfos => "LFOs",
+            Self::Delay => "Delay",
+            Self::Matrix => "Mod matrix",
+            Self::Voice => "Unison & arp",
+            Self::Pattern => "Arp pattern",
+            Self::Global => "Global",
+        }
+    }
+
+    /// The panels of the tab: a title, and the parameters by the start of
+    /// their names.
+    fn panels(self) -> Vec<(String, Vec<String>)> {
+        let numbered = |title: &str, prefix: &str| {
+            (1..=4)
+                .map(|n| (format!("{title} {n}"), vec![format!("{prefix}{n}.")]))
+                .collect::<Vec<_>>()
+        };
+        let panels = |list: &[(&str, &[&str])]| {
+            list.iter()
+                .map(|(title, prefixes)| {
+                    let prefixes = prefixes.iter().map(ToString::to_string).collect();
+                    (title.to_string(), prefixes)
+                })
+                .collect::<Vec<_>>()
+        };
+        match self {
+            Self::Oscillators => {
+                let mut list = numbered("Oscillator", "osc");
+                list.extend(panels(&[(
+                    "All oscillators, sub oscillator, glide and pitch bend",
+                    &["osc.", "sub.", "glide.", "pitchbend."],
+                )]));
+                list
+            }
+            Self::Filter => panels(&[
+                ("Character", &["character."]),
+                ("Low-pass filter", &["lpf."]),
+                ("High-pass filter", &["hpf."]),
+                ("Feedback", &["feedback."]),
+                ("Voice", &["voice.", "distortion"]),
+            ]),
+            Self::Envelopes => panels(&[
+                ("Amplifier envelope", &["vca."]),
+                ("Low-pass envelope", &["lpf-env."]),
+                ("Envelope 3", &["env3."]),
+                ("Envelope 4", &["env4."]),
+            ]),
+            Self::Lfos => numbered("LFO", "lfo"),
+            Self::Delay => numbered("Delay", "delay"),
+            Self::Matrix => (1..=16)
+                .map(|n| (n.to_string(), vec![format!("mod{n}.")]))
+                .collect(),
+            Self::Voice => panels(&[
+                ("Unison", &["unison."]),
+                ("Split and stack", &["split."]),
+                ("Arpeggiator", &["arp."]),
+            ]),
+            // Not sound parameters; see `pattern` and `globals`.
+            Self::Pattern | Self::Global => Vec::new(),
+        }
+    }
+}
+
+/// The parameters whose names start with one of `prefixes`, in table order.
+fn in_panel(prefixes: &[String]) -> impl Iterator<Item = &'static Parameter> {
+    param::parameters()
+        .iter()
+        .filter(|p| prefixes.iter().any(|prefix| p.name.starts_with(prefix)))
+}
+
+/// Knobs on their way to a new sound's values.
+struct Glide {
+    /// Where each was, by NRPN number.
+    from: HashMap<u16, f32>,
+    since: Instant,
+}
+
+/// What the page shows and remembers.
+#[derive(Default)]
+pub struct Controls {
+    pub layer: Option<Layer>,
+    pub section: Section,
+    /// Values by NRPN number. A parameter not here hasn't been read.
+    values: HashMap<u16, i16>,
+    /// When each was last changed here.
+    touched: HashMap<u16, Instant>,
+    /// The sound has been asked for.
+    asked: bool,
+    /// The sound's name, once read.
+    pub name: Option<String>,
+    /// Its Layer B's name.
+    pub name_b: String,
+    pub pattern: pattern::State,
+    /// Whether knobs move to a new sound's values rather than jump.
+    pub smooth: bool,
+    /// The sound shown is the previous one, until the new one has been read.
+    stale: bool,
+    glide: Option<Glide>,
+    /// Which modulation each knob's ring sets, by the knob's NRPN number.
+    chosen: HashMap<u16, usize>,
+    /// The NRPN number whose value is being typed, and what has been.
+    typing: Option<(u16, String)>,
+    /// The source clicked in the bar, whose amounts the rings set.
+    focus: Option<i16>,
+    /// The LFO or envelope clicked there, whose settings are above the bar.
+    opened: Option<i16>,
+    drawer: Drawer,
+    /// It was just clicked, so its panel on the page is to be scrolled into view.
+    reveal: bool,
+    /// Whether cables are drawn from the sources to what they modulate.
+    pub cables: bool,
+    /// How thick they are, times the usual; less than that counts as it.
+    pub cable_thickness: f32,
+    /// The last source dropped with every slot in use, while that is said.
+    notice: Option<sources::Refused>,
+    /// The tab a dragged source is held over, and since when.
+    held_over: Option<(Section, Instant)>,
+    /// Since when a dragged source has been at the top or bottom of the page.
+    at_edge: Option<Instant>,
+    drawn: sources::Drawn,
+    /// How each cable is swinging.
+    swings: HashMap<sources::CableKey, sources::Swing>,
+    /// The cable clicked on, which stays lit.
+    pinned: Option<sources::CableKey>,
+    /// Whether that cable's modulation is disabled.
+    pinned_off: bool,
+    /// Disabled modulations: the amounts to give back, by the NRPN number of
+    /// the amount, which is at none meanwhile.
+    disabled: HashMap<u16, i16>,
+    history: History,
+    /// Undo, or redo if true, was asked for above the page.
+    asked_step: Option<bool>,
+    /// The sound as first read, or as saved: what it is compared with.
+    saved: Option<Saved>,
+    /// Changed on the synth with nothing to compare with yet.
+    turned: bool,
+    /// The sound as last read, which a copy of it starts from.
+    base: Option<Program>,
+    /// Copies of sounds replaced with changes unsaved, for `take_lost`.
+    lost: Vec<Program>,
+}
+
+/// The values and patterns of a sound.
+struct Saved {
+    values: HashMap<u16, i16>,
+    patterns: [Option<arp::Pattern>; 2],
+}
+
+/// The settings above the source bar, as they slide.
+#[derive(Default)]
+struct Drawer {
+    /// Whose they are, kept while they slide shut.
+    source: Option<i16>,
+    /// Their height when fully open, as last drawn.
+    height: f32,
+    /// The tab they were last drawn over.
+    section: Option<Section>,
+}
+
+impl Controls {
+    fn layer(&self) -> Layer {
+        self.layer.unwrap_or(Layer::A)
+    }
+
+    fn thickness(&self) -> f32 {
+        self.cable_thickness.clamp(1.0, 3.0)
+    }
+
+    /// Forgets the sound, as on connecting. The Global settings stay.
+    pub fn forget(&mut self) {
+        self.drop_sound();
+        self.history = History::default();
+        self.touched.retain(|&n, _| n >= global::NRPN);
+        self.asked = false;
+    }
+
+    fn drop_sound(&mut self) {
+        self.set_aside();
+        self.values.retain(|&n, _| n >= global::NRPN);
+        self.name = None;
+        self.name_b.clear();
+        self.pattern.forget();
+        self.stale = false;
+        self.glide = None;
+        self.chosen.clear();
+        self.typing = None;
+        self.pinned = None;
+        self.disabled.clear();
+        self.history.forget_sound();
+    }
+
+    /// The sound is being replaced: keeps a copy of it for `take_lost` if
+    /// that would lose changes, and stops asking about them.
+    pub fn set_aside(&mut self) {
+        if self.unsaved()
+            && let Some(copy) = self.copy()
+        {
+            self.lost.push(copy);
+        }
+        self.base = None;
+        self.saved = None;
+        self.turned = false;
+    }
+
+    /// The copies kept since this was last asked.
+    pub fn take_lost(&mut self) -> Vec<Program> {
+        std::mem::take(&mut self.lost)
+    }
+
+    /// The sound being edited as it is now, if it has been read: as read,
+    /// with the changes made since.
+    fn copy(&self) -> Option<Program> {
+        let base = self.base.as_ref()?;
+        let mut copy = base.clone();
+        for (&number, &value) in self.values.iter().filter(|&(&n, _)| n < global::NRPN) {
+            // Only what differs: setting a shared parameter sets both layers.
+            if base.value(number) != Some(value) {
+                copy.set_value(number, value);
+            }
+        }
+        for (layer, pattern) in [Layer::A, Layer::B]
+            .into_iter()
+            .zip(self.pattern.patterns())
+        {
+            if let Some(pattern) = pattern
+                && base.arp_pattern(layer) != *pattern
+            {
+                copy.set_arp_pattern(layer, pattern);
+            }
+        }
+        Some(copy)
+    }
+
+    /// The sound isn't stored anywhere.
+    pub fn mark_unsaved(&mut self) {
+        self.turned = true;
+    }
+
+    fn sound_values(&self) -> HashMap<u16, i16> {
+        self.values
+            .iter()
+            .filter(|&(&n, _)| n < global::NRPN)
+            .map(|(&n, &value)| (n, value))
+            .collect()
+    }
+
+    fn snapshot(&self) -> Saved {
+        Saved {
+            values: self.sound_values(),
+            patterns: self.pattern.patterns().clone(),
+        }
+    }
+
+    /// Whether replacing the sound being edited would lose changes to it,
+    /// as far as they were made since it was first read. It can't be told by
+    /// comparing with the stored program (see `Message::EditBufferDump`).
+    pub fn unsaved(&self) -> bool {
+        self.turned
+            || self.saved.as_ref().is_some_and(|saved| {
+                saved.values != self.sound_values() || saved.patterns != *self.pattern.patterns()
+            })
+    }
+
+    /// The sound as it is now is stored.
+    pub fn mark_saved(&mut self) {
+        self.saved = Some(self.snapshot());
+        self.turned = false;
+    }
+
+    /// Another program took over the edit buffer. The old one stays on the
+    /// page, not to be changed, until the new one has been read.
+    pub fn replaced(&mut self) {
+        self.touched.retain(|&n, _| n >= global::NRPN);
+        self.asked = false;
+        self.stale = true;
+        self.typing = None;
+        self.pinned = None;
+        self.disabled.clear();
+        self.history.forget_sound();
+        self.set_aside();
+    }
+
+    /// The sound couldn't be read.
+    pub fn unread(&mut self) {
+        if self.stale {
+            self.drop_sound();
+        }
+    }
+
+    pub fn is_stale(&self) -> bool {
+        self.stale
+    }
+
+    /// Where a knob points at `now`: its value, or on the way to it.
+    fn pointing(&self, number: u16, now: Instant) -> Option<f32> {
+        let to = f32::from(*self.values.get(&number)?);
+        let glide = self.glide.as_ref();
+        let Some((&from, since)) = glide.and_then(|g| Some((g.from.get(&number)?, g.since))) else {
+            return Some(to);
+        };
+        let time = now.saturating_duration_since(since).as_secs_f32() / GLIDE.as_secs_f32();
+        // Fast at first, settling at the end.
+        let part = 1.0 - (1.0 - time.min(1.0)).powi(3);
+        Some(from + (to - from) * part)
+    }
+
+    /// A knob no longer glides once it is turned, here or on the synth.
+    fn arrive(&mut self, number: u16) {
+        if let Some(glide) = &mut self.glide {
+            glide.from.remove(&number);
+        }
+    }
+
+    /// Whether the sound should be read from the synth now: once, until it is
+    /// forgotten or `read_again` is called.
+    pub fn wants_sound(&mut self) -> bool {
+        !std::mem::replace(&mut self.asked, true)
+    }
+
+    pub fn read_again(&mut self) {
+        self.asked = false;
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.history.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.history.can_redo()
+    }
+
+    /// Takes back the last change, or does it again, when the page is next
+    /// shown.
+    pub fn ask_step(&mut self, redo: bool) {
+        self.asked_step = Some(redo);
+    }
+
+    /// How many modulations are disabled, and so at no amount in the sound.
+    pub fn disabled(&self) -> usize {
+        let off = |(number, _): &(&u16, &i16)| self.values.get(number) == Some(&0);
+        self.disabled.iter().filter(off).count()
+    }
+
+    fn held(&self, number: u16) -> bool {
+        self.touched
+            .get(&number)
+            .is_some_and(|t| t.elapsed() < HOLD)
+    }
+
+    /// Shows the values of the sound being edited on the synth.
+    pub fn load(&mut self, sound: &Program) {
+        let now = Instant::now();
+        let mut glide = None;
+        if std::mem::take(&mut self.stale) {
+            // The pattern's view is chosen anew for another sound.
+            self.pattern.forget();
+            self.chosen.clear();
+            if self.smooth {
+                let from = self
+                    .values
+                    .keys()
+                    .filter(|&&n| n < global::NRPN)
+                    .filter_map(|&n| Some((n, self.pointing(n, now)?)))
+                    .collect();
+                glide = Some(Glide { from, since: now });
+            }
+        }
+        for parameter in param::parameters() {
+            for layer in [Layer::A, Layer::B] {
+                let number = parameter.number_in(layer);
+                if self.held(number) {
+                    continue;
+                }
+                match sound.value(number) {
+                    Some(value) => self.values.insert(number, value),
+                    None => self.values.remove(&number),
+                };
+            }
+        }
+        if glide.is_some() {
+            self.glide = glide;
+        }
+        self.name = Some(sound.name());
+        self.name_b = sound.layer_b_name();
+        self.pattern.load(sound);
+        if self.saved.is_none() {
+            self.saved = Some(self.snapshot());
+        }
+        self.base = Some(sound.clone());
+    }
+
+    /// How the two layers share the keyboard, if not as usual.
+    pub fn split_mode(&self) -> Option<&'static str> {
+        let number = param::find("split.mode").ok()?.number;
+        match self.values.get(&number)? {
+            1 => Some("Split"),
+            2 => Some("Stack"),
+            _ => None,
+        }
+    }
+
+    /// Takes in the sound as read again while the page is shown. What the
+    /// synth changed without saying so is brought up to date; if that is much
+    /// of it, or the name, it is another sound, such as a basic patch.
+    /// Returns whether it was another sound.
+    pub fn polled(&mut self, sound: &Program) -> bool {
+        if self.stale || self.name.is_none() {
+            return false;
+        }
+        let changed: BTreeSet<u16> = param::parameters()
+            .iter()
+            .flat_map(|p| [Layer::A, Layer::B].map(|layer| p.number_in(layer)))
+            .filter(|&n| !self.held(n) && sound.value(n) != self.values.get(&n).copied())
+            .collect();
+        let another = changed.len() > ANOTHER || self.name.as_deref() != Some(&sound.name());
+        if another {
+            self.replaced();
+            // Nothing more to ask for.
+            self.asked = true;
+        } else {
+            self.changed_on_synth(|n| changed.contains(&n));
+        }
+        self.load(sound);
+        another
+    }
+
+    /// A modulation changed on the synth isn't the one disabled here.
+    fn changed_on_synth(&mut self, changed: impl Fn(u16) -> bool) {
+        use p12_core::modulation::{End, paths};
+
+        if self.disabled.is_empty() {
+            return;
+        }
+        for (path, layer) in paths()
+            .iter()
+            .flat_map(|path| [(path, Layer::A), (path, Layer::B)])
+        {
+            let amount = path.amount.number_in(layer);
+            let moved = [path.source, path.destination]
+                .iter()
+                .any(|end| matches!(end, End::Chosen(p) if changed(p.number_in(layer))));
+            if moved || changed(amount) {
+                self.disabled.remove(&amount);
+            }
+        }
+    }
+
+    /// Shows the synth's Global settings.
+    pub fn load_globals(&mut self, dump: &[u8]) {
+        for setting in global::settings() {
+            if self.held(setting.number) {
+                continue;
+            }
+            let value = dump
+                .get(global::index(setting))
+                .and_then(|&b| setting.from_wire(b.into()));
+            match value {
+                Some(value) => self.values.insert(setting.number, value),
+                None => self.values.remove(&setting.number),
+            };
+        }
+    }
+
+    /// Takes in a change made on the synth.
+    pub fn received(&mut self, change: nrpn::Change) {
+        if let Some(place) = arp::place(change.number) {
+            self.turned |= self.saved.is_none();
+            self.pattern.received(place, change.value);
+            return;
+        }
+        let found = param::by_number(change.number)
+            .map(|(parameter, _)| parameter)
+            .or_else(|| global::by_number(change.number));
+        let Some(parameter) = found else { return };
+        self.turned |= self.saved.is_none() && change.number < global::NRPN;
+        let held = self.held(change.number);
+        if let Some(value) = parameter.from_wire(change.value).filter(|_| !held) {
+            if self.values.insert(change.number, value) != Some(value) {
+                self.changed_on_synth(|n| n == change.number);
+            }
+            self.arrive(change.number);
+        }
+    }
+}
+
+/// The tab a parameter's knob is on.
+fn section_of(parameter: &Parameter) -> Option<Section> {
+    Section::ALL.into_iter().find(|section| {
+        section.panels().iter().any(|(_, prefixes)| {
+            prefixes
+                .iter()
+                .any(|prefix| parameter.name.starts_with(prefix.as_str()))
+        })
+    })
+}
+
+/// A change made on the page, to be sent.
+#[derive(Debug, PartialEq)]
+pub enum Sent {
+    /// An NRPN number and value.
+    Parameter(u16, u16),
+    /// A pattern with another number of steps.
+    Pattern(Layer, arp::Pattern),
+}
+
+/// A parameter's name within its panel, e.g. "Shape mod".
+fn label(parameter: &Parameter) -> String {
+    let last = parameter.name.rsplit('.').next().unwrap_or(&parameter.name);
+    let last = last.strip_prefix("global.").unwrap_or(last);
+    match last {
+        "fm" | "am" | "lpf" | "hpf" | "bpm" => last.to_uppercase(),
+        "fm-mode" => "FM mode".into(),
+        "pedal1" => "Pedal 1".into(),
+        "pedal2" => "Pedal 2".into(),
+        _ => shown(last)
+            .replace("Midi", "MIDI")
+            .replace("Sysex", "SysEx"),
+    }
+}
+
+/// A value's name as shown: "red-noise" is "Red noise". Names that already have
+/// capitals are kept as they are.
+fn shown(name: &str) -> String {
+    // Numbers keep their minus sign.
+    if name.chars().any(char::is_uppercase) || name.parse::<i16>().is_ok() {
+        return name.to_string();
+    }
+    let spaced = name.replace('-', " ");
+    let mut chars = spaced.chars();
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
+/// The page. Returns what was changed on it this frame.
+pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> Vec<Sent> {
+    let mut sent = Vec::new();
+    match &controls.glide {
+        Some(glide) if glide.since.elapsed() < GLIDE => ui.ctx().request_repaint(),
+        _ => controls.glide = None,
+    }
+    ui.spacing_mut().item_spacing.y = 8.0;
+    controls.drawn = sources::Drawn::default();
+    let asked = controls
+        .asked_step
+        .take()
+        .or_else(|| step_key(ui, controls));
+    if let Some(redo) = asked.filter(|_| ready && !controls.stale) {
+        step(controls, redo, &mut sent);
+    }
+    let dragged = sources::dragged(ui.ctx());
+    let mut over = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (layer, name) in [(Layer::A, "Layer A"), (Layer::B, "Layer B")] {
+            let on = controls.layer() == layer;
+            let text = RichText::new(name).color(if on { p.on_accent } else { p.text });
+            if ui.add(style::toggle(text, on, p)).clicked() {
+                controls.layer = Some(layer);
+                controls.typing = None;
+            }
+        }
+        ui.add_space(16.0);
+        for section in Section::ALL {
+            let on = controls.section == section;
+            let text = RichText::new(section.title()).color(if on { p.on_accent } else { p.text });
+            let response = ui.add(style::toggle(text, on, p));
+            controls.drawn.tabs.insert(section, response.rect);
+            if dragged.is_some() && response.contains_pointer() {
+                over = Some(section);
+            }
+            if response.clicked() {
+                controls.section = section;
+                controls.typing = None;
+            }
+        }
+    });
+    // A source held over a tab opens it, to be dropped there.
+    controls.held_over = over.map(|section| match controls.held_over {
+        Some((held, since)) if held == section => (held, since),
+        _ => (section, Instant::now()),
+    });
+    if let Some((section, since)) = controls.held_over {
+        if since.elapsed() >= HOVER {
+            controls.section = section;
+        }
+        ui.ctx().request_repaint();
+    }
+    // The Global settings aren't part of the sound.
+    if controls.section != Section::Global {
+        egui::Panel::bottom("sources")
+            .frame(egui::Frame::NONE)
+            .show_separator_line(false)
+            .show(ui, |ui| sources::bar(ui, controls, p, ready));
+        settings(ui, controls, p, ready, &mut sent);
+    }
+    egui::ScrollArea::vertical()
+        .id_salt(("controls", controls.section.title()))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let view = ui.clip_rect();
+            controls.drawn.view = Some(view);
+            // A source held near the top or bottom scrolls.
+            const EDGE: f32 = 30.0;
+            let by = ui
+                .ctx()
+                .pointer_interact_pos()
+                .filter(|&at| dragged.is_some() && view.contains(at))
+                .and_then(|at| {
+                    if at.y < view.top() + EDGE {
+                        Some(8.0)
+                    } else {
+                        (at.y > view.bottom() - EDGE).then_some(-8.0)
+                    }
+                });
+            controls.at_edge = by.map(|_| controls.at_edge.unwrap_or_else(Instant::now));
+            if let Some(by) = by {
+                if controls
+                    .at_edge
+                    .is_some_and(|since| since.elapsed() >= LINGER)
+                {
+                    ui.scroll_with_delta(Vec2::new(0.0, by));
+                }
+                ui.ctx().request_repaint();
+            }
+            // Only for the page shown at the click.
+            let reveal = std::mem::take(&mut controls.reveal);
+            ui.add_enabled_ui(ready, |ui| {
+                match controls.section {
+                    Section::Matrix => return matrix(ui, controls, p, &mut sent),
+                    Section::Pattern => return pattern::show(ui, controls, p, &mut sent),
+                    Section::Global => return globals(ui, controls, p, &mut sent),
+                    _ => {}
+                }
+                let opened = controls.opened.and_then(|source| {
+                    let (section, title, _) = sources::settings(source)?;
+                    (section == controls.section).then(|| (title, sources::colour(source, p)))
+                });
+                for (title, prefixes) in controls.section.panels() {
+                    let edge = opened.as_ref().filter(|(t, _)| *t == title);
+                    let shown = edged_panel(ui, p, edge.map(|&(_, colour)| colour), |ui| {
+                        ui.label(RichText::new(title).font(style::bold(style::BODY)));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
+                            for parameter in in_panel(&prefixes) {
+                                cell(ui, controls, parameter, p, &mut sent);
+                            }
+                        });
+                    });
+                    if reveal && edge.is_some() {
+                        shown.scroll_to_me(None);
+                    }
+                }
+            });
+        });
+    sources::cables(ui, controls, p, ready, &mut sent);
+    sources::notice(ui, controls, p);
+    // Everything changed while the button is down is one step.
+    if !ui.input(|i| i.pointer.any_down()) {
+        controls.history.close();
+    }
+    // Nothing made from the previous sound is sent to the new one.
+    if controls.stale {
+        sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
+    }
+    sent
+}
+
+/// The settings of the LFO or envelope clicked in the bar, above it: its knobs,
+/// unless the tab shown has them already, and an envelope's picture.
+fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent: &mut Vec<Sent>) {
+    // None for an LFO on its own tab, which shows it already.
+    let wanted = controls.opened.filter(|&source| {
+        sources::settings(source).is_some_and(|(section, ..)| {
+            section == Section::Envelopes || section != controls.section
+        })
+    });
+    if wanted.is_some() {
+        controls.drawer.source = wanted;
+    }
+    // It slides open and shut; another tab has it as it is at once.
+    let same_tab = controls.drawer.section.replace(controls.section) == Some(controls.section);
+    let time = if same_tab { SLIDE } else { 0.0 };
+    let id = Id::unique("opened settings");
+    let open = ui.ctx().animate_bool_with_time_and_easing(
+        id,
+        wanted.is_some(),
+        time,
+        egui::emath::easing::cubic_out,
+    );
+    let Some(source) = controls.drawer.source.filter(|_| open > 0.0) else {
+        return;
+    };
+    let Some((section, title, prefixes)) = sources::settings(source) else {
+        return;
+    };
+    let envelope = section == Section::Envelopes;
+    let knobs = section != controls.section;
+    // Its height isn't known before it has been drawn once; an LFO's and an
+    // envelope's differ, and one gives way to the other smoothly.
+    let measured = controls.drawer.height;
+    let full = if measured > 0.0 {
+        ui.ctx()
+            .animate_value_with_time(id.with("height"), measured, time)
+    } else {
+        0.0
+    };
+    let before = controls.drawn.knobs.len();
+    egui::Panel::bottom("opened")
+        .frame(egui::Frame::NONE)
+        .show_separator_line(false)
+        .resizable(false)
+        .exact_size(full * open)
+        .show(ui, |ui| {
+            let size = Vec2::new(ui.available_width(), full * open);
+            let (space, _) = ui.allocate_exact_size(size, Sense::hover());
+            // Drawn whole from the top of the space, and cut off at its bottom.
+            let whole = Rect::from_min_size(space.min, Vec2::new(space.width(), 2000.0));
+            let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(whole));
+            inside.set_clip_rect(space.intersect(ui.clip_rect()));
+            let edge = sources::colour(source, p);
+            edged_panel(&mut inside, p, Some(edge), |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&title).font(style::bold(style::BODY)));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.small_button("×").on_hover_text("Close").clicked() {
+                            controls.opened = None;
+                        }
+                    });
+                });
+                ui.add_enabled_ui(ready, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
+                        if knobs {
+                            for parameter in in_panel(&prefixes) {
+                                cell(ui, controls, parameter, p, sent);
+                            }
+                        }
+                        if envelope {
+                            let width = if knobs { 340.0 } else { 520.0 };
+                            let colour = sources::colour(source, p);
+                            let prefix = &prefixes[0];
+                            let rect = envelope::show(ui, controls, prefix, colour, width, p, sent);
+                            controls.drawn.graph = Some(rect);
+                        }
+                    });
+                });
+            });
+            controls.drawer.height = inside.min_rect().height() + SETTINGS_GAP;
+            let bottom = (space.max.y - SETTINGS_GAP).max(space.min.y);
+            controls.drawn.settings = Some(space.with_max_y(bottom));
+        });
+    if controls.drawer.height != measured {
+        ui.ctx().request_repaint();
+    }
+    // No cables to knobs not yet slid into sight.
+    let mut inside = controls.drawn.knobs.split_off(before);
+    if let Some(shown) = controls.drawn.settings {
+        inside.retain(|jack| shown.contains(jack.centre));
+    }
+    for jack in &mut inside {
+        jack.fixed = true;
+    }
+    controls.drawn.knobs.append(&mut inside);
+}
+
+/// A framed box across the page.
+fn panel(ui: &mut Ui, p: &Palette, content: impl FnOnce(&mut Ui)) {
+    edged_panel(ui, p, None, content);
+}
+
+/// A panel, outlined in a source's colour if it has that source's settings.
+fn edged_panel(
+    ui: &mut Ui,
+    p: &Palette,
+    edge: Option<Color32>,
+    content: impl FnOnce(&mut Ui),
+) -> egui::Response {
+    let stroke = edge.map_or(Stroke::new(1.0, p.border), |c| Stroke::new(2.0, c));
+    egui::Frame::new()
+        .fill(p.surface)
+        .stroke(stroke)
+        .corner_radius(6)
+        // What is in it stays in place, however thick the outline.
+        .inner_margin(11.0 - stroke.width)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            content(ui);
+        })
+        .response
+}
+
+/// The Global settings' panels: a title and the dump positions in it.
+const GLOBAL_PANELS: [(&str, &[usize]); 3] = [
+    ("Tuning, sound and screen", &[0, 1, 25, 12, 13, 22]),
+    ("MIDI", &[2, 21, 24, 3, 4, 23, 5, 11, 6, 7, 8, 9, 10]),
+    ("Keyboard and pedals", &[20, 18, 19, 14, 15, 16, 17]),
+];
+
+fn globals(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent>) {
+    for (title, positions) in GLOBAL_PANELS {
+        panel(ui, p, |ui| {
+            ui.label(RichText::new(title).font(style::bold(style::BODY)))
+                .on_hover_text(
+                    "These are the synth's own settings: they change at once and stay changed. \
+                     The greyed ones could cut the app off from the synth; change them on its panel.",
+                );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
+                for &position in positions {
+                    let number = global::NRPN + position as u16;
+                    let Some(setting) = global::by_number(number) else {
+                        continue;
+                    };
+                    cell(ui, controls, setting, p, sent);
+                }
+            });
+        });
+    }
+}
+
+/// The mod matrix as a table: source, amount and destination for each slot.
+fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent>) {
+    panel(ui, p, |ui| {
+        egui::Grid::new("matrix")
+            .num_columns(4)
+            .spacing([16.0, 4.0])
+            .show(ui, |ui| {
+                for heading in ["Slot", "Source", "Amount", "Destination"] {
+                    ui.label(RichText::new(heading).font(style::bold(style::TABLE)));
+                }
+                ui.end_row();
+                for (slot, prefixes) in Section::Matrix.panels() {
+                    ui.label(style::muted(slot, p));
+                    // Source, amount and destination, in the table's order.
+                    for parameter in in_panel(&prefixes) {
+                        if parameter.values.is_empty() {
+                            ui.horizontal(|ui| {
+                                let text = dial(ui, controls, parameter, p, 28.0, sent);
+                                // Wide enough for a source's name, so the columns stay put.
+                                let layout = Layout::left_to_right(Align::Center);
+                                ui.allocate_ui_with_layout(Vec2::new(72.0, 18.0), layout, |ui| {
+                                    ui.set_min_width(72.0);
+                                    readout(ui, controls, parameter, text, p, sent);
+                                });
+                            });
+                        } else {
+                            let value = value_of(controls, parameter);
+                            let new = list(ui, parameter, value, 180.0);
+                            change(controls, parameter, new, sent);
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+    });
+}
+
+fn value_of(controls: &Controls, parameter: &Parameter) -> Option<i16> {
+    controls
+        .values
+        .get(&parameter.number_in(controls.layer()))
+        .copied()
+}
+
+fn pointing_of(controls: &Controls, parameter: &Parameter) -> Option<f32> {
+    controls.pointing(parameter.number_in(controls.layer()), Instant::now())
+}
+
+fn value_text(parameter: &Parameter, value: Option<i16>) -> String {
+    value.map_or_else(|| "–".into(), |v| shown(&parameter.describe(v)))
+}
+
+/// Records a new value and queues it for sending.
+fn change(controls: &mut Controls, parameter: &Parameter, new: Option<i16>, sent: &mut Vec<Sent>) {
+    let Some(new) = new else { return };
+    let number = parameter.number_in(controls.layer());
+    if controls.stale && number < global::NRPN {
+        return;
+    }
+    controls.arrive(number);
+    let old = controls.values.get(&number).copied();
+    if old == Some(new) {
+        return;
+    }
+    let wire = parameter.to_wire(new);
+    if let Some(old) = old {
+        controls.history.record(Edit::Value {
+            number,
+            from: (old, parameter.to_wire(old)),
+            to: (new, wire),
+        });
+    }
+    put(controls, number, (new, wire), sent);
+    enable_moved(controls, number, new);
+}
+
+/// Sets a value as shown and queues it as sent.
+fn put(controls: &mut Controls, number: u16, (value, wire): (i16, u16), sent: &mut Vec<Sent>) {
+    controls.arrive(number);
+    controls.values.insert(number, value);
+    controls.touched.insert(number, Instant::now());
+    sent.push(Sent::Parameter(number, wire));
+}
+
+/// Notes the amount a disabled modulation gets back, or that it isn't one.
+fn set_disabled(controls: &mut Controls, number: u16, to: Option<i16>) {
+    let from = match to {
+        Some(amount) => controls.disabled.insert(number, amount),
+        None => controls.disabled.remove(&number),
+    };
+    if from != to {
+        controls.history.record(Edit::Disabled { number, from, to });
+    }
+}
+
+/// A modulation turned up again, or given another source or destination, is no
+/// longer the one that was disabled.
+fn enable_moved(controls: &mut Controls, number: u16, new: i16) {
+    use p12_core::modulation::{End, paths};
+
+    if controls.disabled.is_empty() {
+        return;
+    }
+    let layer = controls.layer();
+    for path in paths() {
+        let amount = path.amount.number_in(layer);
+        let moved = [path.source, path.destination]
+            .iter()
+            .any(|end| matches!(end, End::Chosen(p) if p.number_in(layer) == number));
+        if moved || (amount == number && new != 0) {
+            set_disabled(controls, amount, None);
+        }
+    }
+}
+
+/// Ctrl+Z, or with Shift or as Ctrl+Y the other way: whether it is redo.
+fn step_key(ui: &Ui, controls: &Controls) -> Option<bool> {
+    // A text field or a dialog has its own use for them.
+    let elsewhere = ui
+        .ctx()
+        .memory(|m| m.focused().is_some() || m.top_modal_layer().is_some());
+    if elsewhere || controls.typing.is_some() {
+        return None;
+    }
+    ui.input_mut(|i| {
+        let command = Modifiers::COMMAND;
+        // With Shift first: plain Ctrl+Z also matches it.
+        if i.consume_key(command | Modifiers::SHIFT, Key::Z) || i.consume_key(command, Key::Y) {
+            Some(true)
+        } else {
+            i.consume_key(command, Key::Z).then_some(false)
+        }
+    })
+}
+
+/// Takes back the last step, or does again the one last taken back.
+fn step(controls: &mut Controls, redo: bool, sent: &mut Vec<Sent>) {
+    let edits = if redo {
+        controls.history.redo()
+    } else {
+        controls.history.undo()
+    };
+    let Some(mut edits) = edits else { return };
+    if !redo {
+        edits.reverse();
+    }
+    for edit in edits {
+        match edit {
+            Edit::Value { number, from, to } => {
+                put(controls, number, if redo { to } else { from }, sent);
+            }
+            Edit::Pattern { layer, from, to } => {
+                let pattern = if redo { to } else { from };
+                controls.pattern.set(layer, pattern, sent);
+            }
+            Edit::Disabled { number, from, to } => {
+                match if redo { to } else { from } {
+                    Some(amount) => controls.disabled.insert(number, amount),
+                    None => controls.disabled.remove(&number),
+                };
+            }
+        }
+    }
+}
+
+/// One parameter with its name: a switch, a list or a knob.
+fn cell(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    parameter: &'static Parameter,
+    p: &Palette,
+    sent: &mut Vec<Sent>,
+) {
+    let value = value_of(controls, parameter);
+    let is_switch = parameter.values == ["off", "on"];
+    let size = if is_switch || parameter.values.is_empty() {
+        CELL
+    } else {
+        LIST_CELL
+    };
+    let layout = Layout::top_down(Align::Center);
+    let new = ui
+        .allocate_ui_with_layout(size, layout, |ui| {
+            ui.set_min_size(size);
+            if parameter.number >= global::NRPN && global::cuts_connection(parameter) {
+                ui.disable();
+            }
+            if sources::dragged(ui.ctx()).is_some()
+                && p12_core::modulation::destinations(parameter).is_empty()
+            {
+                ui.multiply_opacity(0.3);
+            }
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(label(parameter)).size(style::SMALL));
+            if is_switch {
+                ui.add_space(8.0);
+                let on = value == Some(1);
+                let text = match value {
+                    Some(1) => RichText::new("On").color(p.on_accent),
+                    Some(_) => RichText::new("Off").color(p.text),
+                    None => RichText::new("–").color(p.muted),
+                };
+                let clicked = ui.add(style::toggle(text, on, p)).clicked();
+                clicked.then_some(i16::from(!on))
+            } else if parameter.values.is_empty() {
+                let text = dial(ui, controls, parameter, p, KNOB, sent);
+                readout(ui, controls, parameter, text.size(style::SMALL), p, sent);
+                None
+            } else {
+                ui.add_space(8.0);
+                list(ui, parameter, value, size.x - 10.0)
+            }
+        })
+        .inner;
+    change(controls, parameter, new, sent);
+}
+
+/// A drop-down of a parameter's named values. Returns the one chosen.
+fn list(ui: &mut Ui, parameter: &Parameter, value: Option<i16>, width: f32) -> Option<i16> {
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt(&parameter.name)
+        .width(width)
+        .truncate()
+        .selected_text(value_text(parameter, value))
+        .show_ui(ui, |ui| {
+            for (v, name) in (parameter.min..).zip(parameter.values) {
+                if ui.selectable_label(value == Some(v), shown(name)).clicked() {
+                    chosen = Some(v);
+                }
+            }
+        });
+    chosen
+}
+
+/// Sets a parameter to the number typed, kept within its range. Anything else
+/// leaves it as it was.
+fn typed(controls: &mut Controls, parameter: &Parameter, text: &str, sent: &mut Vec<Sent>) {
+    let Ok(number) = text.trim().parse::<i32>() else {
+        return;
+    };
+    let within = number.clamp(parameter.min.into(), parameter.max.into()) as i16;
+    change(controls, parameter, Some(within), sent);
+}
+
+/// The text by a knob. A click on it lets a value be typed, taken on Enter or
+/// on leaving the field; Esc gives up.
+fn readout(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    parameter: &Parameter,
+    text: RichText,
+    p: &Palette,
+    sent: &mut Vec<Sent>,
+) {
+    let number = parameter.number_in(controls.layer());
+    let Some((_, mut entry)) = controls.typing.clone().filter(|(n, _)| *n == number) else {
+        let label = egui::Label::new(text).truncate().sense(Sense::click());
+        let response = ui.add(label).on_hover_text("Click to type a value.");
+        if response.clicked() {
+            controls.typing = Some((number, String::new()));
+        }
+        return;
+    };
+    let now = value_text(parameter, value_of(controls, parameter));
+    // As high as the text it stands in for, so that nothing moves.
+    let field = egui::TextEdit::singleline(&mut entry)
+        .font(style::body(style::SMALL))
+        .hint_text(now)
+        .char_limit(5)
+        .desired_width(36.0)
+        // The frame's line would otherwise add a point above and below.
+        .margin(egui::Margin::symmetric(4, -1));
+    let response = ui
+        .scope(|ui| {
+            // Text fields are otherwise as high as a button.
+            ui.spacing_mut().interact_size.y = 0.0;
+            ui.add(field)
+        })
+        .inner;
+    style::focus_ring(ui, &response, p);
+    if response.lost_focus() {
+        if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            typed(controls, parameter, &entry, sent);
+        }
+        controls.typing = None;
+    } else {
+        response.request_focus();
+        controls.typing = Some((number, entry));
+    }
+}
+
+/// A parameter's knob with its modulation ring and menu. Records what is
+/// turned, and returns the text to show by it: the value, or the modulation
+/// while the ring is pointed at.
+fn dial(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    parameter: &'static Parameter,
+    p: &Palette,
+    size: f32,
+    sent: &mut Vec<Sent>,
+) -> RichText {
+    let value = value_of(controls, parameter);
+    let at = pointing_of(controls, parameter);
+    let list = modulation::on(controls, parameter);
+    let now = modulation::active(controls, parameter, &list).map(|i| &list[i]);
+    let amount = now.map(|m| {
+        let amount = p12_core::modulation::paths()[m.path].amount;
+        (m, amount)
+    });
+    let ring = amount.map(|(m, amount)| Ring {
+        value: m.amount.unwrap_or(0),
+        at: pointing_of(controls, amount).unwrap_or(0.0),
+        range: (amount.min, amount.max),
+        colour: sources::colour(m.source, p),
+        off: m.off,
+        // Set back when another source is being looked at.
+        faded: controls.focus.is_some_and(|source| source != m.source),
+        others: list
+            .iter()
+            .filter(|other| other.path != m.path)
+            .map(|other| sources::colour(other.source, p))
+            .collect(),
+    });
+    let can = !p12_core::modulation::destinations(parameter).is_empty();
+    let turned = knob(ui, parameter, value, at, (can, ring), p, size);
+
+    if can {
+        let response = &turned.response;
+        let rect = response.rect;
+        controls.drawn.knobs.push(sources::Jack {
+            parameter,
+            at: Pos2::new(rect.center().x, rect.center().y + size / 2.0),
+            centre: rect.center(),
+            radius: size / 2.0 + 9.0,
+            fixed: false,
+        });
+        if response.contains_pointer() {
+            controls.drawn.hovered_knob = Some(parameter.number);
+        }
+        // While a source is dragged, the knobs that can take it light up.
+        if let Some(source) = sources::dragged(ui.ctx())
+            && ui.is_enabled()
+        {
+            let colour = sources::colour(source, p);
+            let radius = size / 2.0 + 9.0;
+            if response.contains_pointer() {
+                let fill = colour.gamma_multiply(0.25);
+                ui.painter().circle_filled(rect.center(), radius, fill);
+            }
+            ui.painter()
+                .circle_stroke(rect.center(), radius, Stroke::new(1.5, colour));
+            if let Some(source) = response.dnd_release_payload::<sources::Dragged>() {
+                sources::dropped(controls, parameter, rect.center(), source.0, sent);
+            }
+        }
+    }
+
+    change(controls, parameter, turned.value, sent);
+    if let (Some((modulation, amount)), Some(new)) = (amount, turned.amount) {
+        // So that it stays on the knob at no amount.
+        let key = parameter.number_in(controls.layer());
+        controls.chosen.insert(key, modulation.path);
+        change(controls, amount, Some(new), sent);
+    }
+
+    let mut tip = format!(
+        "{}: {}. Drag up or down; Shift for fine steps.",
+        parameter.name,
+        parameter.range()
+    );
+    for modulation in &list {
+        tip.push('\n');
+        tip.push_str(&modulation::line(modulation, parameter));
+    }
+    if now.is_some() {
+        tip.push_str("\nDrag the ring, or Ctrl-drag the knob, to set the amount.");
+    }
+    if can {
+        tip.push_str("\nRight-click to modulate.");
+        Popup::context_menu(&turned.response)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
+            .show(|ui| {
+                let title = label(parameter);
+                modulation::menu(ui, controls, parameter, &title, p, sent);
+            });
+    }
+    turned.response.on_hover_text(tip);
+
+    match now.filter(|_| turned.on_ring) {
+        Some(m) => {
+            let amount = turned.amount.or(m.amount);
+            let amount = match m.off.filter(|_| turned.amount.is_none()) {
+                Some(_) => "off".into(),
+                None => modulation::signed(amount),
+            };
+            let text = format!("{} {amount}", modulation::short_name(m.source));
+            RichText::new(text).color(sources::colour(m.source, p))
+        }
+        None => {
+            let shown = turned.value.or(at.map(|v| v.round() as i16));
+            RichText::new(value_text(parameter, shown))
+        }
+    }
+}
+
+/// The modulation a knob's ring shows and sets.
+struct Ring {
+    value: i16,
+    /// Where it is drawn, which differs while it moves to a new sound's.
+    at: f32,
+    range: (i16, i16),
+    /// The source's.
+    colour: Color32,
+    /// The amount it gets back, if disabled.
+    off: Option<i16>,
+    faded: bool,
+    /// The colours of the others that modulate the knob.
+    others: Vec<Color32>,
+}
+
+struct Turned {
+    value: Option<i16>,
+    amount: Option<i16>,
+    /// The ring is pointed at or being turned.
+    on_ring: bool,
+    response: egui::Response,
+}
+
+/// Follows a vertical drag over a range, keeping the position between frames.
+fn dragged(ui: &Ui, id: Id, delta: f32, (min, max): (f32, f32)) -> i16 {
+    let travel = if ui.input(|i| i.modifiers.shift) {
+        FINE_TRAVEL
+    } else {
+        TRAVEL
+    };
+    let turned = -delta * (max - min) / travel;
+    let at = ui.data_mut(|d| {
+        let at = d.get_temp_mut_or(id, 0.0f32);
+        *at = (*at + turned).clamp(min, max);
+        *at
+    });
+    at.round() as i16
+}
+
+/// A knob, turned by dragging up and down (Shift for fine steps). Those that go
+/// both ways return to 0 on a double click. It is drawn pointing `at`, which
+/// differs from `value` while it moves there. A knob that `can` be modulated
+/// has a track around it, and its ring, turned like the knob, shows an amount
+/// from the top: clockwise more, anticlockwise less than none.
+fn knob(
+    ui: &mut Ui,
+    parameter: &Parameter,
+    value: Option<i16>,
+    at: Option<f32>,
+    (can, ring): (bool, Option<Ring>),
+    p: &Palette,
+    size: f32,
+) -> Turned {
+    let small = size < KNOB;
+    let space = Vec2::splat(size + if small { SMALL_RING } else { RING });
+    let (rect, response) = ui.allocate_exact_size(space, Sense::click_and_drag());
+    let centre = rect.center();
+    let (min, max) = (f32::from(parameter.min), f32::from(parameter.max));
+    let both_ways = parameter.min < 0;
+    let start = Id::unique(("knob", response.id));
+    let ringed = start.with("ring");
+    let outside = |at: Pos2| ring.is_some() && at.distance(centre) > size / 2.0 - 2.0;
+    // With Ctrl (Cmd on a Mac) the whole knob stands for its ring.
+    let ctrl = ui.input(|i| i.modifiers.command);
+    let mut new = None;
+    let mut amount = None;
+
+    // The buttons other than the primary one open the menu.
+    if response.drag_started_by(PointerButton::Primary) {
+        let press = ui.input(|i| i.pointer.press_origin());
+        let on_ring = ring.is_some() && (ctrl || press.is_some_and(outside));
+        // Ctrl asks for the amount, so without one the value is left alone.
+        let idle = ctrl && can && ring.is_none();
+        let from = match &ring {
+            Some(ring) if on_ring => ring.value,
+            // A value not read yet is taken as zero.
+            _ => value.unwrap_or(0),
+        };
+        ui.data_mut(|d| {
+            d.insert_temp(start, f32::from(from));
+            d.insert_temp(ringed, on_ring);
+            d.insert_temp(start.with("idle"), idle);
+        });
+    }
+    let turning = response.dragged_by(PointerButton::Primary);
+    let on_ring = if turning {
+        ui.data(|d| d.get_temp::<bool>(ringed).unwrap_or(false))
+    } else {
+        response
+            .hover_pos()
+            .is_some_and(|at| outside(at) || (ctrl && ring.is_some()))
+    };
+    let idle = ui.data(|d| d.get_temp::<bool>(start.with("idle")).unwrap_or(false));
+    if turning && !idle {
+        let delta = response.drag_delta().y;
+        match &ring {
+            Some(ring) if on_ring => {
+                let range = (f32::from(ring.range.0), f32::from(ring.range.1));
+                let rounded = dragged(ui, start, delta, range);
+                amount = (rounded != ring.value).then_some(rounded);
+            }
+            _ => {
+                let rounded = dragged(ui, start, delta, (min, max));
+                new = (value != Some(rounded)).then_some(rounded);
+            }
+        }
+    }
+    if response.double_clicked() {
+        match response.interact_pointer_pos() {
+            Some(at) if outside(at) => amount = Some(0),
+            _ if both_ways => new = Some(0),
+            _ => {}
+        }
+    }
+
+    if ui.is_rect_visible(rect) {
+        let painter = ui.painter();
+        let radius = size / 2.0 - 3.0;
+        let around = size / 2.0 + if small { 4.0 } else { 5.0 };
+        // Three quarters of a turn, open at the bottom.
+        let angle = |v: f32| PI * 0.75 + PI * 1.5 * (v - min) / (max - min);
+        let point = |a: f32, r: f32| Pos2::new(centre.x + r * a.cos(), centre.y + r * a.sin());
+        let arc = |from: f32, to: f32, radius: f32, stroke: Stroke| {
+            let steps = ((to - from).abs() / 0.12).ceil().max(1.0) as usize;
+            let points = (0..=steps)
+                .map(|i| point(from + (to - from) * i as f32 / steps as f32, radius))
+                .collect();
+            Shape::line(points, stroke)
+        };
+        let hovered = response.hovered() || turning;
+        let rim = if hovered && !on_ring {
+            p.accent
+        } else {
+            p.border
+        };
+        painter.add(CircleShape::filled(centre, radius - 4.0, p.surface_2));
+        painter.add(arc(angle(min), angle(max), radius, Stroke::new(3.0, rim)));
+        if let Some(v) = new.map(f32::from).or(at) {
+            let from = if both_ways { angle(0.0) } else { angle(min) };
+            let to = angle(v);
+            painter.add(arc(from, to, radius, Stroke::new(3.0, p.accent)));
+            painter.line_segment(
+                [point(to, 2.0), point(to, radius - 4.0)],
+                Stroke::new(2.0, p.text),
+            );
+        }
+        if can {
+            // A thin track says it can be modulated; a wide one that it is.
+            let (width, track) = match (&ring, on_ring) {
+                (Some(_), true) => (BAND, p.hover),
+                (Some(_), false) => (BAND, p.surface_2),
+                (None, _) => (1.0, p.border),
+            };
+            painter.add(arc(PI * 0.75, PI * 2.25, around, Stroke::new(width, track)));
+        }
+        if let Some(ring) = &ring {
+            let colour = ring
+                .colour
+                .gamma_multiply(if ring.faded { 0.3 } else { 1.0 });
+            let top = PI * 1.5;
+            let to = top + PI * 0.75 * amount.map_or(ring.at, f32::from) / FULL_AMOUNT;
+            painter.add(arc(top, to, around, Stroke::new(BAND, colour)));
+            // Dots up to where a disabled one comes back to.
+            if let Some(off) = ring.off.filter(|_| amount.is_none()) {
+                let turn = PI * 0.75 * f32::from(off) / FULL_AMOUNT;
+                let dots = (turn.abs() * around / 5.0).round().max(1.0) as usize;
+                for i in 1..=dots {
+                    let at = top + turn * i as f32 / dots as f32;
+                    painter.circle_filled(point(at, around), 1.5, colour);
+                }
+            }
+            let grip = if on_ring { 4.5 } else { 3.5 };
+            painter.circle_filled(point(to, around), grip, colour);
+            // A dot in the gap below for each of the others.
+            let shown = ring.others.len().min(5);
+            for (i, &colour) in ring.others.iter().take(shown).enumerate() {
+                let across = (i as f32 - (shown - 1) as f32 / 2.0) * 6.0;
+                let below = Pos2::new(centre.x + across, centre.y + around - 2.0);
+                painter.circle_filled(below, 2.0, colour);
+            }
+        }
+    }
+    Turned {
+        value: new,
+        amount,
+        on_ring,
+        response,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_parameter_is_on_the_page_once() {
+        let mut seen: Vec<&str> = Section::ALL
+            .iter()
+            .flat_map(|s| s.panels())
+            .flat_map(|(_, prefixes)| {
+                in_panel(&prefixes)
+                    .map(|p| p.name.as_str())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        seen.sort_unstable();
+        let mut all: Vec<&str> = param::parameters()
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect();
+        all.sort_unstable();
+        assert_eq!(seen, all);
+    }
+
+    #[test]
+    fn every_tab_draws() {
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        let ctx = egui::Context::default();
+        ctx.set_fonts(style::fonts(crate::settings::Font::Fira, None, false));
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        let steps = vec![arp::Step::new(60, 100), arp::Step::new(72, 30)];
+        sound.set_arp_pattern(Layer::A, &arp::Pattern { steps });
+        let mut controls = Controls::default();
+        controls.load(&sound);
+        for section in Section::ALL {
+            controls.section = section;
+            for _ in 0..2 {
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    assert!(show(ui, &mut controls, &palette, true).is_empty());
+                });
+                // Nothing draws them here.
+                output.textures_delta.clear();
+            }
+        }
+    }
+
+    /// A sound whose low-pass cutoff is `cutoff`.
+    fn sound(cutoff: i16) -> Program {
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        sound.set_value(90, cutoff);
+        sound
+    }
+
+    #[test]
+    fn changes_are_unsaved_until_saved_or_replaced() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let turn = |value| nrpn::Change {
+            channel: 1,
+            number: cutoff.number,
+            value,
+        };
+        let mut controls = Controls::default();
+        let mut sent = Vec::new();
+        controls.load(&sound(20));
+        assert!(!controls.unsaved());
+
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        assert!(controls.unsaved());
+        // Turned back, there is nothing to lose.
+        change(&mut controls, cutoff, Some(20), &mut sent);
+        assert!(!controls.unsaved());
+
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        // Reading the same sound again doesn't make it saved.
+        controls.load(&sound(90));
+        assert!(controls.unsaved());
+        controls.mark_saved();
+        assert!(!controls.unsaved());
+
+        controls.replaced();
+        assert!(!controls.unsaved());
+        // Turned on the synth before the new sound has been read.
+        controls.received(turn(50));
+        controls.load(&sound(50));
+        assert!(controls.unsaved());
+    }
+
+    #[test]
+    fn a_sound_replaced_unsaved_leaves_a_copy() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls::default();
+        let mut sent = Vec::new();
+        controls.load(&sound(20));
+        controls.replaced();
+        assert!(controls.take_lost().is_empty());
+
+        controls.load(&sound(30));
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        controls.replaced();
+        // Once, however often it is told.
+        controls.replaced();
+        assert_eq!(controls.take_lost(), [sound(90)]);
+
+        controls.load(&sound(40));
+        change(&mut controls, cutoff, Some(50), &mut sent);
+        controls.forget();
+        assert_eq!(controls.take_lost(), [sound(50)]);
+    }
+
+    #[test]
+    fn knobs_move_to_a_new_sounds_values() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls {
+            smooth: true,
+            ..Controls::default()
+        };
+        controls.load(&sound(20));
+        controls.replaced();
+        // Still the old sound, which can't be changed.
+        assert_eq!(value_of(&controls, cutoff), Some(20));
+        let mut sent = Vec::new();
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        assert!(sent.is_empty());
+
+        controls.load(&sound(120));
+        let since = controls.glide.as_ref().unwrap().since;
+        let at = |after| controls.pointing(cutoff.number, since + after).unwrap();
+        assert_eq!(value_of(&controls, cutoff), Some(120));
+        assert_eq!(at(Duration::ZERO), 20.0);
+        assert!(at(GLIDE / 2) > 20.0 && at(GLIDE / 2) < 120.0);
+        assert_eq!(at(GLIDE), 120.0);
+
+        // Turning a knob ends its glide.
+        change(&mut controls, cutoff, Some(60), &mut sent);
+        assert_eq!(controls.pointing(cutoff.number, since), Some(60.0));
+    }
+
+    #[test]
+    fn knobs_jump_when_not_smooth_and_blank_if_unreadable() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&sound(20));
+        controls.replaced();
+        controls.load(&sound(120));
+        assert_eq!(
+            controls.pointing(cutoff.number, Instant::now()),
+            Some(120.0)
+        );
+        controls.replaced();
+        controls.unread();
+        assert_eq!(value_of(&controls, cutoff), None);
+    }
+
+    #[test]
+    fn typing_a_value_takes_no_more_room() {
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        let ctx = egui::Context::default();
+        ctx.set_fonts(style::fonts(crate::settings::Font::Fira, None, false));
+        style::apply(&ctx, &palette);
+        let parameter = param::find("lpf.frequency").unwrap();
+        let height = |typing: bool| {
+            let mut controls = Controls {
+                typing: typing.then(|| (parameter.number, String::new())),
+                ..Controls::default()
+            };
+            let mut height = 0.0;
+            for _ in 0..2 {
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    let top = ui.cursor().top();
+                    let text = RichText::new("80").size(style::SMALL);
+                    let sent = &mut Vec::new();
+                    readout(ui, &mut controls, parameter, text, &palette, sent);
+                    height = ui.cursor().top() - top;
+                });
+                output.textures_delta.clear();
+            }
+            height
+        };
+        assert_eq!(height(true), height(false));
+    }
+
+    #[test]
+    fn a_dropped_source_is_assigned_and_counted() {
+        let knob = param::find("osc1.shape-mod").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&Program::from_bytes(&[0; 1024]).unwrap());
+        for path in p12_core::modulation::paths() {
+            controls.values.insert(path.amount.number, 0);
+        }
+        let lfo = p12_core::modulation::source("LFO 1");
+        let mut sent = Vec::new();
+        sources::dropped(&mut controls, knob, egui::Pos2::ZERO, lfo, &mut sent);
+        let found = modulation::assignments(&controls);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].source, found[0].path), (lfo, 0));
+        assert!(controls.notice.is_none());
+        assert_eq!(section_of(knob), Some(Section::Oscillators));
+    }
+
+    #[test]
+    fn a_typed_value_is_kept_in_range() {
+        let amount = param::find("mod1.amount").unwrap();
+        let mut controls = Controls::default();
+        let mut sent = Vec::new();
+        for (text, value) in [(" +40 ", 40), ("-999", -127), ("many", -127), ("", -127)] {
+            typed(&mut controls, amount, text, &mut sent);
+            assert_eq!(value_of(&controls, amount), Some(value), "{text:?}");
+        }
+        assert_eq!(sent.len(), 2);
+    }
+
+    #[test]
+    fn follows_the_synth_but_not_while_turning() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls::default();
+        let report = |value| nrpn::Change {
+            channel: 1,
+            number: cutoff.number,
+            value,
+        };
+        controls.received(report(80));
+        assert_eq!(value_of(&controls, cutoff), Some(80));
+        let mut sent = Vec::new();
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        assert_eq!(sent, [Sent::Parameter(90, 90)]);
+        // The synth's late report of an earlier position is left alone.
+        controls.received(report(85));
+        assert_eq!(value_of(&controls, cutoff), Some(90));
+        // Layer B has its own values.
+        controls.layer = Some(Layer::B);
+        assert_eq!(value_of(&controls, cutoff), None);
+        controls.forget();
+        controls.layer = None;
+        assert_eq!(value_of(&controls, cutoff), None);
+    }
+
+    #[test]
+    fn shows_the_sound_read_from_the_synth() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        sound.set_value(cutoff.number, 107);
+        let mut controls = Controls::default();
+        assert!(controls.wants_sound());
+        assert!(!controls.wants_sound());
+        controls.load(&sound);
+        assert_eq!(value_of(&controls, cutoff), Some(107));
+        // A knob just turned here keeps its value.
+        let mut sent = Vec::new();
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        controls.load(&sound);
+        assert_eq!(value_of(&controls, cutoff), Some(90));
+        let split = param::find("split.mode").unwrap().number;
+        assert_eq!(controls.split_mode(), None);
+        controls.values.insert(split, 2);
+        assert_eq!(controls.split_mode(), Some("Stack"));
+        controls.forget();
+        assert_eq!(value_of(&controls, cutoff), None);
+        assert_eq!((&controls.name, controls.split_mode()), (&None, None));
+        assert!(controls.wants_sound());
+    }
+
+    #[test]
+    fn a_slot_changed_on_the_synth_is_no_longer_disabled() {
+        let amount = param::find("mod1.amount").unwrap().number;
+        let destination = param::find("mod1.destination").unwrap().number;
+        let cutoff = param::find("lpf.frequency").unwrap().number;
+        let mut controls = Controls::default();
+        controls.load(&Program::from_bytes(&[0; 1024]).unwrap());
+        controls.disabled.insert(amount, 40);
+        let change = |number, value| nrpn::Change {
+            channel: 1,
+            number,
+            value,
+        };
+        // Another knob, or the same destination again: still disabled.
+        controls.received(change(cutoff, 50));
+        controls.received(change(destination, 0));
+        assert_eq!(controls.disabled.get(&amount), Some(&40));
+        controls.received(change(destination, 1));
+        assert!(controls.disabled.is_empty());
+    }
+
+    #[test]
+    fn catches_up_with_what_the_synth_did_not_say() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let amount = param::find("mod1.amount").unwrap().number;
+        let destination = param::find("mod1.destination").unwrap().number;
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        sound.set_value(cutoff.number, 107);
+        let mut controls = Controls::default();
+        controls.load(&sound);
+        controls.disabled.insert(amount, 40);
+        // One value changed in a menu: brought up to date, the rest kept.
+        sound.set_value(cutoff.number, 80);
+        controls.polled(&sound);
+        assert_eq!(value_of(&controls, cutoff), Some(80));
+        assert_eq!(controls.disabled.get(&amount), Some(&40));
+        // Its slot changed: it is no longer the modulation disabled here.
+        sound.set_value(destination, 1);
+        controls.polled(&sound);
+        assert!(controls.disabled.is_empty());
+        // A basic patch: another name, and nothing left from before.
+        let mut sent = Vec::new();
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        controls.history.close();
+        sound.set_value(cutoff.number, 164);
+        sound.set_name("Basic Program").unwrap();
+        controls.polled(&sound);
+        assert_eq!(value_of(&controls, cutoff), Some(164));
+        assert_eq!(controls.name.as_deref(), Some("Basic Program"));
+        assert!(!controls.can_undo() && !controls.is_stale());
+        assert!(!controls.wants_sound());
+    }
+
+    #[test]
+    fn every_global_setting_is_on_the_page_once() {
+        let mut shown: Vec<usize> = GLOBAL_PANELS.iter().flat_map(|(_, p)| p.to_vec()).collect();
+        shown.sort_unstable();
+        let all: Vec<usize> = global::settings().iter().map(global::index).collect();
+        assert_eq!(shown, all);
+    }
+
+    #[test]
+    fn global_settings_outlive_the_sound() {
+        let channel = global::by_number(1026).unwrap();
+        let mut dump = [0; 26];
+        dump[2] = 5;
+        let mut controls = Controls::default();
+        controls.load_globals(&dump);
+        controls.forget();
+        assert_eq!(value_of(&controls, channel), Some(5));
+        controls.received(nrpn::Change {
+            channel: 1,
+            number: 1026,
+            value: 3,
+        });
+        assert_eq!(value_of(&controls, channel), Some(3));
+    }
+
+    #[test]
+    fn labels_read_well() {
+        assert_eq!(label(global::by_number(1026).unwrap()), "MIDI channel");
+        assert_eq!(label(param::find("osc1.shape-mod").unwrap()), "Shape mod");
+        assert_eq!(label(param::find("osc1.fm").unwrap()), "FM");
+        assert_eq!(shown("red-noise"), "Red noise");
+        assert_eq!(shown("-20"), "-20");
+        assert_eq!(shown("LPF Cutoff"), "LPF Cutoff");
+    }
+}

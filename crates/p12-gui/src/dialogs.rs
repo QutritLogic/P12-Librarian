@@ -9,6 +9,8 @@ use eframe::egui::{
     Stroke, StrokeKind, TextureHandle, Ui, Vec2,
 };
 
+use p12_core::Location;
+
 use crate::app::{App, Pane, SheetChoice};
 use crate::backend::{Backend, Patch, RestorePoint};
 use crate::plan::{
@@ -29,6 +31,14 @@ pub enum Pending {
     Quit,
 }
 
+/// What was asked for that takes over the sound being edited on the synth.
+#[derive(Clone)]
+pub enum Replace {
+    /// Selecting a program on the synth.
+    Step(Location),
+    Audition(Patch),
+}
+
 /// The items of the menu bar.
 #[derive(Clone, Debug)]
 pub enum MenuItem {
@@ -44,6 +54,7 @@ pub enum MenuItem {
     BankSheet,
     Preferences,
     Quit,
+    Zen,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -56,20 +67,36 @@ pub enum MenuItem {
 
 pub enum Dialog {
     About,
-    Disclaimer { accept: bool, agreed: bool },
-    Licences { tab: usize },
-    Appearance(Box<AppearanceState>),
-    Preferences,
+    Disclaimer {
+        accept: bool,
+        agreed: bool,
+    },
+    Licences {
+        tab: usize,
+    },
+    Preferences(Box<PreferencesState>),
     Restore(RestoreState),
     BankSheet(SheetState),
     Write(WriteState),
+    SaveSound(SaveState),
     Rename(RenameState),
     Init(InitState),
-    LayerB { source: Patch, target: String },
+    LayerB {
+        source: Patch,
+        target: String,
+    },
     Rearrange(RearrangeState),
     Tags(TagsState),
     Renumber(RenumberState),
     ConfirmDiscard(Pending),
+    /// Says that unsaved changes were replaced, and offers `App::recovered`.
+    Recovered,
+    /// Asks before unsaved changes to the sound being edited are lost.
+    ReplaceSound {
+        then: Replace,
+        /// The sound's generation when asked.
+        generation: u64,
+    },
 }
 
 pub struct WriteState {
@@ -78,6 +105,19 @@ pub struct WriteState {
     can_keep: bool,
     bank: &'static str,
     program: u32,
+}
+
+pub struct SaveState {
+    name: String,
+    /// The sound's name and generation when the dialog was opened.
+    was: (String, u64),
+    bank: &'static str,
+    program: u32,
+    /// The slot last asked for, to show what it holds.
+    asked: Option<String>,
+    focused: bool,
+    /// What to carry on with once it has been saved.
+    then: Option<Replace>,
 }
 
 pub struct RenameState {
@@ -133,7 +173,13 @@ pub struct SheetState {
     pdf: bool,
 }
 
-pub struct AppearanceState {
+pub struct PreferencesState {
+    /// The section to show, on the frame the dialog opens; None for the one shown last.
+    open_at: Option<usize>,
+    appearance: AppearanceState,
+}
+
+struct AppearanceState {
     /// The theme picked in the list; differs from the one shown when its file can't be used.
     at: String,
     /// The name typed for "Save current theme as…", while that is open.
@@ -154,12 +200,25 @@ impl Dialog {
         Self::Licences { tab: 0 }
     }
 
+    /// Preferences, at the section shown last. `theme` is the one in use.
+    pub fn preferences(theme: &str) -> Self {
+        Self::preferences_at(theme, None)
+    }
+
+    /// Preferences at its Appearance section.
     pub fn appearance(theme: &str) -> Self {
-        Self::Appearance(Box::new(AppearanceState {
-            at: theme.to_string(),
-            save_name: None,
-            status: None,
-            scroll_to_pick: true,
+        Self::preferences_at(theme, SECTIONS.iter().position(|s| *s == "Appearance"))
+    }
+
+    fn preferences_at(theme: &str, open_at: Option<usize>) -> Self {
+        Self::Preferences(Box::new(PreferencesState {
+            open_at,
+            appearance: AppearanceState {
+                at: theme.to_string(),
+                save_name: None,
+                status: None,
+                scroll_to_pick: true,
+            },
         }))
     }
 
@@ -207,6 +266,30 @@ impl Dialog {
             bank,
             program,
             patches,
+        })
+    }
+
+    /// Saving the sound on the synth, to its own slot if that is a User one.
+    pub fn save_sound(
+        name: String,
+        generation: u64,
+        selected: Option<Location>,
+        then: Option<Replace>,
+    ) -> Self {
+        let slot = selected.filter(|l| l.is_user());
+        let (bank, program) = slot.map_or(("U1", 1), |l| {
+            let text = l.to_string();
+            let bank = USER_BANKS.iter().copied().find(|b| text.starts_with(b));
+            (bank.unwrap_or("U1"), u32::from(l.program()) + 1)
+        });
+        Self::SaveSound(SaveState {
+            was: (name.clone(), generation),
+            name,
+            bank,
+            program,
+            asked: None,
+            focused: false,
+            then,
         })
     }
 
@@ -284,6 +367,12 @@ impl Dialog {
         Self::ConfirmDiscard(then)
     }
 
+    /// Whether what is selected on the synth is still followed while it is
+    /// open: it doesn't act on what is shown.
+    pub fn follows_synth(&self) -> bool {
+        matches!(self, Self::Recovered)
+    }
+
     /// Whether the user must answer before doing anything else (the disclaimer at first start).
     pub fn blocks_menu(&self) -> bool {
         matches!(self, Self::Disclaimer { accept: true, .. })
@@ -295,11 +384,11 @@ impl Dialog {
             Self::About => about(ctx, app),
             Self::Disclaimer { accept, agreed } => disclaimer(ctx, app, *accept, agreed),
             Self::Licences { tab } => licences(ctx, app, tab),
-            Self::Appearance(state) => appearance(ctx, app, state),
-            Self::Preferences => preferences(ctx, app),
+            Self::Preferences(state) => preferences(ctx, app, state),
             Self::Restore(state) => restore(ctx, app, state),
             Self::BankSheet(state) => bank_sheet(ctx, app, state),
             Self::Write(state) => write(ctx, app, state),
+            Self::SaveSound(state) => save_sound(ctx, app, state),
             Self::Rename(state) => rename(ctx, app, state),
             Self::Init(state) => init(ctx, app, state),
             Self::LayerB { source, target } => layer_b(ctx, app, source, target),
@@ -307,6 +396,8 @@ impl Dialog {
             Self::Tags(state) => tags(ctx, app, state),
             Self::Renumber(state) => renumber(ctx, app, state),
             Self::ConfirmDiscard(then) => confirm_discard(ctx, app, then),
+            Self::Recovered => recovered(ctx, app),
+            Self::ReplaceSound { then, generation } => replace_sound(ctx, app, then, *generation),
         }
     }
 }
@@ -329,6 +420,122 @@ struct DialogTop {
 /// so buttons don't move under the pointer when an option changes the
 /// dialog's height. It only moves up if it would reach past the window's
 /// bottom edge.
+fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool {
+    let p = app.palette;
+    let target = plan::slot(state.bank, state.program as usize);
+    let location: Option<Location> = target.parse().ok();
+    // What would be replaced is read and shown before Save can be used. Not
+    // while the program number is being dragged past other slots.
+    if location.is_some()
+        && !app.synth_patches.contains_key(&target)
+        && state.asked.as_ref() != Some(&target)
+        && app.busy.is_none()
+        && !ctx.input(|i| i.pointer.any_down())
+    {
+        state.asked = Some(target.clone());
+        app.read_slot(target.clone());
+    }
+    let shown = app.synth_patches.get(&target).map(|x| x.name.clone());
+    let read = shown.is_some();
+    let replaces = shown.unwrap_or_else(|| {
+        if state.asked.as_ref() == Some(&target) && app.busy.is_none() {
+            "couldn’t be read".to_string()
+        } else {
+            "reading…".to_string()
+        }
+    });
+    let problem = if location.is_none() {
+        Some("Program must be 1–99.".to_string())
+    } else if app.backend.sound_generation() != state.was.1 {
+        Some("A program was selected on the synth. Close this and try again.".to_string())
+    } else {
+        p12_core::name::validate(&state.name)
+            .err()
+            .map(|e| e.to_string())
+    };
+    let mut confirm = false;
+    let mut cancel = false;
+    let (_, close) = modal(ctx, &p, "Save the sound to the Prophet 12", 480.0, |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Name");
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut state.name)
+                    .char_limit(MAX_NAME_LENGTH)
+                    .font(style::mono(style::TABLE))
+                    .desired_width(220.0),
+            );
+            style::focus_ring(ui, &response, &p);
+            if !std::mem::replace(&mut state.focused, true) {
+                response.request_focus();
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Slot");
+            egui::ComboBox::from_id_salt("save-bank")
+                .selected_text(state.bank)
+                .width(64.0)
+                .show_ui(ui, |ui| {
+                    for b in USER_BANKS {
+                        ui.selectable_value(&mut state.bank, b, b);
+                    }
+                });
+            ui.add(
+                egui::DragValue::new(&mut state.program)
+                    .range(1..=99)
+                    .speed(0.2),
+            )
+            .on_hover_text("Program number (1–99)");
+        });
+        ui.label(style::muted(format!("Replaces: {replaces}"), &p));
+        style::note(
+            ui,
+            format!(
+                "The slot's current contents are read and saved to {} first. The sound is read back and checked.",
+                app.backup_dir
+            ),
+            &p,
+        );
+        let off = app.controls.disabled();
+        if off > 0 {
+            let which = if off == 1 {
+                "1 modulation is disabled and is".to_string()
+            } else {
+                format!("{off} modulations are disabled and are")
+            };
+            style::note(ui, format!("{which} saved at no amount."), &p);
+        }
+        if let Some(problem) = &problem {
+            style::problem(ui, problem, &p);
+        }
+        buttons(
+            ui,
+            |_| {},
+            |ui| {
+                let tip = problem.as_deref().unwrap_or(if read {
+                    "Back up the slot, save the sound and verify it"
+                } else {
+                    "The slot hasn’t been read"
+                });
+                confirm = add_primary(ui, problem.is_none() && read, "Save", &p, tip).clicked();
+                cancel = ui
+                    .button("Cancel")
+                    .on_hover_text("Close without writing anything (Esc)")
+                    .clicked();
+            },
+        );
+    });
+    if confirm
+        && problem.is_none()
+        && read
+        && let Some(location) = location
+    {
+        let name = state.name.trim_end().to_string();
+        app.confirm_save_sound(location, name, state.was.clone(), state.then.clone());
+        return false;
+    }
+    !(cancel || close)
+}
+
 fn modal<R>(
     ctx: &egui::Context,
     p: &Palette,
@@ -913,89 +1120,187 @@ fn confirm_discard(ctx: &egui::Context, app: &mut App, then: &Pending) -> bool {
     }
 }
 
+fn replace_sound(ctx: &egui::Context, app: &mut App, then: &Replace, generation: u64) -> bool {
+    let p = app.palette;
+    // The sound asked about is gone.
+    if app.backend.sound_generation() != generation {
+        app.info("A program was selected on the synth, so nothing else was done.");
+        return false;
+    }
+    let what = match then {
+        Replace::Step(target) => format!("Selecting {target}"),
+        Replace::Audition(patch) => format!("Auditioning \"{}\"", patch.name),
+    };
+    let text = format!(
+        "The sound being edited on the synth has changes that aren't saved. {what} replaces \
+         it. A copy is kept that you can bring back."
+    );
+    let wait = waiting(app);
+    // Saving needs the sound, which may still be on its way.
+    let readable = app.controls.name.is_some() && !app.controls.is_stale();
+    let mut save = false;
+    let mut go_on = false;
+    let mut cancel = false;
+    let (_, close) = modal(ctx, &p, "Unsaved sound", 480.0, |ui| {
+        ui.add(egui::Label::new(text).wrap());
+        buttons(
+            ui,
+            |_| {},
+            |ui| {
+                let tip = if readable {
+                    "Choose a slot for it first, then carry on"
+                } else {
+                    "The sound is still being read"
+                };
+                save = add_primary(
+                    ui,
+                    readable && wait.is_none(),
+                    "Save to slot…",
+                    &p,
+                    wait.as_deref().unwrap_or(tip),
+                )
+                .clicked();
+                let discard = egui::Button::new("Continue without saving");
+                let tip = wait
+                    .as_deref()
+                    .unwrap_or("A copy is kept, which you can bring back");
+                go_on = add_button(ui, wait.is_none(), discard, tip).clicked();
+                cancel = ui
+                    .button("Cancel")
+                    .on_hover_text("Leave the sound as it is (Esc)")
+                    .clicked();
+            },
+        );
+    });
+    if save {
+        app.start_save_sound(Some(then.clone()));
+        return false;
+    }
+    if go_on {
+        app.replace_now(then.clone());
+        return false;
+    }
+    !(cancel || close)
+}
+
+/// Closed only by its buttons and Esc: a stray click while playing mustn't
+/// throw the offer away.
+fn recovered(ctx: &egui::Context, app: &mut App) -> bool {
+    let p = app.palette;
+    let Some(recovered) = app.recovered.first() else {
+        return false;
+    };
+    let from = recovered
+        .slot
+        .map_or_else(String::new, |slot| format!(" from {slot}"));
+    let what = format!(
+        "\"{}\"{from} had changes that weren't saved when another sound took its place on \
+         the synth. The app kept a copy.",
+        recovered.program.name()
+    );
+    let folder = format!(
+        "The copy is also in Recovered sounds, in {}.",
+        app.backup_dir
+    );
+    let waiting_after = app.recovered.len() - 1;
+    let how = match app.return_slot(recovered) {
+        Some(slot) => format!(
+            "Bring it back selects {slot} on the synth again and loads the copy, so the sound \
+             is as you left it. Nothing is stored until you use Save to slot…."
+        ),
+        None => "Bring it back loads the copy into the synth's edit buffer, so you can hear it \
+                 again. Nothing is stored until you use Save to slot…."
+            .to_string(),
+    };
+    let wait =
+        waiting(app).or_else(|| (!app.connected).then(|| "Connect to the Prophet 12".into()));
+    let mut back = false;
+    let mut dismiss = false;
+    modal(ctx, &p, "Your changes weren't saved", 480.0, |ui| {
+        ui.add(egui::Label::new(what).wrap());
+        ui.add(egui::Label::new(how).wrap());
+        if waiting_after > 0 {
+            let more = if waiting_after == 1 {
+                "1 more sound was replaced since, and is offered next.".to_string()
+            } else {
+                format!("{waiting_after} more sounds were replaced since, and are offered next.")
+            };
+            ui.add(egui::Label::new(more).wrap());
+        }
+        style::note(ui, folder, &p);
+        buttons(
+            ui,
+            |_| {},
+            |ui| {
+                let tip = wait.as_deref().unwrap_or("Load the copy into the synth");
+                back = add_primary(ui, wait.is_none(), "Bring it back", &p, tip).clicked();
+                dismiss = ui
+                    .button("Dismiss")
+                    .on_hover_text("Leave the sound that is there now (Esc)")
+                    .clicked();
+            },
+        );
+    });
+    if back {
+        app.bring_back();
+        return false;
+    }
+    if dismiss || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        app.recovered.remove(0);
+        return false;
+    }
+    true
+}
+
 // ───────────────────────────── Preferences ─────────────────────────────
 
-fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
+/// Preferences' sections, listed down its left side.
+const SECTIONS: [&str; 4] = ["Audition", "Controls", "Appearance", "Help"];
+/// The height kept for a section, so the dialog keeps its size between them. Less in a
+/// window too low for it, where Appearance scrolls.
+const SECTION_HEIGHT: f32 = 610.0;
+
+fn preferences(ctx: &egui::Context, app: &mut App, state: &mut PreferencesState) -> bool {
     let p = app.palette;
     let mut audition = app.settings.audition;
+    let mut smooth_knobs = app.settings.smooth_knobs;
+    let mut thickness = app.settings.cable_thickness;
+    let mut hover_help = app.settings.hover_help;
+    // The one shown last is shown again.
+    let id = Id::unique("preferences section");
+    let mut section: usize = state
+        .open_at
+        .take()
+        .or_else(|| ctx.data(|d| d.get_temp(id)))
+        .unwrap_or_default();
+    // What the dialog needs around a section: its title, buttons and margins.
+    let height = (ctx.content_rect().height() - 170.0).clamp(240.0, SECTION_HEIGHT);
     let mut done = false;
-    let (_, close) = modal(ctx, &p, "Preferences", 520.0, |ui| {
-        ui.label(RichText::new("Audition").font(style::bold(style::TABLE)));
-        ui.add(egui::Label::new(style::muted(
-            "Auditioning (double-click or Space) loads a patch into the synth's edit buffer without storing it.",
-            &p,
-        )).wrap());
-        ui.checkbox(
-            &mut audition.on_move,
-            "Audition each patch as you move with the arrow keys",
-        );
-        ui.checkbox(
-            &mut audition.play_note,
-            "Play a note after loading the patch",
-        );
-        ui.add_enabled_ui(audition.play_note, |ui| {
-            egui::Grid::new("audition")
-                .num_columns(2)
-                .spacing([16.0, 8.0])
-                .show(ui, |ui| {
-                    ui.add_space(24.0);
-                    ui.end_row();
-                    ui.label("Note");
-                    // C1 to C6: the Prophet 12 keyboard's range is C1-C6 without transposing.
-                    let note_label = |n: u8| {
-                        format!(
-                            "{}{}",
-                            plan::note_name(n),
-                            if n == 60 { " (middle C)" } else { "" }
-                        )
-                    };
-                    egui::ComboBox::from_id_salt("note")
-                        .selected_text(note_label(audition.note))
-                        .width(220.0)
-                        .show_ui(ui, |ui| {
-                            for n in 36..=96 {
-                                ui.selectable_value(&mut audition.note, n, note_label(n));
-                            }
-                        });
-                    ui.end_row();
-                    ui.label("Length");
-                    egui::ComboBox::from_id_salt("length")
-                        .selected_text(format!("{} s", f32::from(audition.length_ms) / 1000.0))
-                        .width(220.0)
-                        .show_ui(ui, |ui| {
-                            for ms in [250u16, 500, 1000, 2000, 4000] {
-                                ui.selectable_value(
-                                    &mut audition.length_ms,
-                                    ms,
-                                    format!("{} s", f32::from(ms) / 1000.0),
-                                );
-                            }
-                        });
-                    ui.end_row();
-                    ui.label("MIDI channel");
-                    let channel_label = |c: u8| {
-                        if c == 0 {
-                            "Same as the synth (automatic)".to_string()
-                        } else {
-                            c.to_string()
-                        }
-                    };
-                    egui::ComboBox::from_id_salt("channel")
-                        .selected_text(channel_label(audition.channel))
-                        .width(220.0)
-                        .show_ui(ui, |ui| {
-                            for c in 0..=16 {
-                                ui.selectable_value(&mut audition.channel, c, channel_label(c));
-                            }
-                        });
-                    ui.end_row();
-                });
+    let (_, close) = modal(ctx, &p, "Preferences", 1016.0, |ui| {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 16.0;
+            section_list(ui, &mut section, height, &p);
+            ui.vertical(|ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(height);
+                ui.spacing_mut().item_spacing.x = 8.0;
+                match SECTIONS.get(section) {
+                    Some(&"Controls") => {
+                        controls_preferences(ui, &mut smooth_knobs, &mut thickness)
+                    }
+                    Some(&"Appearance") => {
+                        egui::ScrollArea::vertical()
+                            .id_salt("appearance")
+                            .max_height(height)
+                            .show(ui, |ui| {
+                                appearance_preferences(ui, app, &mut state.appearance)
+                            });
+                    }
+                    Some(&"Help") => help_preferences(ui, &mut hover_help, &p),
+                    _ => audition_preferences(ui, &mut audition, &p),
+                }
+            });
         });
-        style::note(
-            ui,
-            "Automatic reads the channel from the Prophet 12's Global settings each time, and uses channel 1 when the synth is set to All. The note stops early when you audition another patch or the app reads or writes.",
-            &p,
-        );
         buttons(
             ui,
             |_| {},
@@ -1007,11 +1312,168 @@ fn preferences(ctx: &egui::Context, app: &mut App) -> bool {
             },
         );
     });
+    ctx.data_mut(|d| d.insert_temp(id, section));
+    // A name being typed for a theme is dropped with its section.
+    if SECTIONS.get(section) != Some(&"Appearance") {
+        state.appearance.save_name = None;
+    }
+    // Esc then closes that name first, not the dialog.
+    let naming = state.appearance.save_name.is_some();
     // Saved at once, as each choice is made.
     if audition != app.settings.audition {
         app.update_settings(|s| s.audition = audition);
     }
-    !(done || close)
+    if smooth_knobs != app.settings.smooth_knobs {
+        app.update_settings(|s| s.smooth_knobs = smooth_knobs);
+    }
+    if thickness != app.settings.cable_thickness {
+        app.update_settings(|s| s.cable_thickness = thickness);
+    }
+    if hover_help != app.settings.hover_help {
+        app.update_settings(|s| s.hover_help = hover_help);
+        style::hover_help(ctx, hover_help);
+    }
+    !(done || (close && !naming))
+}
+
+/// The sections' names, the one shown marked, with a line to their right.
+fn section_list(ui: &mut Ui, section: &mut usize, height: f32, p: &Palette) {
+    let (column, _) = ui.allocate_exact_size(Vec2::new(140.0, height), Sense::hover());
+    ui.painter().vline(
+        column.right() - 0.5,
+        column.y_range(),
+        Stroke::new(1.0, p.border),
+    );
+    for (i, name) in SECTIONS.into_iter().enumerate() {
+        let min = column.min + Vec2::new(0.0, i as f32 * 34.0);
+        let rect = Rect::from_min_size(min, Vec2::new(128.0, 32.0));
+        let response = ui.interact(rect, Id::unique(("preferences", i)), Sense::click());
+        if response.clicked() {
+            *section = i;
+        }
+        let current = *section == i;
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, current, name));
+        if current {
+            let fill = p.accent.gamma_multiply(0.22);
+            ui.painter().rect_filled(rect, 5.0, fill);
+        } else if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(rect, 5.0, p.hover);
+        }
+        let font = if current {
+            style::bold(style::BODY)
+        } else {
+            egui::FontId::proportional(style::BODY)
+        };
+        let at = rect.left_center() + Vec2::new(11.0, 0.0);
+        ui.painter()
+            .text(at, Align2::LEFT_CENTER, name, font, p.text);
+    }
+}
+
+fn audition_preferences(ui: &mut Ui, audition: &mut crate::settings::Audition, p: &Palette) {
+    ui.add(egui::Label::new(style::muted(
+        "Auditioning (double-click or Space) loads a patch into the synth's edit buffer without storing it.",
+        p,
+    )).wrap());
+    ui.checkbox(
+        &mut audition.on_move,
+        "Audition each patch as you move with the arrow keys",
+    );
+    ui.checkbox(
+        &mut audition.play_note,
+        "Play a note after loading the patch",
+    )
+    .on_hover_text(
+        "The note stops early when you audition another patch or the app reads or writes.",
+    );
+    ui.add_enabled_ui(audition.play_note, |ui| {
+        egui::Grid::new("audition")
+            .num_columns(2)
+            .spacing([16.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Note");
+                // C1 to C6: the Prophet 12 keyboard's range is C1-C6 without transposing.
+                let note_label = |n: u8| {
+                    format!(
+                        "{}{}",
+                        plan::note_name(n),
+                        if n == 60 { " (middle C)" } else { "" }
+                    )
+                };
+                egui::ComboBox::from_id_salt("note")
+                    .selected_text(note_label(audition.note))
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for n in 36..=96 {
+                            ui.selectable_value(&mut audition.note, n, note_label(n));
+                        }
+                    });
+                ui.end_row();
+                ui.label("Length");
+                egui::ComboBox::from_id_salt("length")
+                    .selected_text(format!("{} s", f32::from(audition.length_ms) / 1000.0))
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for ms in [250u16, 500, 1000, 2000, 4000] {
+                            ui.selectable_value(
+                                &mut audition.length_ms,
+                                ms,
+                                format!("{} s", f32::from(ms) / 1000.0),
+                            );
+                        }
+                    });
+                ui.end_row();
+                let tip = "Automatic reads the channel from the Prophet 12's Global settings each time, and uses channel 1 when the synth is set to All.";
+                ui.label("MIDI channel").on_hover_text(tip);
+                let channel_label = |c: u8| {
+                    if c == 0 {
+                        "Same as the synth (automatic)".to_string()
+                    } else {
+                        c.to_string()
+                    }
+                };
+                egui::ComboBox::from_id_salt("channel")
+                    .selected_text(channel_label(audition.channel))
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for c in 0..=16 {
+                            ui.selectable_value(&mut audition.channel, c, channel_label(c));
+                        }
+                    })
+                    .response
+                    .on_hover_text(tip);
+                ui.end_row();
+            });
+    });
+}
+
+fn help_preferences(ui: &mut Ui, hover_help: &mut bool, p: &Palette) {
+    ui.checkbox(hover_help, "Show help when pointing at things");
+    style::note(
+        ui,
+        "What a button or knob does, and why a greyed one is off. F1 opens the user guide.",
+        p,
+    );
+}
+
+fn controls_preferences(ui: &mut Ui, smooth_knobs: &mut bool, thickness: &mut f32) {
+    ui.checkbox(
+        smooth_knobs,
+        "Move the knobs smoothly to a new sound's values",
+    );
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 16.0;
+        ui.label("Cable thickness");
+        let percent = |t: f32| format!("{:.0} %", t * 100.0);
+        egui::ComboBox::from_id_salt("cables")
+            .selected_text(percent(*thickness))
+            .width(220.0)
+            .show_ui(ui, |ui| {
+                for t in [1.0, 1.5, 2.0, 3.0] {
+                    ui.selectable_value(thickness, t, percent(t));
+                }
+            });
+    });
 }
 
 // ───────────────────────────── Restore points ─────────────────────────────
@@ -2492,19 +2954,18 @@ fn entries(app: &App) -> Vec<Entry> {
     favourite
 }
 
-fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -> bool {
+fn appearance_preferences(ui: &mut Ui, app: &mut App, state: &mut AppearanceState) {
     let p = app.palette;
     let list = entries(app);
     let save_open = state.save_name.is_some();
     let mut pick: Option<String> = None;
     let mut toggle_fav: Option<String> = None;
-    let mut done = false;
 
     // ↑ ↓ or a click changes the theme at once; F or * makes it a favourite.
     if !save_open {
         let i = list.iter().position(|t| t.id == state.at);
         let page = 11isize;
-        let to = ctx.input_mut(|input| {
+        let to = ui.input_mut(|input| {
             let mut take = |key| input.consume_key(egui::Modifiers::NONE, key);
             if take(Key::ArrowDown) {
                 Some(i.map_or(0, |i| i as isize + 1))
@@ -2529,347 +2990,332 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
                     .clone(),
             );
         }
-        if i.is_some() && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::F)) {
+        if i.is_some() && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::F)) {
             toggle_fav = Some(state.at.clone());
         }
     }
 
-    let (_, close) = modal(ctx, &p, "Appearance", 860.0, |ui| {
-        ui.label(RichText::new("Theme").font(style::bold(style::TABLE)));
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = 14.0;
-            // The list of themes.
-            ui.allocate_ui_with_layout(
-                Vec2::new(250.0, 330.0),
-                Layout::top_down(Align::Min),
-                |ui| {
-                    egui::Frame::new()
-                        .fill(p.bg)
-                        .stroke(Stroke::new(1.0, p.accent))
-                        .corner_radius(6)
-                        .inner_margin(4)
-                        .show(ui, |ui| {
-                            ui.set_min_size(Vec2::new(240.0, 320.0));
-                            egui::ScrollArea::vertical()
-                                .id_salt("themes")
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
-                                    let mut previous: Option<&str> = None;
-                                    for t in &list {
-                                        let shows_group = previous != Some(t.group)
-                                            && (t.group != "Themes" || list[0].fav);
-                                        if shows_group {
-                                            ui.add_space(8.0);
-                                            ui.horizontal(|ui| {
-                                                ui.add_space(8.0);
-                                                ui.label(
-                                                    style::muted(t.group.to_uppercase(), &p)
-                                                        .size(style::TINY),
-                                                );
-                                            });
-                                            ui.add_space(2.0);
-                                        }
-                                        previous = Some(t.group);
-                                        let file = t.file.map(|i| &app.file_themes[i]);
-                                        let bad = file.is_some_and(|f| f.error.is_some());
-                                        let picked = t.id == state.at;
-                                        let (rect, response) = ui.allocate_exact_size(
-                                            Vec2::new(ui.available_width(), 26.0),
-                                            Sense::click(),
-                                        );
-                                        let (fill, colour) = if picked {
-                                            (p.accent, p.on_accent)
-                                        } else if response.hovered() {
-                                            (p.hover, if bad { p.muted } else { p.text })
-                                        } else {
-                                            (
-                                                Color32::TRANSPARENT,
-                                                if bad { p.muted } else { p.text },
-                                            )
-                                        };
-                                        ui.painter().rect_filled(rect, 4.0, fill);
-                                        let label = if bad {
-                                            format!("{} (can’t be used)", t.name)
-                                        } else {
-                                            t.name.clone()
-                                        };
-                                        ui.painter()
-                                            .with_clip_rect(
-                                                rect.shrink2(Vec2::new(24.0, 0.0))
-                                                    .translate(Vec2::new(-16.0, 0.0)),
-                                            )
-                                            .text(
-                                                rect.left_center() + Vec2::new(8.0, 0.0),
-                                                Align2::LEFT_CENTER,
-                                                label,
-                                                style::body(style::BODY),
-                                                colour,
-                                            );
-                                        // The favourite star: hidden until hovered, solid on favourites.
-                                        let star_rect = Rect::from_center_size(
-                                            rect.right_center() - Vec2::new(14.0, 0.0),
-                                            Vec2::splat(20.0),
-                                        );
-                                        let star = ui
-                                            .interact(
-                                                star_rect,
-                                                ui.scope_id().with(("theme-star", &t.id, t.fav)),
-                                                Sense::click(),
-                                            )
-                                            .on_hover_text(if t.fav {
-                                                "Remove from favourites (F)"
-                                            } else {
-                                                "Add to favourites (F)"
-                                            })
-                                            .on_hover_cursor(CursorIcon::PointingHand);
-                                        let alpha = if t.fav || star.hovered() {
-                                            1.0
-                                        } else if response.hovered() || picked || star.hovered() {
-                                            0.55
-                                        } else {
-                                            0.0
-                                        };
-                                        let star_colour =
-                                            if t.fav && !picked { p.accent } else { colour };
-                                        if alpha > 0.0 {
-                                            ui.painter().text(
-                                                star_rect.center(),
-                                                Align2::CENTER_CENTER,
-                                                if t.fav { "★" } else { "☆" },
-                                                style::body(style::BODY),
-                                                star_colour.gamma_multiply(alpha),
-                                            );
-                                        }
-                                        if star.clicked() {
-                                            toggle_fav = Some(t.id.clone());
-                                        } else if response.clicked() {
-                                            pick = Some(t.id.clone());
-                                        }
-                                        if picked && state.scroll_to_pick {
-                                            ui.scroll_to_rect(
-                                                rect.expand2(Vec2::new(0.0, 24.0)),
-                                                None,
-                                            );
-                                            state.scroll_to_pick = false;
-                                        }
-                                    }
-                                });
-                        });
-                },
-            );
-            // The preview and what the theme's file says.
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 10.0;
-                preview(ui, &p);
-                let omarchy = app.omarchy_theme.as_ref().filter(|_| state.at == "system");
-                if let Some(file) = list
-                    .iter()
-                    .find(|t| t.id == state.at)
-                    .and_then(|t| t.file)
-                    .map(|i| &app.file_themes[i])
-                    .or(omarchy)
-                {
-                    let source = file
-                        .credit
-                        .clone()
-                        .filter(|c| !c.is_empty())
-                        .unwrap_or_else(|| file.file.clone());
-                    ui.add(egui::Label::new(style::muted(source, &p).size(style::SMALL)).wrap());
-                    match &file.error {
-                        Some(e) if file.id == "system" => style::problem(
-                            ui,
-                            format!("Can’t follow Omarchy’s theme: {e}. System is light or dark instead."),
-                            &p,
-                        ),
-                        Some(e) => style::problem(ui, e, &p),
-                        None => {
-                            for note in &file.notes {
-                                ui.add(
-                                    egui::Label::new(RichText::new(note).size(style::SMALL)).wrap(),
-                                );
-                            }
-                        }
-                    }
-                }
-                if let Some((text, error)) = &state.status {
-                    let text = RichText::new(text).size(style::SMALL);
-                    ui.add(
-                        egui::Label::new(if *error { text.color(p.danger) } else { text }).wrap(),
-                    );
-                }
-            });
-        });
-
-        match &mut state.save_name {
-            None => {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if ui.button("Save current theme as…").clicked() {
-                        let name = list.iter().find(|t| t.id == app.settings.theme).map_or(
-                            "My theme".to_string(),
-                            |t| match &app.omarchy_theme {
-                                Some(o) if t.id == "system" && !o.name.is_empty() => o.name.clone(),
-                                _ => t.name.trim_end_matches(" (light or dark)").to_string(),
-                            },
-                        );
-                        state.save_name = Some(format!("{name} (mine)"));
-                        state.status = None;
-                    }
-                    if ui.button("Open themes folder").clicked()
-                        && let Err(e) = themes::open_themes_folder()
-                    {
-                        state.status = Some((e, true));
-                    }
-                });
-            }
-            Some(name) => {
-                let mut save = false;
-                let mut cancel = false;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    ui.label("Name");
-                    let response = ui.add(egui::TextEdit::singleline(name).desired_width(300.0));
-                    style::focus_ring(ui, &response, &p);
-                    if !response.has_focus()
-                        && !response.lost_focus()
-                        && ui.memory(|m| m.focused().is_none())
-                    {
-                        response.request_focus();
-                    }
-                    if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        save = true;
-                    }
-                    // Esc has already taken the focus from the field when this is reached.
-                    if (response.has_focus() || response.lost_focus())
-                        && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
-                    {
-                        cancel = true;
-                    }
-                    if ui
-                        .add_enabled(!name.trim().is_empty(), button("Save", true, &p))
-                        .clicked()
-                    {
-                        save = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        cancel = true;
-                    }
-                });
-                if save && !name.trim().is_empty() {
-                    match themes::save_theme(name, &p) {
-                        Ok((id, path)) => {
-                            app.reload_themes();
-                            app.set_theme(&id);
-                            state.at = id;
-                            state.scroll_to_pick = true;
-                            state.status = Some((
-                                format!(
-                                    "Saved as {}. Edit it, and the colours change as you save.",
-                                    path.display()
-                                ),
-                                false,
-                            ));
-                            state.save_name = None;
-                        }
-                        Err(e) => state.status = Some((e, true)),
-                    }
-                } else if cancel {
-                    state.save_name = None;
-                }
-            }
-        }
-        style::note(
-            ui,
-            "↑ ↓ or a click changes the theme at once; F or ☆ makes it a favourite, at the top of the list. Your own themes are TOML files, or kitty terminal themes (.conf), in the themes folder; a saved change shows at once. The user guide (F1) describes the format.",
-            &p,
-        );
-
-        ui.label(RichText::new("Font").font(style::bold(style::TABLE)));
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            let desktop = app.uses_desktop_font();
-            // On Omarchy, the desktop's font is one more choice, after the others.
-            let omarchy = app.desktop_font.as_ref().map(|f| match f {
-                Ok(f) => Ok(f.name.clone()),
-                Err(e) => Err(e.clone()),
-            });
-            let choices = Font::ALL
-                .map(|(font, name)| (Some(font), name))
-                .into_iter()
-                .chain(omarchy.is_some().then_some((None, "Omarchy’s font")));
-            for (font, name) in choices {
-                let active = match font {
-                    Some(font) => font == app.settings.font && !desktop,
-                    None => desktop,
-                };
-                let problem = match (font, &omarchy) {
-                    (None, Some(Err(e))) => Some(e.clone()),
-                    _ => None,
-                };
-                let family = match font {
-                    Some(font) => style::sample_family(font),
-                    None if problem.is_none() => style::desktop_sample_family(),
-                    None => egui::FontFamily::Proportional,
-                };
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
-                let fill = if response.hovered() {
-                    p.hover
-                } else {
-                    p.surface
-                };
-                let stroke = Stroke::new(2.0, if active { p.accent } else { p.border });
-                ui.painter()
-                    .rect(rect, 5.0, fill, stroke, StrokeKind::Inside);
-                ui.painter().text(
-                    rect.left_center() + Vec2::new(12.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    name,
-                    egui::FontId::new(style::BODY, family.clone()),
-                    p.text,
-                );
-                let (sample, sample_font) = match &problem {
-                    Some(e) => (e.as_str(), style::body(style::SMALL)),
-                    None => (
-                        "U1:05 InstantCuemaker · 0O 1lI {} => 0123456789",
-                        egui::FontId::new(style::BODY, family),
-                    ),
-                };
-                ui.painter().with_clip_rect(rect.shrink(4.0)).text(
-                    rect.left_center() + Vec2::new(12.0 + 150.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    sample,
-                    sample_font,
-                    p.muted,
-                );
-                let response = match (font, &omarchy) {
-                    (None, Some(Ok(family))) => response.on_hover_text(format!(
-                        "{family}, the desktop’s monospace font. It changes when you change the font in Omarchy’s menu."
-                    )),
-                    _ => response,
-                };
-                if response.clicked() && !active && problem.is_none() {
-                    app.update_settings(|s| match font {
-                        Some(font) => {
-                            s.font = font;
-                            s.omarchy_font = false;
-                        }
-                        None => s.omarchy_font = true,
-                    });
-                }
-            }
-        });
-        buttons(
-            ui,
-            |_| {},
+    ui.label(RichText::new("Theme").font(style::bold(style::TABLE)));
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        // The list of themes.
+        ui.allocate_ui_with_layout(
+            Vec2::new(250.0, 280.0),
+            Layout::top_down(Align::Min),
             |ui| {
-                done = ui
-                    .add(button("Close", true, &p))
-                    .on_hover_text("Close (Esc)")
-                    .clicked();
+                egui::Frame::new()
+                    .fill(p.bg)
+                    .stroke(Stroke::new(1.0, p.accent))
+                    .corner_radius(6)
+                    .inner_margin(4)
+                    .show(ui, |ui| {
+                        ui.set_min_size(Vec2::new(240.0, 270.0));
+                        egui::ScrollArea::vertical()
+                            .id_salt("themes")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                let mut previous: Option<&str> = None;
+                                for t in &list {
+                                    let shows_group = previous != Some(t.group)
+                                        && (t.group != "Themes" || list[0].fav);
+                                    if shows_group {
+                                        ui.add_space(8.0);
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(8.0);
+                                            ui.label(
+                                                style::muted(t.group.to_uppercase(), &p)
+                                                    .size(style::TINY),
+                                            );
+                                        });
+                                        ui.add_space(2.0);
+                                    }
+                                    previous = Some(t.group);
+                                    let file = t.file.map(|i| &app.file_themes[i]);
+                                    let bad = file.is_some_and(|f| f.error.is_some());
+                                    let picked = t.id == state.at;
+                                    let (rect, response) = ui.allocate_exact_size(
+                                        Vec2::new(ui.available_width(), 26.0),
+                                        Sense::click(),
+                                    );
+                                    let (fill, colour) = if picked {
+                                        (p.accent, p.on_accent)
+                                    } else if response.hovered() {
+                                        (p.hover, if bad { p.muted } else { p.text })
+                                    } else {
+                                        (Color32::TRANSPARENT, if bad { p.muted } else { p.text })
+                                    };
+                                    ui.painter().rect_filled(rect, 4.0, fill);
+                                    let label = if bad {
+                                        format!("{} (can’t be used)", t.name)
+                                    } else {
+                                        t.name.clone()
+                                    };
+                                    ui.painter()
+                                        .with_clip_rect(
+                                            rect.shrink2(Vec2::new(24.0, 0.0))
+                                                .translate(Vec2::new(-16.0, 0.0)),
+                                        )
+                                        .text(
+                                            rect.left_center() + Vec2::new(8.0, 0.0),
+                                            Align2::LEFT_CENTER,
+                                            label,
+                                            style::body(style::BODY),
+                                            colour,
+                                        );
+                                    // The favourite star: hidden until hovered, solid on favourites.
+                                    let star_rect = Rect::from_center_size(
+                                        rect.right_center() - Vec2::new(14.0, 0.0),
+                                        Vec2::splat(20.0),
+                                    );
+                                    let star = ui
+                                        .interact(
+                                            star_rect,
+                                            ui.scope_id().with(("theme-star", &t.id, t.fav)),
+                                            Sense::click(),
+                                        )
+                                        .on_hover_text(if t.fav {
+                                            "Remove from favourites (F)"
+                                        } else {
+                                            "Add to favourites (F)"
+                                        })
+                                        .on_hover_cursor(CursorIcon::PointingHand);
+                                    let alpha = if t.fav || star.hovered() {
+                                        1.0
+                                    } else if response.hovered() || picked || star.hovered() {
+                                        0.55
+                                    } else {
+                                        0.0
+                                    };
+                                    let star_colour =
+                                        if t.fav && !picked { p.accent } else { colour };
+                                    if alpha > 0.0 {
+                                        ui.painter().text(
+                                            star_rect.center(),
+                                            Align2::CENTER_CENTER,
+                                            if t.fav { "★" } else { "☆" },
+                                            style::body(style::BODY),
+                                            star_colour.gamma_multiply(alpha),
+                                        );
+                                    }
+                                    if star.clicked() {
+                                        toggle_fav = Some(t.id.clone());
+                                    } else if response.clicked() {
+                                        pick = Some(t.id.clone());
+                                    }
+                                    if picked && state.scroll_to_pick {
+                                        ui.scroll_to_rect(rect.expand2(Vec2::new(0.0, 24.0)), None);
+                                        state.scroll_to_pick = false;
+                                    }
+                                }
+                            });
+                    });
             },
         );
+        // The preview and what the theme's file says.
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            preview(ui, &p);
+            let omarchy = app.omarchy_theme.as_ref().filter(|_| state.at == "system");
+            if let Some(file) = list
+                .iter()
+                .find(|t| t.id == state.at)
+                .and_then(|t| t.file)
+                .map(|i| &app.file_themes[i])
+                .or(omarchy)
+            {
+                let source = file
+                    .credit
+                    .clone()
+                    .filter(|c| !c.is_empty())
+                    .unwrap_or_else(|| file.file.clone());
+                ui.add(egui::Label::new(style::muted(source, &p).size(style::SMALL)).wrap());
+                match &file.error {
+                    Some(e) if file.id == "system" => style::problem(
+                        ui,
+                        format!(
+                            "Can’t follow Omarchy’s theme: {e}. System is light or dark instead."
+                        ),
+                        &p,
+                    ),
+                    Some(e) => style::problem(ui, e, &p),
+                    None => {
+                        for note in &file.notes {
+                            ui.add(egui::Label::new(RichText::new(note).size(style::SMALL)).wrap());
+                        }
+                    }
+                }
+            }
+            if let Some((text, error)) = &state.status {
+                let text = RichText::new(text).size(style::SMALL);
+                ui.add(egui::Label::new(if *error { text.color(p.danger) } else { text }).wrap());
+            }
+        });
+    });
+
+    match &mut state.save_name {
+        None => {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if ui.button("Save current theme as…").clicked() {
+                    let name = list.iter().find(|t| t.id == app.settings.theme).map_or(
+                        "My theme".to_string(),
+                        |t| match &app.omarchy_theme {
+                            Some(o) if t.id == "system" && !o.name.is_empty() => o.name.clone(),
+                            _ => t.name.trim_end_matches(" (light or dark)").to_string(),
+                        },
+                    );
+                    state.save_name = Some(format!("{name} (mine)"));
+                    state.status = None;
+                }
+                if ui
+                    .button("Open themes folder")
+                    .on_hover_text(
+                        "Your own themes go here: TOML files, or kitty terminal themes (.conf). A saved change shows at once. The user guide (F1) describes the format.",
+                    )
+                    .clicked()
+                    && let Err(e) = themes::open_themes_folder()
+                {
+                    state.status = Some((e, true));
+                }
+            });
+        }
+        Some(name) => {
+            let mut save = false;
+            let mut cancel = false;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label("Name");
+                let response = ui.add(egui::TextEdit::singleline(name).desired_width(300.0));
+                style::focus_ring(ui, &response, &p);
+                if !response.has_focus()
+                    && !response.lost_focus()
+                    && ui.memory(|m| m.focused().is_none())
+                {
+                    response.request_focus();
+                }
+                if response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    save = true;
+                }
+                // Esc has already taken the focus from the field when this is reached.
+                if (response.has_focus() || response.lost_focus())
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
+                {
+                    cancel = true;
+                }
+                if ui
+                    .add_enabled(!name.trim().is_empty(), button("Save", true, &p))
+                    .clicked()
+                {
+                    save = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+            if save && !name.trim().is_empty() {
+                match themes::save_theme(name, &p) {
+                    Ok((id, path)) => {
+                        app.reload_themes();
+                        app.set_theme(&id);
+                        state.at = id;
+                        state.scroll_to_pick = true;
+                        state.status = Some((
+                            format!(
+                                "Saved as {}. Edit it, and the colours change as you save.",
+                                path.display()
+                            ),
+                            false,
+                        ));
+                        state.save_name = None;
+                    }
+                    Err(e) => state.status = Some((e, true)),
+                }
+            } else if cancel {
+                state.save_name = None;
+            }
+        }
+    }
+    style::note(
+        ui,
+        "↑ ↓ or a click changes the theme at once; F or ☆ makes it a favourite, at the top of the list.",
+        &p,
+    );
+
+    ui.label(RichText::new("Font").font(style::bold(style::TABLE)));
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let desktop = app.uses_desktop_font();
+        // On Omarchy, the desktop's font is one more choice, after the others.
+        let omarchy = app.desktop_font.as_ref().map(|f| match f {
+            Ok(f) => Ok(f.name.clone()),
+            Err(e) => Err(e.clone()),
+        });
+        let choices = Font::ALL
+            .map(|(font, name)| (Some(font), name))
+            .into_iter()
+            .chain(omarchy.is_some().then_some((None, "Omarchy’s font")));
+        for (font, name) in choices {
+            let active = match font {
+                Some(font) => font == app.settings.font && !desktop,
+                None => desktop,
+            };
+            let problem = match (font, &omarchy) {
+                (None, Some(Err(e))) => Some(e.clone()),
+                _ => None,
+            };
+            let family = match font {
+                Some(font) => style::sample_family(font),
+                None if problem.is_none() => style::desktop_sample_family(),
+                None => egui::FontFamily::Proportional,
+            };
+            let (rect, response) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+            let fill = if response.hovered() {
+                p.hover
+            } else {
+                p.surface
+            };
+            let stroke = Stroke::new(2.0, if active { p.accent } else { p.border });
+            ui.painter()
+                .rect(rect, 5.0, fill, stroke, StrokeKind::Inside);
+            ui.painter().text(
+                rect.left_center() + Vec2::new(12.0, 0.0),
+                Align2::LEFT_CENTER,
+                name,
+                egui::FontId::new(style::BODY, family.clone()),
+                p.text,
+            );
+            let (sample, sample_font) = match &problem {
+                Some(e) => (e.as_str(), style::body(style::SMALL)),
+                None => (
+                    "U1:05 InstantCuemaker · 0O 1lI {} => 0123456789",
+                    egui::FontId::new(style::BODY, family),
+                ),
+            };
+            ui.painter().with_clip_rect(rect.shrink(4.0)).text(
+                rect.left_center() + Vec2::new(12.0 + 150.0, 0.0),
+                Align2::LEFT_CENTER,
+                sample,
+                sample_font,
+                p.muted,
+            );
+            let response = match (font, &omarchy) {
+                (None, Some(Ok(family))) => response.on_hover_text(format!(
+                    "{family}, the desktop’s monospace font. It changes when you change the font in Omarchy’s menu."
+                )),
+                _ => response,
+            };
+            if response.clicked() && !active && problem.is_none() {
+                app.update_settings(|s| match font {
+                    Some(font) => {
+                        s.font = font;
+                        s.omarchy_font = false;
+                    }
+                    None => s.omarchy_font = true,
+                });
+            }
+        }
     });
     if let Some(id) = pick {
         state.at = id.clone();
@@ -2882,7 +3328,6 @@ fn appearance(ctx: &egui::Context, app: &mut App, state: &mut AppearanceState) -
         app.set_theme_favourite(&id, favourite);
         state.scroll_to_pick = true;
     }
-    !(done || (close && !save_open))
 }
 
 /// A piece of a row's name in the preview.
