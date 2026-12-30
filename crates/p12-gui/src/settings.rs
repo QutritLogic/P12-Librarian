@@ -124,6 +124,9 @@ pub struct Settings {
     pub keyboard_octave: i8,
     /// How hard the panel's keys are played, 1-127.
     pub keyboard_velocity: u8,
+    /// The last program seen selected on the synth, e.g. "U1:05", for the
+    /// Controls page's arrows to step from until the synth says where it is.
+    pub last_program: Option<String>,
 }
 
 impl Default for Settings {
@@ -147,6 +150,7 @@ impl Default for Settings {
             keyboard_input: None,
             keyboard_octave: 2,
             keyboard_velocity: 100,
+            last_program: None,
         }
     }
 }

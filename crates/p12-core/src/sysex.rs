@@ -65,6 +65,8 @@ pub const GLOBAL_PARAM_SEND: usize = 5;
 /// Index of MIDI Param Receive (NRPN 1030): 0 = Off, 1 = CC, 2 = NRPN, as
 /// a real synth reports it, and Param Send the same.
 pub const GLOBAL_PARAM_RECEIVE: usize = 6;
+/// MIDI Program Change: whether the synth sends and takes program selections.
+pub const GLOBAL_PROGRAM_CHANGE: usize = 24;
 /// MIDI Param Send's and Receive's value for NRPN.
 pub const PARAM_NRPN: u8 = 2;
 

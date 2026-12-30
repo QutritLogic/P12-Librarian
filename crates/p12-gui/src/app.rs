@@ -1196,9 +1196,38 @@ impl App {
         self.synth_selected = Some(location);
         // Selecting a program replaced whatever Audition had loaded.
         self.auditioned = None;
+        let slot = location.to_string();
+        if self.settings.last_program.as_ref() != Some(&slot) {
+            self.update_settings(|s| s.last_program = Some(slot));
+        }
+        self.show_in_list(location);
+    }
+
+    /// Opens the bank of `location` in the Prophet 12 pane and selects it.
+    pub fn show_in_list(&mut self, location: Location) {
         self.bank = ALL_BANKS[usize::from(location.bank())];
         let rows = self.synth_rows(&self.lookups());
         self.synth_table.go_to(&rows, &location.to_string());
+    }
+
+    /// The program the Controls page's arrow `by` (-1 or 1) goes to.
+    pub fn step_target(&self, by: isize) -> Location {
+        let last = || self.settings.last_program.as_ref()?.parse().ok();
+        match self.synth_selected.or_else(last) {
+            Some(from) => plan::step_program(from, by),
+            // Never told where the synth is: start at the first program.
+            None => Location::new(0, 0).expect("U1:01 exists"),
+        }
+    }
+
+    /// Selects the previous (-1) or next (1) program on the synth.
+    pub fn step_program(&mut self, by: isize) {
+        if !self.connected || self.busy.is_some() {
+            return;
+        }
+        let target = self.step_target(by);
+        self.follow_synth(target);
+        self.backend.select_program(target);
     }
 
     /// Opens the previous (-1) or next (+1) bank tab.
