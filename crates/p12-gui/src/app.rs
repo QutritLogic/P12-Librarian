@@ -15,6 +15,7 @@ use p12_core::Location;
 use crate::backend::{self, Backend, Patch, Ports};
 use crate::control::Controls;
 use crate::dialogs::{self, Dialog, Pending};
+use crate::find;
 use crate::plan::{self, ALL_BANKS, PROGRAMS_PER_BANK, Pairs, Query, SearchFilter, USER_BANKS};
 use crate::settings::{self, Font, Rearrange, Settings};
 use crate::sheet::{Sheet, SheetRow, SheetSection};
@@ -90,6 +91,11 @@ pub struct App {
     pub polled_at: Instant,
     /// The program last selected on the synth, if it has said.
     synth_selected: Option<Location>,
+    /// Whether that was worked out by comparing sounds, not told by the synth.
+    slot_guessed: bool,
+    /// Look for the slot of the sound when it has next been read.
+    find_sound: bool,
+    search: Option<find::Search>,
     pub backend: Arc<Backend>,
     pub settings: Settings,
     /// Themes from files: those that come with the app, then the user's.
@@ -196,6 +202,9 @@ impl App {
             page: Page::default(),
             controls: Controls::default(),
             synth_selected: None,
+            slot_guessed: false,
+            find_sound: false,
+            search: None,
             polled_at: Instant::now(),
             backend: Arc::new(Backend::new(ctx.clone())),
             must_accept: settings.disclaimer_accepted < settings::DISCLAIMER_VERSION,
@@ -353,16 +362,34 @@ impl App {
             self.controls.replaced();
         }
         match self.backend.take_sound() {
-            Some(Some(sound)) => self.controls.load(&sound),
+            Some(Some(sound)) => {
+                self.controls.load(&sound);
+                if std::mem::take(&mut self.find_sound) {
+                    let slot = self.synth_selected.or_else(|| self.last_program());
+                    self.search = Some(find::Search::new(sound, slot));
+                }
+            }
             Some(None) => self.controls.unread(),
             None => {}
         }
         let read = self.backend.take_slots();
         if !read.is_empty() {
+            self.search_on(&read);
             let (_, kept) = self.take_read(read);
             if !kept.is_empty() {
                 self.info(format!("Read from the synth.{}", Self::kept_note(&kept)));
             }
+        }
+        // One slot at a time, and not while something else is using the synth.
+        if self.connected
+            && self.busy.is_none()
+            && let Some(search) = &mut self.search
+            && let Some(location) = search.next_slot()
+        {
+            if search.asked == 2 {
+                self.info("Looking through the programs for the one being edited…");
+            }
+            self.backend.read_slot(location);
         }
         if let Some(sound) = self.backend.take_polled() {
             self.controls.polled(&sound);
@@ -575,6 +602,10 @@ impl App {
         };
         self.connected = false;
         self.connect_at = None;
+        // The program may have been changed meanwhile.
+        self.synth_selected = None;
+        self.find_sound = false;
+        self.search = None;
         let names = (
             self.ports.inputs.get(input).cloned().unwrap_or_default(),
             self.ports.outputs.get(output).cloned().unwrap_or_default(),
@@ -586,6 +617,11 @@ impl App {
                     app.controls.forget();
                     app.os_version = version;
                     app.connected = true;
+                    // Where the sound being edited is stored, for the patch lists.
+                    app.find_sound = true;
+                    if app.page != Page::Controls {
+                        app.backend.read_sound();
+                    }
                     app.auditioned = None;
                     app.auto_connect = true;
                     app.connected_ports = Some(names);
@@ -609,6 +645,7 @@ impl App {
 
     pub fn disconnect(&mut self) {
         self.backend.disconnect();
+        self.search = None;
         self.connected = false;
         self.connected_ports = None;
         self.auto_connect = false;
@@ -1156,6 +1193,9 @@ impl App {
     /// slot. Nothing is sent to the synth, so edits being made there are kept.
     fn follow_synth(&mut self, location: Location) {
         self.synth_selected = Some(location);
+        self.slot_guessed = false;
+        self.find_sound = false;
+        self.search = None;
         // Selecting a program replaced whatever Audition had loaded.
         self.auditioned = None;
         let slot = location.to_string();
@@ -1169,6 +1209,64 @@ impl App {
         }
     }
 
+    fn last_program(&self) -> Option<Location> {
+        self.settings.last_program.as_ref()?.parse().ok()
+    }
+
+    /// Takes the slots just read into the search for the sound being edited.
+    fn search_on(&mut self, read: &[Patch]) {
+        for patch in read {
+            let location = patch.location.as_ref().and_then(|l| l.parse().ok());
+            let (Some(search), Some(location)) = (&mut self.search, location) else {
+                return;
+            };
+            if !search.awaits(location) {
+                continue;
+            }
+            let Some(program) = self.backend.program(patch.id) else {
+                continue;
+            };
+            let asked = search.asked;
+            if let Some(found) = search.take(location, &program) {
+                self.search = None;
+                match found {
+                    Some(location) => self.found_sound(location, asked > 1),
+                    None => self.info("The sound being edited isn't stored in any slot."),
+                }
+            }
+        }
+    }
+
+    /// The sound being edited was found in a slot.
+    fn found_sound(&mut self, location: Location, say: bool) {
+        self.synth_selected = Some(location);
+        self.slot_guessed = true;
+        let slot = location.to_string();
+        if say {
+            self.info(format!("The sound being edited is in {slot}."));
+        }
+        if self.settings.last_program.as_ref() != Some(&slot) {
+            self.update_settings(|s| s.last_program = Some(slot));
+        }
+        // Not out from under patches picked in the list.
+        if self.synth_table.selected.len() <= 1 {
+            self.show_in_list(location);
+        }
+    }
+
+    /// Reads the sound, the Global settings and its slot again.
+    pub fn read_again(&mut self) {
+        self.controls.read_again();
+        if !self.connected || self.auditioned.is_some() {
+            return;
+        }
+        match self.synth_selected {
+            Some(location) if !self.slot_guessed => self.backend.read_slot(location),
+            // Not certain where it is, so look again.
+            _ => self.find_sound = true,
+        }
+    }
+
     /// Opens the bank of `location` in the Prophet 12 pane and selects it.
     pub fn show_in_list(&mut self, location: Location) {
         self.bank = ALL_BANKS[usize::from(location.bank())];
@@ -1178,8 +1276,7 @@ impl App {
 
     /// The program the Controls page's arrow `by` (-1 or 1) goes to.
     pub fn step_target(&self, by: isize) -> Location {
-        let last = || self.settings.last_program.as_ref()?.parse().ok();
-        match self.synth_selected.or_else(last) {
+        match self.synth_selected.or_else(|| self.last_program()) {
             Some(from) => plan::step_program(from, by),
             // Never told where the synth is: start at the first program.
             None => Location::new(0, 0).expect("U1:01 exists"),

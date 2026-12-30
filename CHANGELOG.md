@@ -23,6 +23,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   the sound's name there shows it in the patch lists.
 - A program selected on the synth, from its panel or with the arrows, is read into the
   Prophet 12 pane.
+- After connecting, the app looks up the slot of the sound being edited and selects it in the
+  Prophet 12 pane.
 - A Controls page in the app (Ctrl+2) with every parameter `set` takes as a knob, switch or
   list, for Layer A or B. It shows the values of the sound being edited, and knobs turned on
   the synth show on it.
