@@ -79,6 +79,11 @@ cargo run --release -p p12-gui    # the app
 [docs/building.md](docs/building.md) has the layout of the code, building the packages, the simulator
 and what has been found out about the program data. See also [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Support
+
+P12 Studio is free. If it's useful to you, you can
+[buy me a coffee](https://buymeacoffee.com/qutritlogic).
+
 ## Credits
 
 The Prophet 12 was designed by Dave Smith Instruments (DSI), now Sequential:
