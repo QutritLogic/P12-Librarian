@@ -357,6 +357,13 @@ impl App {
             Some(None) => self.controls.unread(),
             None => {}
         }
+        let read = self.backend.take_slots();
+        if !read.is_empty() {
+            let (_, kept) = self.take_read(read);
+            if !kept.is_empty() {
+                self.info(format!("Read from the synth.{}", Self::kept_note(&kept)));
+            }
+        }
         if let Some(sound) = self.backend.take_polled() {
             self.controls.polled(&sound);
         }
@@ -1156,6 +1163,10 @@ impl App {
             self.update_settings(|s| s.last_program = Some(slot));
         }
         self.show_in_list(location);
+        // So the list shows what is there.
+        if self.connected {
+            self.backend.read_slot(location);
+        }
     }
 
     /// Opens the bank of `location` in the Prophet 12 pane and selects it.
