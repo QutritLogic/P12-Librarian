@@ -18,6 +18,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 - A macOS disk image for Intel and Apple-chip Macs, added to the 3.0.0 release. It isn't signed
   with an Apple Developer ID, and it has not been tried on a real Mac or with a real Prophet 12.
+- A "Buy me a coffee" link in About, for supporting the project.
 
 ## [3.0.0] - 2026-12-30
 
