@@ -1195,7 +1195,10 @@ impl App {
         self.synth_selected = Some(location);
         self.slot_guessed = false;
         self.find_sound = false;
-        self.search = None;
+        // Its message would stay as if it were still looking.
+        if self.search.take().is_some_and(|search| search.asked > 1) {
+            self.info("Stopped looking: another program was selected.");
+        }
         // Selecting a program replaced whatever Audition had loaded.
         self.auditioned = None;
         let slot = location.to_string();
@@ -1243,7 +1246,7 @@ impl App {
         self.slot_guessed = true;
         let slot = location.to_string();
         if say {
-            self.info(format!("The sound being edited is in {slot}."));
+            self.info(format!("Found the sound being edited in {slot}."));
         }
         if self.settings.last_program.as_ref() != Some(&slot) {
             self.update_settings(|s| s.last_program = Some(slot));
