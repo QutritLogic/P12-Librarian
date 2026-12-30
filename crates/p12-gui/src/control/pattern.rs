@@ -154,10 +154,6 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Se
                 }
             }
         });
-        ui.label(style::muted(
-            "The synth plays this pattern when Lock is on.",
-            p,
-        ));
     });
     let layer = controls.layer();
     let state = &mut controls.pattern;
@@ -174,7 +170,12 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Se
 
     panel(ui, p, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{length} of {STEPS} steps")).font(style::bold(14.0)));
+            ui.label(RichText::new(format!("{length} of {STEPS} steps")).font(style::bold(14.0)))
+                .on_hover_text(
+                    "The synth plays this pattern when Lock is on. Drag in the roll to draw \
+                     notes and across the bars to set velocities. Right-click a step to insert \
+                     or delete one.",
+                );
             if style::add_button(
                 ui,
                 length > 1,
@@ -203,14 +204,6 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Se
         roll(ui, &mut pattern, p, (lowest, rows), width, &mut state.menu);
         velocities(ui, &mut pattern, p, width);
         rests(ui, &mut pattern, p, width);
-        ui.label(
-            style::muted(
-                "Drag in the roll to draw notes and across the bars to set velocities. \
-                 Right-click a step to insert or delete one.",
-                p,
-            )
-            .size(style::SMALL),
-        );
     });
     let was = state.patterns[layer as usize].clone();
     state.set(layer, pattern.clone(), sent);

@@ -273,6 +273,16 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     });
 }
 
+/// Whether tooltips appear when something is pointed at.
+pub fn hover_help(ctx: &egui::Context, on: bool) {
+    let usual = egui::style::Interaction::default();
+    ctx.all_styles_mut(|style| {
+        // egui has no switch for them; waiting this long is one.
+        style.interaction.tooltip_delay = if on { usual.tooltip_delay } else { 1e6 };
+        style.interaction.tooltip_grace_time = if on { usual.tooltip_grace_time } else { 0.0 };
+    });
+}
+
 /// A button: plain, or "primary" in the accent colour.
 pub fn button(text: impl Into<String>, primary: bool, p: &Palette) -> egui::Button<'static> {
     let text = text.into();

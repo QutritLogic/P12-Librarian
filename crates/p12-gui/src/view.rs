@@ -69,30 +69,32 @@ impl eframe::App for App {
         self.zoom_keys(&ctx);
 
         let p = self.palette;
-        egui::Panel::top("menu")
-            .frame(
-                egui::Frame::new()
-                    .fill(p.surface)
-                    .inner_margin(Margin::symmetric(8, 2)),
-            )
-            .show(ui, |ui| self.menu_bar(ui));
-        // Setting up the connection has a row of its own; once connected, the menu bar shows it.
-        if !self.connected {
-            egui::Panel::top("header")
+        let zen = self.zen.is_some();
+        if !zen {
+            egui::Panel::top("menu")
                 .frame(
                     egui::Frame::new()
                         .fill(p.surface)
-                        .inner_margin(Margin::symmetric(16, 10)),
+                        .inner_margin(Margin::symmetric(8, 2)),
                 )
-                .show(ui, |ui| self.header(ui));
+                .show(ui, |ui| self.menu_bar(ui));
         }
-        egui::Panel::bottom("status")
-            .frame(
-                egui::Frame::new()
-                    .fill(p.surface)
-                    .inner_margin(Margin::symmetric(16, 8)),
-            )
-            .show(ui, |ui| self.status_bar(ui));
+        // Zen mode keeps it only for what mustn't be missed.
+        let status = !zen
+            || self.writing
+            || self
+                .status
+                .as_ref()
+                .is_some_and(|s| s.error || s.undo.is_some());
+        if status {
+            egui::Panel::bottom("status")
+                .frame(
+                    egui::Frame::new()
+                        .fill(p.surface)
+                        .inner_margin(Margin::symmetric(16, 8)),
+                )
+                .show(ui, |ui| self.status_bar(ui));
+        }
         keyboard::panel(ui, self);
         if self.recovered.first().is_some_and(|r| !r.announce) {
             egui::Panel::bottom("recovered")
@@ -233,6 +235,8 @@ impl App {
                 });
                 ui.menu_button("View", |ui| {
                     ui.set_min_width(220.0);
+                    item(ui, "Zen mode", "F11", MenuItem::Zen, &mut chosen);
+                    ui.separator();
                     item(ui, "Zoom in", "Ctrl +", MenuItem::ZoomIn, &mut chosen);
                     item(ui, "Zoom out", "Ctrl −", MenuItem::ZoomOut, &mut chosen);
                     item(
@@ -314,60 +318,33 @@ impl App {
         }
     }
 
-    // ───────────────────────────── Header ─────────────────────────────
+    // ───────────────────────────── Connection ─────────────────────────────
 
-    /// The row for connecting, shown while no synth is connected: what's going on at the left,
-    /// the ports and Connect at the right.
-    fn header(&mut self, ui: &mut Ui) {
-        let p = self.palette;
-        let busy = self.busy.is_some();
-        split_row(ui, "header", |ui, right| {
-            if !right {
-                ui.label(RichText::new("○ Not connected").color(p.muted)).on_hover_text(
-                    "Not talking to a synth. A Prophet 12 connects by itself when it is plugged in or switched on.",
-                );
-                return;
-            }
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let ready = self.input.is_some() && self.output.is_some();
-            let tip = if ready {
-                "Open the selected ports and check that a Prophet 12 answers"
-            } else {
-                "Choose an input and an output port first"
-            };
-            if add_primary(ui, !busy && ready, "Connect", &p, tip).clicked() {
-                self.connect(false);
-            }
-            if add_button(ui, !busy, button("↻", false, &p), RESCAN_TIP).clicked() {
-                self.refresh_ports();
-            }
-            let outputs = self.ports.outputs.clone();
-            port_combo(ui, "out", &outputs, &mut self.output, OUT_TIP, busy);
-            ui.label("Out");
-            let inputs = self.ports.inputs.clone();
-            port_combo(ui, "in", &inputs, &mut self.input, IN_TIP, busy);
-            ui.label("In");
-        });
-    }
-
-    /// At the right of the menu bar while connected: the patch last auditioned, and the synth,
-    /// which opens the ports, Rescan and Disconnect.
+    /// At the right of the menu bar: the patch last auditioned, and a light for
+    /// the connection, which opens what there is to know and do about it.
     fn connection_status(&mut self, ui: &mut Ui) {
-        if !self.connected {
-            return;
-        }
         let p = self.palette;
         let busy = self.busy.is_some();
+        let connected = self.connected;
         ui.spacing_mut().item_spacing.x = 14.0;
-        let text =
-            RichText::new(format!("● {}  OS {}  ▾", self.model(), self.os_version)).color(p.ok);
-        let tip = format!(
-            "{}, OS {}, answered and is ready. The Global screen shows the full OS version. Click for the MIDI ports and Disconnect.",
-            self.model(),
-            self.os_version
-        );
-        ui.menu_button(text, |ui| {
-            ui.set_min_width(300.0);
+        let (colour, state, tip) = if connected {
+            let state = format!("{}, OS {}", self.model(), self.os_version);
+            let tip = format!("Connected: {state}. Click for the MIDI ports and Disconnect.");
+            (p.ok, state, tip)
+        } else {
+            let tip = "Not connected. Click for the MIDI ports and Connect.".to_string();
+            (p.danger, "Not connected".to_string(), tip)
+        };
+        ui.menu_button(RichText::new("●").size(16.0).color(colour), |ui| {
+            ui.set_width(300.0);
+            ui.label(RichText::new(state).color(colour));
+            let more = if connected {
+                "The synth's Global screen shows the full OS version."
+            } else {
+                "A Prophet 12 connects by itself when it is plugged in or switched on."
+            };
+            ui.add(egui::Label::new(style::muted(more, &p).size(style::SMALL)).wrap());
+            ui.separator();
             let inputs = self.ports.inputs.clone();
             port_menu(ui, "In", &inputs, &mut self.input, IN_TIP, busy);
             let outputs = self.ports.outputs.clone();
@@ -376,20 +353,26 @@ impl App {
             if add_button(ui, !busy, egui::Button::new("Rescan MIDI ports"), RESCAN_TIP).clicked() {
                 self.refresh_ports();
             }
-            if add_button(
-                ui,
-                !busy,
-                egui::Button::new("Disconnect"),
-                "Close the MIDI connection. The app then won't connect by itself until you click Connect.",
-            )
-            .clicked()
-            {
-                self.disconnect();
+            if connected {
+                let tip = "Close the MIDI connection. The app then won't connect by itself until you click Connect.";
+                if add_button(ui, !busy, egui::Button::new("Disconnect"), tip).clicked() {
+                    self.disconnect();
+                }
+            } else {
+                let ready = self.input.is_some() && self.output.is_some();
+                let tip = if ready {
+                    "Open the selected ports and check that a Prophet 12 answers"
+                } else {
+                    "Choose an input and an output port first"
+                };
+                if add_primary(ui, !busy && ready, "Connect", &p, tip).clicked() {
+                    self.connect(false);
+                }
             }
         })
         .response
         .on_hover_text(tip);
-        if let Some(name) = &self.auditioned {
+        if let Some(name) = self.auditioned.as_ref().filter(|_| connected) {
             ui.label(RichText::new(format!("▶ {name}")).color(p.text))
                 .on_hover_text(
                     "In the synth's edit buffer, loaded by Audition. Nothing was stored.",
@@ -441,16 +424,22 @@ impl App {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
             let small = |t: &str| RichText::new(t).size(13.0);
-            let version = format!("v{}", env!("CARGO_PKG_VERSION"));
-            let right_width = 60.0;
             if let Some(busy) = self.busy.clone() {
                 let progress = self.backend.progress();
                 if let Some(progress) = &progress {
                     let fraction = progress.done as f32 / progress.total.max(1) as f32;
-                    ui.add(egui::ProgressBar::new(fraction).desired_width(240.0).desired_height(10.0).fill(p.accent));
+                    ui.add(
+                        egui::ProgressBar::new(fraction)
+                            .desired_width(240.0)
+                            .desired_height(10.0)
+                            .fill(p.accent),
+                    );
                     ui.add_sized(
                         [56.0, 18.0],
-                        egui::Label::new(style::muted(format!("{}/{}", progress.done, progress.total), &p).size(13.0)),
+                        egui::Label::new(
+                            style::muted(format!("{}/{}", progress.done, progress.total), &p)
+                                .size(13.0),
+                        ),
                     );
                 }
                 let mut label = progress.map_or(format!("{busy}…"), |pr| pr.label);
@@ -458,26 +447,39 @@ impl App {
                     label = format!("Closing when this is finished. {label}");
                 }
                 let cancel_width = if self.cancellable { 80.0 } else { 0.0 };
-                let width = (ui.available_width() - right_width - cancel_width).max(40.0);
+                let width = (ui.available_width() - cancel_width).max(40.0);
                 left_label(ui, width, small(&label));
                 if self.cancellable
-                    && ui.button("Cancel").on_hover_text("Stop reading. Programs read so far are kept.").clicked()
+                    && ui
+                        .button("Cancel")
+                        .on_hover_text("Stop reading. Programs read so far are kept.")
+                        .clicked()
                 {
                     self.backend.cancel();
                 }
             } else if let Some(status) = &self.status {
-                let text = RichText::new(&status.text).size(13.0).color(if status.error { p.danger } else { p.text });
+                let text = RichText::new(&status.text)
+                    .size(13.0)
+                    .color(if status.error { p.danger } else { p.text });
                 let undo = status.undo.clone();
                 let full = status.text.clone();
                 let undo_width = if undo.is_some() { 70.0 } else { 0.0 };
-                let width = (ui.available_width() - right_width - undo_width).max(40.0);
-                ui.allocate_ui_with_layout(Vec2::new(width, 18.0), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_width(width);
-                    // An error is shown whole: it may say where a backup is.
-                    let label = egui::Label::new(text);
-                    let label = if status.error { label.wrap() } else { label.truncate() };
-                    ui.add(label).on_hover_text(full);
-                });
+                let width = (ui.available_width() - undo_width).max(40.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(width, 18.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_width(width);
+                        // An error is shown whole: it may say where a backup is.
+                        let label = egui::Label::new(text);
+                        let label = if status.error {
+                            label.wrap()
+                        } else {
+                            label.truncate()
+                        };
+                        ui.add(label).on_hover_text(full);
+                    },
+                );
                 if let Some(path) = undo {
                     let tip = if self.connected {
                         format!("Write back the previous contents (Ctrl+Z). Saved in {path}")
@@ -488,31 +490,20 @@ impl App {
                         self.undo();
                     }
                 }
-            } else {
-                let width = (ui.available_width() - right_width).max(40.0);
-                ui.allocate_ui_with_layout(Vec2::new(width, 18.0), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_width(width);
-                    let hint = match self.page {
-                        Page::Patches => "Double-click a patch, or press Space, to audition it. Right-click for more, e.g. Cleanify names. Press F1 for the user guide.",
-                        Page::Controls => "Turn a knob by dragging it, or drag a source onto one to modulate it. Press F1 for the user guide.",
-                    };
-                    ui.add(egui::Label::new(style::muted(
-                        hint,
-                        &p,
-                    ).size(13.0))
-                    .truncate());
-                });
+            } else if !self.connected {
+                let text = "Not connected. The red light at the top right has the MIDI ports.";
+                ui.add(egui::Label::new(style::muted(text, &p).size(13.0)).truncate());
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(style::muted(&version, &p).size(13.0))
-                    .on_hover_text(format!("P12 Librarian {}", env!("CARGO_PKG_VERSION")));
-            });
         });
     }
 
     // ───────────────────────────── Controls ─────────────────────────────
 
-    fn show_page(&mut self, page: Page) {
+    pub fn show_page(&mut self, page: Page) {
+        // Zen mode is for editing; the lists need the menu bar.
+        if page == Page::Patches {
+            self.set_zen(false);
+        }
         // The sound may have changed without the synth saying so.
         if page == Page::Controls && self.page != page {
             self.controls.read_again();
@@ -643,7 +634,8 @@ impl App {
             }
             if self.controls.section != control::Section::Global {
                 let ready = self.connected && self.busy.is_none() && self.controls.name.is_some();
-                let tip = "Store the sound being edited in a User slot, after a backup";
+                let tip = "Store the sound being edited in a User slot, after a backup. Until \
+                           then, changes here are only in the synth's edit buffer.";
                 let button = egui::Button::new("Save to slot…");
                 if style::add_button(ui, ready, button, tip).clicked() {
                     self.start_save_sound(None);
@@ -667,12 +659,18 @@ impl App {
                     self.controls.ask_step(redo);
                 }
             }
-            let note = if self.controls.section == control::Section::Global {
-                "These are the synth's own settings: they change at once and stay changed."
-            } else {
-                "These change the sound being edited on the synth; nothing is stored."
-            };
-            ui.label(style::muted(note, &p).size(style::SMALL));
+            if self.zen.is_some() {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .button("×")
+                        .on_hover_text("Leave zen mode (F11)")
+                        .clicked()
+                    {
+                        self.set_zen(false);
+                    }
+                    self.connection_status(ui);
+                });
+            }
         });
         let ready = self.connected && setup.receives_nrpn;
         self.controls.cables = self.settings.cables;
@@ -1617,6 +1615,7 @@ impl App {
                 Modifiers::COMMAND | Modifiers::SHIFT,
                 MenuItem::Appearance,
             ),
+            (Key::F11, Modifiers::NONE, MenuItem::Zen),
             (Key::F1, Modifiers::NONE, MenuItem::UserGuide),
         ];
         for (key, mods, item) in shortcuts {
@@ -1839,34 +1838,6 @@ fn two_sides(ui: &mut Ui, id: &str, left: impl FnOnce(&mut Ui), right: impl FnOn
 const IN_TIP: &str = "MIDI port the app receives from (the synth's output)";
 const OUT_TIP: &str = "MIDI port the app sends to (the synth's input)";
 const RESCAN_TIP: &str = "Rescan MIDI ports, e.g. after plugging in the synth";
-
-/// A MIDI port menu: "—" or one of `names`.
-fn port_combo(
-    ui: &mut Ui,
-    id: &str,
-    names: &[String],
-    chosen: &mut Option<usize>,
-    tip: &str,
-    busy: bool,
-) {
-    let text = chosen
-        .and_then(|i| names.get(i))
-        .map_or_else(|| "—".into(), |n| ellipsize(n, 24));
-    ui.add_enabled_ui(!busy, |ui| {
-        egui::ComboBox::from_id_salt(id)
-            .selected_text(text)
-            .width(220.0)
-            .truncate()
-            .show_ui(ui, |ui| {
-                ui.selectable_value(chosen, None, "—");
-                for (i, name) in names.iter().enumerate() {
-                    ui.selectable_value(chosen, Some(i), name);
-                }
-            })
-            .response
-            .on_hover_text(tip);
-    });
-}
 
 /// A MIDI port as a submenu of the connection menu: "In  name ▸", with the ports to choose from.
 fn port_menu(
