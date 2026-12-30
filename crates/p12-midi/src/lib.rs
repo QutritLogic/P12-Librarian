@@ -54,6 +54,12 @@ pub struct Ports {
     pub outputs: Vec<String>,
 }
 
+/// A port's entry in a list of names. One whose name can't be read keeps its
+/// place, so that an index into the names is an index into the ports.
+fn listed(name: Option<String>) -> String {
+    name.unwrap_or_else(|| "(unreadable port name)".into())
+}
+
 pub fn list_ports() -> Result<Ports> {
     let input = MidiInput::new(CLIENT_NAME)?;
     let output = MidiOutput::new(CLIENT_NAME)?;
@@ -61,12 +67,12 @@ pub fn list_ports() -> Result<Ports> {
         inputs: input
             .ports()
             .iter()
-            .filter_map(|p| input.port_name(p).ok())
+            .map(|p| listed(input.port_name(p).ok()))
             .collect(),
         outputs: output
             .ports()
             .iter()
-            .filter_map(|p| output.port_name(p).ok())
+            .map(|p| listed(output.port_name(p).ok()))
             .collect(),
     })
 }
@@ -217,7 +223,7 @@ impl Synth {
         let in_ports = input.ports();
         let in_names: Vec<String> = in_ports
             .iter()
-            .filter_map(|p| input.port_name(p).ok())
+            .map(|p| listed(input.port_name(p).ok()))
             .collect();
         let in_port = &in_ports[select_port("input", &in_names, input_pattern)?];
 
@@ -225,7 +231,7 @@ impl Synth {
         let out_ports = output.ports();
         let out_names: Vec<String> = out_ports
             .iter()
-            .filter_map(|p| output.port_name(p).ok())
+            .map(|p| listed(output.port_name(p).ok()))
             .collect();
         let out_port = &out_ports[select_port("output", &out_names, output_pattern)?];
 
