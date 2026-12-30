@@ -522,6 +522,8 @@ impl App {
             self.connected && self.busy.is_none() && self.backend.midi_setup().takes_program_change;
         let mut step = None;
         let mut show = false;
+        let mut initialize = false;
+        let can_initialize = self.connected && self.busy.is_none();
         ui.horizontal_wrapped(|ui| {
             // First in the row, so they stay put as the names change.
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -562,11 +564,28 @@ impl App {
             let title = egui::Label::new(title)
                 .selectable(false)
                 .sense(egui::Sense::click());
-            show = ui
+            let title = ui
                 .add(title)
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("Show the patch lists")
-                .clicked();
+                .on_hover_text("Show the patch lists. Right-click to start a new sound.");
+            show = title.clicked();
+            title.context_menu(|ui| {
+                if style::add_button(
+                    ui,
+                    can_initialize,
+                    egui::Button::new("Initialize"),
+                    if can_initialize {
+                        "Start a new sound from the Basic Patch. Nothing is stored."
+                    } else {
+                        "Connect to the Prophet 12 first"
+                    },
+                )
+                .clicked()
+                {
+                    initialize = true;
+                    ui.close();
+                }
+            });
             ui.label(style::muted(
                 format!("Layer B: {}", self.controls.name_b),
                 &p,
@@ -590,6 +609,9 @@ impl App {
         });
         if let Some(by) = step {
             self.step_program(by);
+        }
+        if initialize {
+            self.initialize_sound();
         }
         if show {
             // An auditioned sound is in no slot.

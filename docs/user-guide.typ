@@ -336,6 +336,10 @@ every two seconds; #ui[Read again] reads it at once, with the Global settings.
 When another sound is selected, the knobs move to its values. To have them jump instead, turn off
 #ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
 
+To start a new sound, right-click the name and choose #ui[Initialize]: the synth's Basic Patch, named
+*Init Patch*, takes the place of the sound being edited. Nothing is stored until you save it. The first time, the
+app asks for a copy of the Basic Patch, as for #link(<init-slots>)[initializing slots].
+
 == Saving a sound
 
 Nothing is stored until you save it: selecting a program on the synth undoes the changes. #ui[Save to slot…]
@@ -346,7 +350,8 @@ slot. #ui[Write] on the synth keeps the sound too.
 
 == Unsaved changes <unsaved>
 
-Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶] or by auditioning, it asks.
+Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶], #ui[Initialize] or by
+auditioning, it asks.
 #ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
 #ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
 Changes made before it connected don't: the synth alters some stored sounds as it loads them, so the app can't
@@ -781,7 +786,7 @@ its *own* Layer B does exactly what Copy A -> B does.
   row is outlined before you let go.
 ]
 
-== Initializing slots
+== Initializing slots <init-slots>
 
 Right-click one or more User slots and choose #ui[Initialize…] to replace them with the synth's Basic Patch,
 named *Init Patch*: a clean starting point for a new sound.

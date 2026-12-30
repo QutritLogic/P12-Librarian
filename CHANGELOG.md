@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- Right-click the sound's name on the Controls page and choose Initialize to start a new sound
+  from the synth's Basic Patch. Only the sound being edited changes; nothing is stored.
+
 ### Changed
 
 - The Mod matrix and Arp pattern tabs show cables too, to the tabs with the knobs, so that they
