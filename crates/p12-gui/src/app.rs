@@ -1702,6 +1702,10 @@ impl App {
 
     pub fn audition(&mut self, patch: Option<Patch>) {
         let Some(patch) = patch else { return };
+        // `run` would drop the job, so the Controls page must not be reset for it.
+        if self.busy.is_some() {
+            return;
+        }
         let settings = self.settings.audition;
         self.controls.replaced();
         self.run("Auditioning", false, move |b| {
