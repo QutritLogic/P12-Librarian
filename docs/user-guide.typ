@@ -537,8 +537,7 @@ Patches from the Factory banks are always copied, since those banks can't be cha
 == Following the synth <follow>
 
 While connected, the *Prophet 12* pane follows the program selected on the synth: with #key("Pgm Up") and
-#key("Pgm Down"), a bank button or the number keys, the app opens that bank, selects the slot and reads what is
-stored in it, so the list fills as you go through the programs.
+#key("Pgm Down"), a bank button or the number keys, the app opens that bank and selects the slot, read or not.
 It works from the synth to the app; selecting a patch in the app doesn't change the program on the synth. While a
 search is on, the list stays as it is, and the slot is selected if it is among the results.
 
@@ -885,9 +884,10 @@ whether the layers are split or stacked. A favourite mark and tags are shown whe
 that has them.
 
 The synth sends the sound but can't be asked which program it is on. After connecting, the app therefore looks for the
-sound among the programs, starting with the slot it was last seen in, and selects it in the patch lists. If it was
-changed without being stored and has moved since, it is found by its names, which takes longer; a sound stored in no
-slot isn't found. #ui[Read again] reads the sound, its slot and the Global settings again.
+sound among the programs, starting with the slot it was last seen in, shows that slot and selects it in the
+_Prophet 12_ pane. Nothing is added to the pane: it is filled by reading it on the Patches page. A sound that was
+changed without being stored and has moved since is found by its names, which takes longer; one stored in no slot
+isn't found. #ui[Read again] reads the sound and the Global settings again.
 
 #ui[◀] and #ui[▶] select the previous or next program on the synth, through all eight banks and round again. The
 synth can't be asked which program it is on, so until it has said, they step from the last one the app saw. As when
