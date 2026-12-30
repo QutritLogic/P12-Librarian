@@ -20,6 +20,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   `p12 set osc1.shape=saw lpf.frequency=80`, on Layer A or B, without storing anything.
   `p12 params` lists the parameters and their values.
 
+## [2.2.2] - 2026-12-30
+
+Fixes for quitting during a write, reconnecting the synth and smaller faults.
+
 ### Fixed
 
 - Quitting while the app is writing to the synth now waits for the write also when the window is
@@ -366,7 +370,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v2.2.1...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Librarian/compare/v2.2.2...HEAD
+[2.2.2]: https://github.com/QutritLogic/P12-Librarian/compare/v2.2.1...v2.2.2
 [2.2.1]: https://github.com/QutritLogic/P12-Librarian/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/QutritLogic/P12-Librarian/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/QutritLogic/P12-Librarian/compare/v2.0.0...v2.1.0
