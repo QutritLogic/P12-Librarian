@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to P12 Studio (called P12 Librarian up to 2.2.1) are listed here, newest first.
+All notable changes to P12 Studio (called P12 Librarian up to 2.2.2) are listed here, newest first.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [Semantic Versioning](https://semver.org/): changes that break existing files or
@@ -13,6 +13,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 **Removed** (features taken out) and **Security**.
 
 ## [Unreleased]
+
+## [3.0.0] - 2026-12-30
+
+A sound editor as well as a librarian, under a new name: P12 Studio.
 
 ### Added
 
@@ -68,6 +72,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 ### Changed
 
 - A new icon: "12" drawn with two patch cables.
+- The user guide is rewritten around editing, playing and the patch lists, with pictures.
+- The web page is now <https://qutrit.se/p12-studio/>.
 - The app is now called P12 Studio. The program, the packages and the installer are renamed, and
   installing one replaces P12 Librarian. Settings, favourites, tags, themes and backups are kept;
   their folders keep the old name.
@@ -432,7 +438,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.2...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.2...v3.0.0
 [2.2.2]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.1...v2.2.2
 [2.2.1]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.0...v2.2.1
 [2.2.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.1.0...v2.2.0

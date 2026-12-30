@@ -17,11 +17,11 @@ Never post backups or `.syx` files you don't want to share publicly.
 
 ## Building and testing
 
-- Building on Linux and Windows: [README.md](README.md).
+- Building on Linux and Windows: [docs/building.md](docs/building.md).
 - Building on macOS: [docs/macos.md](docs/macos.md).
 - **Test with the simulator**, not your synth: `cargo run --release -p p12-sim` starts a simulated
   Prophet 12 on virtual MIDI ports (macOS and Linux), and the app connects to it by itself. See
-  "Testing without the synth" in the README. Only try a change on a real Prophet 12 once it works
+  "Testing without the synth" in [docs/building.md](docs/building.md). Only try a change on a real Prophet 12 once it works
   with the simulator, and back up your synth first by other means.
 
 Before opening a pull request, run the same checks that run on GitHub for every pull request:

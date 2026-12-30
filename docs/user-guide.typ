@@ -2,7 +2,7 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // docs/user-guide.pdf, which the app opens on F1.
 
-#let version = "2.2.2"
+#let version = "3.0.0"
 // Nord (nordtheme.com), as the icon and the QutritLogic mark use it on light backgrounds, and as
 // Qommander's guide does: Polar Night for text, Snow Storm for fills and rules, Frost #5E81AC for
 // accents (the mark's lit top run), and Aurora for the callouts' stripes. Frost's lighter blues
@@ -114,6 +114,13 @@
   width: 100%,
 )[#text(weight: "bold", fill: accent)[Example: #title] \ #body]
 
+// A picture of the app, framed as the examples are.
+#let shot(file, caption, width: 100%) = figure(
+  block(stroke: 0.6pt + nord4, radius: 3pt, clip: true, width: width, image("images/" + file, width: 100%)),
+  caption: caption,
+)
+#show figure.caption: set text(9pt, fill: muted)
+
 // ───────────────────────────── Title page ─────────────────────────────
 
 #page(numbering: none)[
@@ -125,7 +132,7 @@
     #v(0.2cm)
     #text(15pt, fill: muted)[User Guide]
     #v(1.2cm)
-    #text(11pt)[Edit, play, back up and organise the sounds \ of a Prophet 12 over MIDI]
+    #text(11pt)[Edit, play and organise the sounds \ of a Prophet 12]
     #v(1fr)
     #image("../assets/brand/lockup-on-light.svg", width: 4.2cm)
     #v(0.5cm)
@@ -137,6 +144,8 @@
 ]
 
 #page(numbering: none)[
+  #set text(9.3pt)
+  #set par(leading: 0.45em, spacing: 0.55em)
   #outline(title: [Contents], indent: auto, depth: 2)
 ]
 #counter(page).update(1)
@@ -145,27 +154,24 @@
 
 = Introduction
 
-P12 Studio is a desktop app for editing, playing and managing the sounds of a Dave Smith Instruments
-Prophet 12. It talks to the synth over MIDI and lets you:
+P12 Studio is an editor and patch librarian for the Sequential (Dave Smith Instruments) Prophet 12. It talks
+to the synth over MIDI and does two things:
 
-- *edit* the synth's parameters on the Controls page, with modulation and arpeggiator patterns (@controls);
-- *play* the synth from the computer or a MIDI keyboard (@keyboard-panel);
-- *back up* all User banks, or any selection, to standard `.syx` files;
-- *browse and search* every program by name, and find them again with *tags and favourites*;
-- *audition* patches from a file without storing them;
-- *write* patches to any User slot, including into *Layer B* of an existing program;
-- *rearrange* patches on the synth: swap them, or move them and shift the rest;
-- *compare* the synth with a backup, and find duplicates;
-- *edit* `.syx` patch lists without a synth;
-- *rename* patches, and *clean up* names typed in capitals on the synth;
-- *initialize* slots with the synth's Basic Patch;
-- *print* bank sheets, or export them for a spreadsheet.
+- *Sound editing:* the synth's parameters as knobs, switches and lists on the computer, with modulation drawn
+  as cables, envelopes you can drag, an arpeggiator pattern editor and a keyboard to play the synth with
+  (@controls, @playing).
+- *Patch management:* read, search, tag, rename, rearrange and back up the programs stored in the synth, and
+  compare them with `.syx` files (@patches).
 
-Every write is protected the same way: the slots about to change are read and saved first, and every written
-program is read back from the synth and compared with what was sent. Any change can be undone (@safety).
+Editing changes the sound being edited on the synth, and stores nothing until you save it. Everything that does
+store a program is protected the same way: the slots about to change are read and saved first, and every written
+program is read back from the synth and compared with what was sent. Any such change can be undone (@safety).
 
 *Use at your own risk.* Writing to the synth replaces the programs stored there, and data can be lost. Keep your
 own backups. The app asks you to accept the disclaimer the first time it starts (@disclaimer).
+
+#shot("cables.png", [The Controls page. Each coloured cable is a modulation, from a source in the bar at the
+bottom to the knob it moves.])
 
 == Tested setup
 
@@ -177,29 +183,25 @@ own backups. The app asks you to accept the disclaimer the first time it starts 
   [*Synthesizer*], [Prophet 12 Keyboard],
   [*Synth OS*], [1.4.2.3, the final release from DSI],
   [*Connection*], [USB, directly to the computer],
-  [*Computer*], [Windows 11, 64-bit],
+  [*Computer*], [Linux (Omarchy, Linux Mint) and Windows 11, 64-bit],
 )
 
 #note[
   The *Prophet 12 Module* is expected to work the same way, but has not been tested. There is no macOS
-  version.
+  release; it can be built from source, and has not been tried with a synth there.
 ]
 
-What was verified on the hardware above, beyond what the manual documents:
-
-- where the program name is stored inside a program (the manual doesn't say);
-- that writing, renaming and initializing store exactly what was sent (every write is verified);
-- that lowercase letters in names display correctly;
-- that the synth's own *Copy A -> B* copies a whole layer, which is what Layer B copying is based on.
+The pictures in this guide were taken with the simulated synth that comes with the source code, so the patch
+names and values are made up.
 
 = Getting started
 
 == Installing
 
-Download P12 Studio from #link("https://qutrit.se/p12-librarian/")[qutrit.se/p12-librarian]. Installing a
+Download P12 Studio from #link("https://qutrit.se/p12-studio/")[qutrit.se/p12-studio]. Installing a
 newer version over an older one keeps your settings and backups.
 
-The app was called P12 Librarian up to version 2.2.1. Installing P12 Studio replaces it, and your settings,
+The app was called P12 Librarian up to version 2.2.2. Installing P12 Studio replaces it, and your settings,
 favourites, tags, themes and backups are kept; their folders keep the old name (@files). An AppImage is a single
 file: delete the old one yourself. On Omarchy, copy the icon again (below).
 
@@ -240,16 +242,21 @@ omarchy-theme-set-icons
 
 == Settings on the synth <settings-on-the-synth>
 
-The Prophet 12 ignores SysEx until it's enabled. Press #ui[Global] and set:
+Press #ui[Global] on the synth and set:
 
 #table(
   columns: (auto, auto, 1fr),
   inset: 6pt,
   stroke: 0.5pt + nord4,
-  table.header([*Global setting*], [*Value*], [*Why*]),
-  [10 MIDI SysEx Enable], [On], [Lets the synth receive and send SysEx.],
-  [11 MIDI SysEx Cable], [USB], [Use #ui[MIDI Port] instead if you connect through a MIDI interface's DIN ports.],
+  table.header([*Global setting*], [*Value*], [*Needed for*]),
+  [MIDI SysEx Enable], [On], [Everything: without it the synth neither receives nor sends programs.],
+  [MIDI SysEx Cable], [USB], [Everything. Use #ui[MIDI Port] instead if you connect through a MIDI interface.],
+  [MIDI Param Receive], [NRPN], [Changes made on the Controls page to take effect.],
+  [MIDI Param Send], [NRPN], [Knobs turned on the synth to show in the app.],
+  [MIDI Program Change], [On], [The app to follow the program selected on the synth, and to select one.],
 )
+
+The Controls page says so if the two #ui[Param] settings are not NRPN.
 
 == Connecting
 
@@ -270,73 +277,236 @@ If it doesn't connect, click the red light, choose the ports under #ui[In] and #
   that uses the Prophet 12 before connecting.
 ]
 
-== The window
+== A first look
 
-#let pane(title, body) = block(
-  stroke: 0.6pt + nord4,
-  radius: 3pt,
-  inset: 6pt,
-  width: 100%,
-  height: 5.2cm,
-)[#text(weight: "bold", size: 9pt, title) #v(-4pt) #body]
-#let row(slot, name, b: "") = grid(
-  columns: (2.6em, 1fr, 1fr),
-  gutter: 4pt,
-  align: left,
-  text(8pt, font: "DejaVu Sans Mono", slot), text(8pt, name), text(8pt, fill: muted, b),
-)
+The app opens on the *Controls* page, showing the sound being edited on the synth. The menu bar holds:
 
-#figure(
-  block(stroke: 0.8pt + nord4, radius: 4pt, inset: 8pt, width: 100%)[
-    #set text(8.5pt)
-    #grid(
-      columns: (1fr, auto),
-      align(left)[File View Help], [▶ Velvet Sweep #h(6pt) #text(fill: ok)[●]],
-    )
-    #v(2pt)
-    #grid(
-      columns: (1fr, 1fr),
-      gutter: 8pt,
-      pane[Prophet 12 #h(1fr) #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt)[Read U1] #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt)[Back up all…]][
-        #text(8pt, font: "DejaVu Sans Mono")[*U1* U2 U3 U4 _F1 F2 F3 F4_] #h(1fr) #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt, width: 2.4cm)[Search…]
-        #v(2pt)
-        #row("U1:01", "BOF Cascade 5th", b: "Basic Program B")
-        #row("U1:02", "MAJOR 6 9", b: "Basic Program")
-        #row("U1:03", "LFO MADNESS", b: "Basic Program B")
-        #row("U1:04", "BOF Kepler", b: "KeplerRH")
-        #v(1fr)
-        #text(8pt, fill: muted)[1 selected #h(1fr) Audition · Rename… · Save selected…]
-      ],
-      pane[File — my-backup.syx #h(1fr) #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt)[Open .syx…]][
-        #h(1fr) #box(stroke: 0.5pt + nord4, fill: nord6, radius: 2pt, inset: 2pt, width: 2.4cm)[Search…]
-        #v(2pt)
-        #row("U2:10", "Warm Strings", b: "Basic Program B")
-        #row("U2:11", "Dist Pad", b: "Dist Pad B")
-        #row("U2:12", "Glass Bells", b: "Basic Program B")
-        #v(1fr)
-        #text(8pt, fill: muted)[0 selected #h(1fr) Audition · Rename… · Write to synth…]
-      ],
-    )
-    #v(2pt)
-    #text(8pt, fill: muted)[Status bar: messages, progress and Cancel]
-  ],
-  caption: [The main window: the synth on the left, an opened file on the right.],
-)
+- #ui[Patches] (#key("Ctrl", "1")) and #ui[Controls] (#key("Ctrl", "2")), the two pages;
+- #ui[Keyboard] (#key("Ctrl", "K")), which shows or hides the keyboard panel on either page;
+- the connection light at the right, green or red, which you click for the MIDI ports.
 
-- *Menu bar:* at the right, the patch last auditioned and the connection light, green or red, which you click
-  for the MIDI ports and #ui[Connect] or #ui[Disconnect].
+The status bar at the bottom says what just happened, or how far a running operation has come. Point at a button
+or knob to see what it does; if it is greyed out, this also says why. This help can be turned off under
+#ui[Help] in #ui[File → Preferences…].
+
+= Editing sounds <controls>
+
+The *Controls* page shows the synth's parameters in tabs for the oscillators, filter and amplifier, envelopes,
+LFOs, delay, modulation matrix, unison and arpeggiator, arpeggiator pattern and Global settings, for Layer A or
+Layer B.
+
+#shot("controls.png", [The Oscillators tab. The bar along the bottom holds the modulation sources.])
+
+The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B,
+and whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of
+that name that has them.
+
+== Choosing a sound
+
+Select a program on the synth as usual, and the page shows it. #ui[◀] and #ui[▶] do the same from the app: they
+select the previous or next program, through all eight banks and round again. Clicking the sound's name goes to
+the patch lists, with its slot selected.
+
+The synth sends the sound but can't be asked which program it is on. After connecting, the app therefore looks
+for the sound among the programs, starting with the slot it was last seen in, and shows that slot. A sound that
+was changed without being stored and has moved since is found by its names, which takes longer; one stored in no
+slot isn't found. Until the synth has said which program it is on, the arrows step from the last one the app saw.
+
+== Knobs and values
+
+Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways
+to 0. To type a value, click the number under a knob, type it and press #key("Enter"); #key("Esc") leaves it as
+it was. Each change is sent to the sound being edited on the synth as you make it.
+
+#ui[Undo] and #ui[Redo] above the page (#key("Ctrl", "Z") and #key("Ctrl", "Shift", "Z")) take back and repeat
+changes made on the page: knobs, lists, assignments and the arpeggiator pattern, one drag or action at a time.
+Selecting another program starts afresh. They don't undo a sound saved to a slot.
+
+The page shows the values read from the synth when it is opened and when a program is selected. The synth doesn't
+report every change, such as loading a basic patch or one made in its menus, so the page also reads the sound
+every two seconds; #ui[Read again] reads it at once, with the Global settings.
+
+When another sound is selected, the knobs move to its values. To have them jump instead, turn off
+#ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
+
+== Saving a sound
+
+Nothing is stored until you save it: selecting a program on the synth undoes the changes. #ui[Save to slot…]
+stores the sound being edited in a User slot, under a name you can change. It starts at the slot selected on the
+synth, when that is a User slot, and shows what the slot holds before #ui[Save] can be used. As with other
+writes, the slot's contents are backed up first, the sound is read back and checked, and #ui[Undo] restores the
+slot. #ui[Write] on the synth keeps the sound too.
+
+== Unsaved changes <unsaved>
+
+Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶] or by auditioning, it asks.
+#ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
+#ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
+Changes made before it connected don't: the synth alters some stored sounds as it loads them, so the app can't
+tell those from edits.
+
+The app can't ask before a program is selected on the synth itself. Instead it keeps a copy of a sound that is
+replaced with unsaved changes, and a window explains what happened.
+
+#shot("recovered.png", [Another program was selected on the synth with changes not saved.], width: 80%)
+
+#ui[Bring it back] selects the slot the sound came from on the synth again and loads the copy into the edit
+buffer, so it is as you left it; nothing is stored until you use #ui[Save to slot…]. If the slot isn't known, or
+*MIDI Program Change* is off, only the copy is loaded. #ui[Dismiss] closes the window. Should another sound be
+replaced with unsaved changes while it is open, it is offered after the first. After
+#ui[Continue without saving], where you have already chosen, the app only says so at the bottom of the window.
+
+The last 10 copies are also kept as `.syx` files in _Recovered sounds_ in the backup folder, which can be opened
+in the _File_ pane. A copy needs the app to be running and connected while you edit. The last change before
+switching programs can be missed if the synth doesn't report it, such as some made in its menus.
+
+== Modulation <modulation>
+
+A knob with a thin track around it can be modulated. There are two ways to assign a source to it:
+
+- drag a source from the bar along the bottom onto the knob; the knobs that can take it light up, and holding
+  the source over a tab opens that tab;
+- or right-click the knob and pick a source, such as LFO 1 or Velocity.
+
+The app takes a free slot of the mod matrix for it. Then drag the ring around the knob up or down to set the
+amount, or hold #key("Ctrl") and drag the knob itself; the amount can also be typed in the right-click menu. The
+ring starts at the top: clockwise is more, anticlockwise less than none, and a double click on the ring takes it
+back to none. The knob itself is turned as before.
+
+The ring also shows what was assigned on the synth, on the #ui[Mod matrix] tab, or as an LFO's or envelope's own
+destination. When several sources modulate a knob, dots below it show the others; right-click to choose which one
+the ring sets, or to remove one. _Slots_ in the source bar counts the mod matrix slots in use on the layer shown.
+With all 16 in use, no new source can be added. Shared destinations, such as _Osc All Shape Mod_, have no knob of
+their own to drop on; choose them in a knob's right-click menu.
+
+*Cables.* Pointing at a source or a knob draws cables between it and what it is connected with, or to the tab
+where that is, and rings them. Each source has its own colour, used for its rings and cables, and the number
+beside its name says how many things it modulates. Clicking a source keeps its cables and has the rings show and
+set that source's amounts; click it again to let go. #ui[Cables], at the end of the bar, also draws all the
+others, faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them all thicker). Thinner cables go
+through a shared destination. Cables pass behind an LFO's or envelope's settings above the bar, and the
+#ui[Mod matrix] and #ui[Arp pattern] tabs show none.
+
+Click a cable to keep it lit and have the ring of its knob set it. Then press #key("Delete") or
+#key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it. A disabled
+modulation has its amount at none until it is enabled, which gives the amount back; its cable is dotted. It can
+also be done from the knob's right-click menu. The synth itself only has the amount at none, so a sound saved to
+a slot keeps it that way, and the amount to give back is forgotten when another program is selected or the app
+is closed.
+
+== Envelopes and LFOs
+
+Clicking an LFO or envelope in the source bar slides its settings open just above the bar, so that they can be
+changed without leaving the tab; close them with the × or by clicking the source again. Its panel is outlined in
+its colour.
+
+#shot("envelope.png", [The low-pass envelope, opened from the source bar.])
+
+An envelope is drawn there and on the #ui[Envelopes] tab. Drag its points to set it: sideways for the delay,
+attack, decay and release, and the point where the decay ends also up and down for the sustain. Hold
+#key("Shift") for fine steps. The picture compares the settings; it doesn't show times in seconds.
+
+== Arpeggiator pattern <arp-pattern>
+
+The #ui[Arp pattern] tab shows the notes the synth plays when the arpeggiator's #ui[Lock] is on, one pattern of
+up to 32 steps for each layer.
+
+#shot("arp.png", [A 16-step pattern: notes, velocities and rests.])
+
+- Click or drag in the roll to set the steps' notes. #ui[Higher] and #ui[Lower] move the view by an octave.
+- Drag across the bars below it to set velocities.
+- Click a square in the #ui[Rest] row to make a step a rest, or a note again.
+- #ui[+] and #ui[−] add and remove steps at the end; right-click a step in the roll to insert or delete one
+  there. A pattern keeps at least one step.
+
+Adding or removing steps sends the whole sound back to the synth, since the number of steps can't be sent on its
+own.
+
+== Zen mode
+
+#ui[View → Zen mode] (#key("F11")) shows the Controls page alone on the whole screen, without the menu bar and
+the status bar, for undisturbed editing. The keyboard panel stays if it is shown. The connection light and
+#ui[×], which leaves it, are on the row with #ui[Save to slot…]. Errors, and the progress of a write, still
+appear at the bottom. #key("F11") or going to the patch lists also leaves it.
+
+== Global settings <globals>
+
+The #ui[Global] tab shows the synth's own settings, such as tuning, MIDI channel and pedal functions. A change
+takes effect at once and stays, whichever sound is selected. The greyed settings could stop the app and the synth
+from hearing each other, so change those on the synth.
+
+#warning[
+  The changes replace the sound currently being edited. Save any unsaved edits on the synth first.
+]
+
+= Playing the synth <playing>
+
+== The keyboard panel <keyboard-panel>
+
+#ui[Keyboard] in the menu bar, #ui[View → Keyboard] or #key("Ctrl", "K") shows a keyboard above the status bar,
+on both pages, and closes it again. The double arrow on the panel folds the keys down to leave its top row, with
+the MIDI keyboard's symbol and #ui[Hold], and the same arrow brings them back.
+
+#shot("keyboard.png", [The keyboard panel below the Controls page.])
+
+- Click a key, or drag across them. The keys start at C0 each time the app is started; #ui[Octave] #ui[−] and
+  #ui[+] move them.
+- The computer's keys #key("A") to #key("P") also play, laid out as on a piano, with the black keys in the row
+  above the white. #key("Z") and #key("X") go down and up an octave, #key("C") and #key("V") change the velocity.
+  While the keys are out, these play instead of their other shortcuts. Which key plays which letter, and where
+  each C is, shows while the pointer is over the keys.
+- #ui[PW] bends the pitch and springs back when let go. #ui[MW] is the mod wheel, which stays where it is left.
+  Both follow a keyboard passed through.
+- #ui[Hold] keeps notes sounding after their keys are let go, until it is turned off again. It carries on when
+  the panel is folded or closed; closed, the button in the menu bar reads #ui[Keyboard (Hold)]. It is the app's
+  own: it is separate from the synth's Hold button, and doesn't hold notes played on the synth's keys.
+
+Nothing is stored by playing.
+
+== A MIDI keyboard through the computer
+
+The MIDI plug beside #ui[Keyboard] on the panel chooses a keyboard or controller plugged into the computer, to
+pass through to the synth. It is green while one plays through, grey when none is chosen and red when the one
+chosen is missing or can't be opened. What it plays goes to the synth on the synth's MIDI channel: notes,
+pressure (aftertouch), pitch bend and controllers such as the mod wheel and sustain pedal. It stays on while the
+panel is folded or closed, and picks the keyboard up again when it is plugged back in. SysEx, program changes,
+bank selection, NRPN and clock from it are not passed on, so it can't change what the synth has stored or
+selected.
+
+== Audition <audition>
+
+Double-click a patch, press #key("Space"), or select one and click #ui[Audition], to load it into the synth's
+*edit buffer*. The app then plays middle C (C3) for one second so you hear the patch straight away, and you can
+keep playing it from the keyboard. Nothing is stored: selecting a program on the synth loads its stored version
+again. The menu bar shows the name of the patch last auditioned, e.g. #ui[▶ Velvet Sweep].
+
+To step through a bank by ear, turn on #ui[Audition each patch as you move with the arrow keys] in
+#ui[File → Preferences…]: every #key("↑") or #key("↓") then loads and plays the next patch.
+
+#ui[File → Preferences…] (#key("Ctrl", ",")) also sets the note, its length (0.25–4 s) and the MIDI channel, or turns
+the note off. The channel is normally *automatic*: the app asks the synth which channel it receives on, and uses
+channel 1 when it is set to All. The note stops early when you audition another patch, or when the app reads
+from or writes to the synth.
+
+#warning[
+  Auditioning replaces the sound currently being edited on the synth. The app asks first if that sound has changes
+  that aren't saved (@unsaved). To keep an auditioned sound, press #ui[Write] on the synth and choose a slot.
+]
+
+= The patch lists <patches>
+
+#ui[Patches] (#key("Ctrl", "1")) shows two lists side by side. Opening or adding a file, or starting a new list,
+brings them up too.
+
+#shot("patches.png", [The synth's programs on the left, a list of patches on the right.])
+
 - *Prophet 12 pane (left):* the programs on the synth, one bank at a time. Tabs #raw("U1")–#raw("U4") are the
-  User banks; #raw("F1")–#raw("F4") (in dimmer italics, a little apart) are the read-only Factory banks. The small number on a tab is
-  how many of its 99 slots have been read. Slots not read yet show “—”.
-- *File pane (right):* a list of patches, usually an opened `.syx` file. You can also build and edit lists
-  here without a synth; see @file-lists.
-- *Status bar:* what just happened, or the progress of a running operation.
+  User banks; #raw("F1")–#raw("F4") (in dimmer italics, a little apart) are the read-only Factory banks. The
+  small number on a tab is how many of its 99 slots have been read. Slots not read yet show “—”.
+- *File pane (right):* a list of patches, usually an opened `.syx` file. You can also build and edit lists here
+  without a synth; see @file-lists.
 
-Drag the gap between the panes to make one wider; double-click it for equal widths. The app remembers the
-width.
-
-Point at a button or knob to see what it does; if it is greyed out, this also says why. This help can be turned
-off under #ui[Help] in #ui[File → Preferences…].
+Drag the gap between the panes to make one wider; double-click it for equal widths.
 
 == Slots
 
@@ -370,6 +540,62 @@ how the list is shown: #ui[Save] still saves a file in its own order. Selected p
 shown when you write them to consecutive slots (by dragging or with #ui[Write to synth…]) or use
 #ui[Save selected…]. While a list is sorted, patches can't be dropped
 onto it, except onto a Layer B cell, because the slots they would fill aren't in order on screen.
+
+== Searching
+
+Type in the search box above either list, or press #key("Ctrl", "F") to jump to the box of the pane you used last.
+#key("Esc") clears it.
+
+- Upper and lower case don't matter. Several words must *all* match, in any order: `bof pad` finds
+  “BOF COOL PAD”.
+- The slot counts too: `u2 pad` finds pads in bank U2.
+- In the Prophet 12 pane the search covers *every bank that has been read*, not just the open tab. Each tab
+  shows its number of matches; click a tab to clear the search and open that bank. Use
+  #ui[Read all User banks] first to search everything.
+- `#pad` finds patches tagged Pad (see the next section). Tags and words can be combined: `#pad warm`.
+- The #ui[★] button next to the search box shows only favourites; it works together with the search.
+- `is:dup` shows patches that are in the pane more than once (@duplicates). `is:same`, `is:differs` and
+  `is:missing` filter by how the synth and the File pane compare (@compare).
+- Matching letters are highlighted.
+
+#note[
+  Patches hidden by a search are never acted on, even if they were selected before. While searching, patches
+  can't be dropped onto the Prophet 12 list, because the slots they would fill might be hidden. Dropping onto a
+  Layer B cell still works.
+]
+
+== Tags and favourites <tags>
+
+Tags and favourites help you find patches again. They are kept by the app on your computer; nothing is stored
+on the synth or changed in your `.syx` files.
+
+- *Favourites:* click the #ui[☆] next to a patch, or select patches and press #key("F"). Press it again to
+  remove the mark. The #ui[★] button next to the search box shows only favourites.
+- *Tags:* select one or more patches and press #key("T"), or right-click → #ui[Tags…]. Type a tag and press
+  #key("Enter"), or click a suggestion; #key("Enter") in the empty field saves. Spaces in a tag become
+  hyphens, so `warm pad` is stored as `warm-pad`. With several patches selected, tags that only some of them
+  have are shown dashed with a count; #ui[+] gives all of them the tag.
+- Tags appear after the name. Click one to show all patches with that tag, or search for it with `#tag`.
+
+Tags and favourites belong to the *sound*, not to the slot or the name. They stay with a patch when it's
+swapped, moved, written to another slot, renamed, given a new Layer B, saved to a file or restored from a backup,
+and they show up on the
+same patch in any `.syx` file. Patches that sound exactly the same share them, so tagging one unedited
+“Basic Program” tags them all.
+
+Editing a patch on the synth changes its sound. When the app reads that slot again (#key("R"), or reading the
+bank), it sees that the slot changed since it last read it and gives the new version the old one's tags and
+favourite mark; the old version keeps them too, for your backups. This works for slots read since the app was
+started; a change made while the app was closed gives an untagged patch.
+
+== Following the synth <follow>
+
+While connected, the *Prophet 12* pane follows the program selected on the synth: with #key("Pgm Up") and
+#key("Pgm Down"), a bank button or the number keys, the app opens that bank and selects the slot, read or not.
+It works from the synth to the app; selecting a patch in the app doesn't change the program on the synth. While a
+search is on, the list stays as it is, and the slot is selected if it is among the results.
+
+The synth sends this only when *MIDI Program Change* is on in its Global settings.
 
 = Backing up
 
@@ -459,6 +685,110 @@ until you click #ui[Write].
   + Click #ui[Write]. The status bar confirms that the patch was written and verified.
 ]
 
+== Rearranging patches on the synth <rearrange>
+
+Drag a patch in the Prophet 12 pane onto another slot, and the app asks how to rearrange them:
+
+- *Swap*: the two patches trade places. #raw("U1:04") goes to #raw("U4:50") and #raw("U4:50") goes to
+  #raw("U1:04"). Several selected patches swap with the same number of consecutive slots from where you drop
+  them, pair by pair; the two groups must not overlap.
+- *Move and shift*: the patch goes to the slot you drop it on, and the patches in between move up or down one
+  place to close the gap, as in a list. Several selected patches are gathered at the drop slot in slot order.
+  The four User banks count as one long row of slots, so a patch moved from #raw("U1:99") to #raw("U2:01")
+  pushes #raw("U2:01") back into #raw("U1:99"). Nothing is lost: the patches only change places.
+
+The dialog lists what goes where and how long it takes. The app remembers your choice for the next drop. Either
+way it reads the slots that change, keeps them as a restore point, writes the patches and checks the result.
+#ui[Undo] (#key("Ctrl", "Z")) puts everything back. A long move rewrites many slots: moving a patch from
+#raw("U1:01") to #raw("U4:99") rewrites all 396, which takes a couple of minutes.
+
+To drop in another bank, hold the dragged patch over the bank's tab for a moment; the tab opens.
+
+To *copy* instead, hold #key("Ctrl") while dropping: the patch is written to the new slot and stays where it was.
+Patches from the Factory banks are always copied, since those banks can't be changed.
+
+#example[moving a pad to the top of a bank][
+  + Read bank U1.
+  + Drag #raw("U1:37") onto #raw("U1:01"), choose #ui[Move and shift] and click #ui[Move].
+  + The pad is now at #raw("U1:01"), and the patches that were at #raw("U1:01")–#raw("U1:36") are one place
+    further down, at #raw("U1:02")–#raw("U1:37").
+]
+
+== Rename
+
+Select one or more patches and click #ui[Rename…], press #key("F2"), or right-click and choose #ui[Rename…].
+Each patch gets an editable name field. A name needs at least one character, and can be up to 20: letters (upper and lower case),
+digits, spaces and most punctuation. The synth can't show #raw("* / : < > ? \\ | ~"), so those are refused and the
+field turns red.
+
+- In the *Prophet 12* pane, renaming stores the new name on the synth. Each slot is *read again first* and only
+  its 20 name characters change, so edits you've made on the synth since reading it are kept. Factory patches
+  can't be renamed; copy them to a User slot first.
+- In the *File* pane, renaming changes the list in the app only. Save the patches or write them to the synth to
+  keep the new names.
+
+== Cleanify names
+
+Names typed on the synth are often in capitals. Select patches, right-click and choose
+#ui[Cleanify names…]. The app suggests tidier names and shows them in the same dialog, where you can change
+any of them before confirming. Names that wouldn't change aren't listed.
+
+#table(
+  columns: (1fr, 1fr, 2fr),
+  inset: 6pt,
+  stroke: 0.5pt + nord4,
+  table.header([*Before*], [*Suggested*], [*Why*]),
+  [`BOF COOL PAD`], [`Bof Cool Pad`], [Each word in capitals gets one capital letter.],
+  [`DISTPAD`], [`DistPad`], [Run-together sound words are split.],
+  [`WARMSTRINGS`], [`WarmStrings`], [Plurals are recognised.],
+  [`LFO MADNESS`], [`LFO Madness`], [Known abbreviations (FM, LFO, PWM, EP…) stay in capitals.],
+  [`SUBBASS-DIST`], [`SubBass-Dist`], [Punctuation and digits are kept.],
+  [`Kepler`], [`Kepler`], [Words with lowercase letters are left alone.],
+  [`BOFJUPITER`], [`Bofjupiter`], [Unknown words can't be split; edit the suggestion.],
+)
+
+Splitting uses a built-in list of about 100 sound words (pad, lead, bass, string, dist, warm…). Anything else
+is just given a capital letter, so check the suggestions before confirming.
+
+== Layer B <layer-b>
+
+Each Prophet 12 program has two layers, A and B. Layer B is heard when #ui[Split A | B] (B plays above the split
+point) or #ui[Stack A + B] (both play together) is on; otherwise #ui[Edit Layer B] on the synth plays it.
+
+*To put any patch into Layer B of a program*, drag it onto the #ui[Layer B] column of that program's row in the
+Prophet 12 pane. Only the Layer B cell is outlined while you hover over it. The dragged patch's Layer A sound and
+name become the program's Layer B; Layer A stays exactly as it is on the synth.
+
+This is the synth's #ui[Layers → Copy A -> B], but with the sound taken from any patch. Dropping a patch onto
+its *own* Layer B does exactly what Copy A -> B does.
+
+#example[a layered pad][
+  + Read bank #raw("U1") and open a file with a string patch in the File pane.
+  + Drag the string patch onto the #ui[Layer B] cell of your pad, e.g. #raw("U1:20").
+  + Confirm. The pad keeps its sound in Layer A and gets the strings in Layer B.
+  + On the synth, select #raw("U1:20") and press #ui[Stack A + B] to hear both at once.
+]
+
+#note[
+  Dropping a patch on the *rest* of a row writes the whole patch to that slot instead. Watch which part of the
+  row is outlined before you let go.
+]
+
+== Initializing slots
+
+Right-click one or more User slots and choose #ui[Initialize…] to replace them with the synth's Basic Patch,
+named *Init Patch*: a clean starting point for a new sound.
+
+The first time, the app needs a copy of the Basic Patch, and the dialog explains how:
+
++ On the synth, press #ui[Global] and go to *23 Basic Patch*.
++ Press #ui[Write Now] (soft key 1). This loads the Basic Patch into the edit buffer, replacing any unsaved
+  edits; nothing is stored.
++ Click #ui[Capture template] in the app.
+
+After that the template is remembered, and #ui[Initialize…] goes straight to the confirmation.
+#ui[Recapture template…] in the same dialog reads it again.
+
 = Editing patch lists <file-lists>
 
 The File pane is also an editor for `.syx` files. It works without a synth, and nothing in it touches the synth
@@ -504,191 +834,6 @@ full comparison; until then, missing patches show as “not in the banks read”
 
 A #raw("×2") (or #raw("×3"), …) after a name means the same sound is in that pane more than once. Its tooltip
 says where. Search `is:dup` to list them all.
-
-== Rearranging patches on the synth <rearrange>
-
-Drag a patch in the Prophet 12 pane onto another slot, and the app asks how to rearrange them:
-
-- *Swap*: the two patches trade places. #raw("U1:04") goes to #raw("U4:50") and #raw("U4:50") goes to
-  #raw("U1:04"). Several selected patches swap with the same number of consecutive slots from where you drop
-  them, pair by pair; the two groups must not overlap.
-- *Move and shift*: the patch goes to the slot you drop it on, and the patches in between move up or down one
-  place to close the gap, as in a list. Several selected patches are gathered at the drop slot in slot order.
-  The four User banks count as one long row of slots, so a patch moved from #raw("U1:99") to #raw("U2:01")
-  pushes #raw("U2:01") back into #raw("U1:99"). Nothing is lost: the patches only change places.
-
-The dialog lists what goes where and how long it takes. The app remembers your choice for the next drop. Either
-way it reads the slots that change, keeps them as a restore point, writes the patches and checks the result.
-#ui[Undo] (#key("Ctrl", "Z")) puts everything back. A long move rewrites many slots: moving a patch from
-#raw("U1:01") to #raw("U4:99") rewrites all 396, which takes a couple of minutes.
-
-To drop in another bank, hold the dragged patch over the bank's tab for a moment; the tab opens.
-
-To *copy* instead, hold #key("Ctrl") while dropping: the patch is written to the new slot and stays where it was.
-Patches from the Factory banks are always copied, since those banks can't be changed.
-
-#example[moving a pad to the top of a bank][
-  + Read bank U1.
-  + Drag #raw("U1:37") onto #raw("U1:01"), choose #ui[Move and shift] and click #ui[Move].
-  + The pad is now at #raw("U1:01"), and the patches that were at #raw("U1:01")–#raw("U1:36") are one place
-    further down, at #raw("U1:02")–#raw("U1:37").
-]
-
-== Following the synth <follow>
-
-While connected, the *Prophet 12* pane follows the program selected on the synth: with #key("Pgm Up") and
-#key("Pgm Down"), a bank button or the number keys, the app opens that bank and selects the slot, read or not.
-It works from the synth to the app; selecting a patch in the app doesn't change the program on the synth. While a
-search is on, the list stays as it is, and the slot is selected if it is among the results.
-
-The synth sends this only when *MIDI Program Change* is on in its Global settings.
-
-== Audition <audition>
-
-Double-click a patch, press #key("Space"), or select one and click #ui[Audition], to load it into the synth's
-*edit buffer*. The app then plays middle C (C3) for one second so you hear the patch straight away, and you can
-keep playing it from the keyboard. Nothing is stored: selecting a program on the synth loads its stored version
-again. The menu bar shows the name of the patch last auditioned, e.g. #ui[▶ Velvet Sweep].
-
-To step through a bank by ear, turn on #ui[Audition each patch as you move with the arrow keys] in
-#ui[File → Preferences…]: every #key("↑") or #key("↓") then loads and plays the next patch.
-
-Preferences has its sections listed on the left: #ui[Audition], #ui[Controls], #ui[Appearance] (@appearance) and #ui[Help].
-It opens at the one shown last.
-
-#ui[File → Preferences…] (#key("Ctrl", ",")) also sets the note, its length (0.25–4 s) and the MIDI channel, or turns
-the note off. The channel is normally *automatic*: the app asks the synth which channel it receives on, and uses
-channel 1 when it is set to All. The note stops early when you audition another patch, or when the app reads
-from or writes to the synth.
-
-#warning[
-  Auditioning replaces the sound currently being edited on the synth. The app asks first if that sound has changes
-  that aren't saved (@controls). To keep an auditioned sound, press #ui[Write] on the synth and choose a slot.
-]
-
-= Renaming
-
-== Rename
-
-Select one or more patches and click #ui[Rename…], press #key("F2"), or right-click and choose #ui[Rename…].
-Each patch gets an editable name field. A name needs at least one character, and can be up to 20: letters (upper and lower case),
-digits, spaces and most punctuation. The synth can't show #raw("* / : < > ? \\ | ~"), so those are refused and the
-field turns red.
-
-- In the *Prophet 12* pane, renaming stores the new name on the synth. Each slot is *read again first* and only
-  its 20 name characters change, so edits you've made on the synth since reading it are kept. Factory patches
-  can't be renamed; copy them to a User slot first.
-- In the *File* pane, renaming changes the list in the app only. Save the patches or write them to the synth to
-  keep the new names.
-
-== Cleanify names
-
-Names typed on the synth are often in capitals. Select patches, right-click and choose
-#ui[Cleanify names…]. The app suggests tidier names and shows them in the same dialog, where you can change
-any of them before confirming. Names that wouldn't change aren't listed.
-
-#table(
-  columns: (1fr, 1fr, 2fr),
-  inset: 6pt,
-  stroke: 0.5pt + nord4,
-  table.header([*Before*], [*Suggested*], [*Why*]),
-  [`BOF COOL PAD`], [`Bof Cool Pad`], [Each word in capitals gets one capital letter.],
-  [`DISTPAD`], [`DistPad`], [Run-together sound words are split.],
-  [`WARMSTRINGS`], [`WarmStrings`], [Plurals are recognised.],
-  [`LFO MADNESS`], [`LFO Madness`], [Known abbreviations (FM, LFO, PWM, EP…) stay in capitals.],
-  [`SUBBASS-DIST`], [`SubBass-Dist`], [Punctuation and digits are kept.],
-  [`Kepler`], [`Kepler`], [Words with lowercase letters are left alone.],
-  [`BOFJUPITER`], [`Bofjupiter`], [Unknown words can't be split; edit the suggestion.],
-)
-
-Splitting uses a built-in list of about 100 sound words (pad, lead, bass, string, dist, warm…). Anything else
-is just given a capital letter, so check the suggestions before confirming.
-
-= Layer B <layer-b>
-
-Each Prophet 12 program has two layers, A and B. Layer B is heard when #ui[Split A | B] (B plays above the split
-point) or #ui[Stack A + B] (both play together) is on; otherwise #ui[Edit Layer B] on the synth plays it.
-
-*To put any patch into Layer B of a program*, drag it onto the #ui[Layer B] column of that program's row in the
-Prophet 12 pane. Only the Layer B cell is outlined while you hover over it. The dragged patch's Layer A sound and
-name become the program's Layer B; Layer A stays exactly as it is on the synth.
-
-This is the synth's #ui[Layers → Copy A -> B], but with the sound taken from any patch. Dropping a patch onto
-its *own* Layer B does exactly what Copy A -> B does.
-
-#example[a layered pad][
-  + Read bank #raw("U1") and open a file with a string patch in the File pane.
-  + Drag the string patch onto the #ui[Layer B] cell of your pad, e.g. #raw("U1:20").
-  + Confirm. The pad keeps its sound in Layer A and gets the strings in Layer B.
-  + On the synth, select #raw("U1:20") and press #ui[Stack A + B] to hear both at once.
-]
-
-#note[
-  Dropping a patch on the *rest* of a row writes the whole patch to that slot instead. Watch which part of the
-  row is outlined before you let go.
-]
-
-= Initializing slots
-
-Right-click one or more User slots and choose #ui[Initialize…] to replace them with the synth's Basic Patch,
-named *Init Patch*: a clean starting point for a new sound.
-
-The first time, the app needs a copy of the Basic Patch, and the dialog explains how:
-
-+ On the synth, press #ui[Global] and go to *23 Basic Patch*.
-+ Press #ui[Write Now] (soft key 1). This loads the Basic Patch into the edit buffer, replacing any unsaved
-  edits; nothing is stored.
-+ Click #ui[Capture template] in the app.
-
-After that the template is remembered, and #ui[Initialize…] goes straight to the confirmation.
-#ui[Recapture template…] in the same dialog reads it again.
-
-= Searching
-
-Type in the search box above either list, or press #key("Ctrl", "F") to jump to the box of the pane you used last.
-#key("Esc") clears it.
-
-- Upper and lower case don't matter. Several words must *all* match, in any order: `bof pad` finds
-  “BOF COOL PAD”.
-- The slot counts too: `u2 pad` finds pads in bank U2.
-- In the Prophet 12 pane the search covers *every bank that has been read*, not just the open tab. Each tab
-  shows its number of matches; click a tab to clear the search and open that bank. Use
-  #ui[Read all User banks] first to search everything.
-- `#pad` finds patches tagged Pad (see the next section). Tags and words can be combined: `#pad warm`.
-- The #ui[★] button next to the search box shows only favourites; it works together with the search.
-- `is:dup` shows patches that are in the pane more than once (@duplicates). `is:same`, `is:differs` and
-  `is:missing` filter by how the synth and the File pane compare (@compare).
-- Matching letters are highlighted.
-
-#note[
-  Patches hidden by a search are never acted on, even if they were selected before. While searching, patches
-  can't be dropped onto the Prophet 12 list, because the slots they would fill might be hidden. Dropping onto a
-  Layer B cell still works.
-]
-
-= Tags and favourites <tags>
-
-Tags and favourites help you find patches again. They are kept by the app on your computer; nothing is stored
-on the synth or changed in your `.syx` files.
-
-- *Favourites:* click the #ui[☆] next to a patch, or select patches and press #key("F"). Press it again to
-  remove the mark. The #ui[★] button next to the search box shows only favourites.
-- *Tags:* select one or more patches and press #key("T"), or right-click → #ui[Tags…]. Type a tag and press
-  #key("Enter"), or click a suggestion; #key("Enter") in the empty field saves. Spaces in a tag become
-  hyphens, so `warm pad` is stored as `warm-pad`. With several patches selected, tags that only some of them
-  have are shown dashed with a count; #ui[+] gives all of them the tag.
-- Tags appear after the name. Click one to show all patches with that tag, or search for it with `#tag`.
-
-Tags and favourites belong to the *sound*, not to the slot or the name. They stay with a patch when it's
-swapped, moved, written to another slot, renamed, given a new Layer B, saved to a file or restored from a backup,
-and they show up on the
-same patch in any `.syx` file. Patches that sound exactly the same share them, so tagging one unedited
-“Basic Program” tags them all.
-
-Editing a patch on the synth changes its sound. When the app reads that slot again (#key("R"), or reading the
-bank), it sees that the slot changed since it last read it and gives the new version the old one's tags and
-favourite mark; the old version keeps them too, for your backups. This works for slots read since the app was
-started; a change made while the app was closed gives an untagged patch.
 
 = Safety and backups <safety>
 
@@ -738,6 +883,9 @@ A restore point marked #emph[Damaged] is a file that can only partly be read, so
 ]
 
 = Settings
+
+#ui[File → Preferences…] (#key("Ctrl", ",")) has its sections listed on the left: #ui[Audition] (@audition), #ui[Controls],
+#ui[Appearance] and #ui[Help]. It opens at the one shown last.
 
 == Zoom, font and theme <appearance>
 
@@ -819,6 +967,8 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   inset: 6pt,
   stroke: 0.5pt + nord4,
   table.header([*Keys*], [*Action*]),
+  [#key("Ctrl", "1") #key("Ctrl", "2")], [The patch lists, or the Controls page],
+  [#key("Ctrl", "Shift", "Z")], [Controls page: redo],
   [#key("Ctrl", "N")], [New, empty list in the File pane],
   [#key("Ctrl", "O")], [Open a `.syx` file],
   [#key("Ctrl", "S")], [Save the File pane's list],
@@ -874,166 +1024,16 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
 / Layer B can't be heard: Turn on #ui[Split A | B] or #ui[Stack A + B] on the synth, or press #ui[Edit Layer B]
   to play Layer B alone.
 
-= Controls <controls>
+/ Changes on the Controls page aren't heard: *MIDI Param Receive* must be NRPN in the synth's Global settings.
 
-#ui[Controls] in the menu bar (#key("Ctrl", "2")) shows the synth's parameters, in tabs for the oscillators, filter
-and amplifier, envelopes, LFOs, delay, modulation matrix, and unison and arpeggiator, for Layer A or Layer B.
-#ui[Patches] (#key("Ctrl", "1")) goes to the patch lists. The app opens on the Controls page; opening or adding a
-file, or starting a new list, shows the lists.
+/ Knobs turned on the synth don't show: *MIDI Param Send* must be NRPN.
 
-#ui[View → Zen mode] (#key("F11")) shows this page alone on the whole screen, without the menu bar and the status
-bar, for undisturbed editing. The keyboard panel stays if it is shown. The connection light and #ui[×], which leaves it, are on the row with
-#ui[Save to slot…]. Errors, and the progress of a write, still appear at the bottom. #key("F11") or going to the
-patch lists also leaves it.
-
-The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B, and
-whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name
-that has them.
-
-The synth sends the sound but can't be asked which program it is on. After connecting, the app therefore looks for the
-sound among the programs, starting with the slot it was last seen in, shows that slot and selects it in the
-_Prophet 12_ pane. Nothing is added to the pane: it is filled by reading it on the Patches page. A sound that was
-changed without being stored and has moved since is found by its names, which takes longer; one stored in no slot
-isn't found. #ui[Read again] reads the sound and the Global settings again.
-
-#ui[◀] and #ui[▶] select the previous or next program on the synth, through all eight banks and round again. The
-synth can't be asked which program it is on, so until it has said, they step from the last one the app saw. As when
-selecting on the synth, changes that aren't saved to a slot are lost. *MIDI Program Change* must be on in the
-synth's Global settings. Clicking the sound's name goes to the patch lists, with its slot selected.
-
-Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways to 0.
-Each change is sent to the sound being edited on the synth as you make it. Nothing is stored until you save it:
-selecting a program on the synth undoes the changes.
-
-Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶] or by auditioning, it asks.
-#ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
-#ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
-Changes made before it connected don't: the synth alters some stored sounds as it loads them, so the app can't
-tell those from edits.
-
-The app can't ask before a program is selected on the synth itself. Instead it keeps a copy of a sound that is
-replaced with unsaved changes, in whichever way, and a window explains what happened. After #ui[Continue without
-saving], where you have already chosen, it only says so at the bottom of the window. #ui[Bring it back] selects the slot the sound came from on the synth again and loads the copy into the edit buffer,
-so it is as you left it; nothing is stored until you use #ui[Save to slot…]. If the slot isn't known, or
-*MIDI Program Change* is off, only the copy is loaded. #ui[Dismiss] or #key("Esc")
-closes the window or message. The synth is followed while the window is open; should another sound be replaced with
-unsaved changes meanwhile, it is offered after the first. The last 10 copies are also kept as `.syx` files in _Recovered sounds_ in the backup folder, which can be
-opened in the _File_ pane. A copy needs the app to be running and connected while you edit. The last change before
-switching programs can be missed if the synth doesn't report it, such as some made in its menus.
-
-A knob with a thin track around it can be modulated. Right-click it and pick a source, such as LFO 1 or Velocity:
-the app takes a free slot of the mod matrix for it. Then drag the ring around the knob up or down to set the
-amount, or hold #key("Ctrl") and drag the knob itself. The amount can also be typed in the right-click menu. It starts at the top: clockwise is more, anticlockwise less than none, and a double-click on the ring
-takes it back to none. The knob itself is turned as before.
-
-The ring also shows what was assigned on the synth, or on the Mod matrix tab, or as an LFO's or envelope's own
-destination. When several sources modulate a knob, dots below it show the others; right-click to choose which one
-the ring sets, or to remove one. Some knobs can also be reached through a destination they share, such as
-_Osc All Shape Mod_, which the menu offers beside their own. _Slots_ in the bar along the bottom counts the mod
-matrix slots in use on the layer shown. With all 16 in use, no new source can be added: dropping one on a knob says
-so beside the knob. The ring shows the amount as set, not how far the sound will move.
-
-The bar along the bottom holds every source. Drag one onto a knob to assign it: the knobs that can take it light
-up, and holding the source over a tab opens that tab. Each source has its own colour, used for its rings, and the
-number beside its name says how many things it modulates on the layer shown. Click a source to have the rings show
-and set that source's amounts; click it again to let go. Clicking an LFO or envelope also shows its settings just
-above the bar, so that they can be changed without leaving the tab; close them with the × or by clicking the source
-again.
-
-An envelope is also drawn there, on the Envelopes tab too. Drag its points to set it: sideways for the delay,
-attack, decay and release, and the point where the decay ends also up and down for the sustain. Hold
-#key("Shift") for fine steps. The picture compares the settings; it doesn't show times in seconds.
-
-Shared destinations, such as _Osc All Shape Mod_, have no
-knob of their own to drop on; choose them in a knob's right-click menu.
-
-Pointing at a source or a knob draws cables between it and what it is connected with, or to the tab where that is,
-and rings them. Clicking a source keeps its cables. #ui[Cables], at the end of the bar, also draws all the others,
-faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them all thicker); click a cable to keep it lit and have the ring of its knob set it. Click away from it to let go, or press
-#key("Delete") or #key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it.
-Thinner cables go through a shared destination.
-The panel of the LFO or envelope clicked is outlined in its colour, above the bar or on its own tab, where the page also scrolls to it.
-Cables pass behind an LFO's or envelope's settings above the bar, only faintly seen across them, and the Mod matrix
-and Arp pattern tabs show none.
-
-A disabled modulation has its amount at none until it is enabled, which gives the amount back. Its cable is dotted,
-and dots on the knob's ring show where the amount returns to. It can also be done from the knob's right-click menu.
-The synth itself only has the amount at none, so a sound saved to a slot keeps it that way, and the amount to give
-back is forgotten when another program is selected or the app is closed.
-
-#ui[Undo] and #ui[Redo] above the page (#key("Ctrl", "Z") and #key("Ctrl", "Shift", "Z")) take back and repeat
-changes made on the page: knobs, lists, assignments and the arpeggiator pattern, one drag or action at a time.
-Selecting another program starts afresh. They don't undo a sound saved to a slot.
-
-To type a value, click the number under a knob, type it and press #key("Enter"). #key("Esc") leaves it as it was.
-
-When another sound is selected, the knobs move to its values. To have them jump instead, turn off
-#ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
-
-#ui[Save to slot…] stores the sound being edited in a User slot, under a name you can change. It starts at the slot
-selected on the synth, when that is a User slot, and shows what the slot holds before #ui[Save] can be used. As with other writes, the slot's contents are backed up first, the
-sound is read back and checked, and #ui[Undo] restores the slot.
-
-The page shows the values of the sound being edited, read from the synth when the page is opened and when a program
-is selected. The synth doesn't report every change, such as loading a basic patch or one made in its menus, so the
-page also reads the sound every two seconds. #ui[Read again] reads it at once, with the Global settings. When the
-whole sound has changed like this, #ui[Undo] starts afresh.
-
-In the synth's Global settings, *MIDI Param Receive* must be NRPN for the changes to take effect, and *MIDI Param
-Send* must be NRPN for knobs turned on the synth to show. The page says so when they aren't.
-
-== Arpeggiator pattern <arp-pattern>
-
-The #ui[Arp pattern] tab shows the notes the synth plays when the arpeggiator's #ui[Lock] is on, one pattern of up to
-32 steps for each layer.
-
-- Click or drag in the roll to set the steps' notes. #ui[Higher] and #ui[Lower] move the view by an octave.
-- Drag across the bars below it to set velocities.
-- Click a square in the #ui[Rest] row to make a step a rest, or a note again.
-- #ui[+] and #ui[−] add and remove steps at the end; right-click a step in the roll to insert or delete one there.
-  A pattern keeps at least one step.
-
-Adding or removing steps sends the whole sound back to the synth, since the number of steps can't be sent on its own.
-
-== The keyboard panel <keyboard-panel>
-
-#ui[Keyboard] in the menu bar, #ui[View → Keyboard] or #key("Ctrl", "K") shows a keyboard above the status bar, on
-both pages, and closes it again. The double arrow on the panel folds the keys down to leave its top row, with
-the MIDI keyboard's symbol and #ui[Hold], and the same arrow brings them back.
-
-- The keys start at C0 each time the app is started; #ui[Octave] #ui[−] and #ui[+] move them.
-- Click a key, or drag across them. The computer's keys #key("A") to #key("P") also play, laid out as on a piano,
-  with the black keys in the row above the white. #key("Z") and #key("X") go down and up an octave, #key("C") and
-  #key("V") change the velocity. While the keys are out, these play instead of their other shortcuts. Which key
-  plays which letter, and where each C is, shows while the pointer is over the keys.
-- #ui[PW] bends the pitch and springs back when let go. #ui[MW] is the mod wheel, which stays where it is left.
-  Both follow a keyboard passed through.
-- #ui[Hold] keeps notes sounding after their keys are let go, from the panel, the computer's keys or a keyboard
-  passed through, until it is turned off again. It carries on when the panel is folded or closed; closed, the
-  button in the menu bar reads #ui[Keyboard (Hold)]. It is the app's own: it is separate from the synth's Hold
-  button, and doesn't hold notes played on the synth's keys.
-- The MIDI plug beside #ui[Keyboard] chooses a MIDI keyboard or controller plugged into the computer to pass
-  through to the synth. It is green while one plays through, grey when none is chosen and red when the one chosen
-  is missing or can't be opened. What it plays goes to the synth on the synth's MIDI channel: notes, pressure, pitch bend and controllers such as the mod wheel and sustain pedal. It stays on
-  while the panel is folded or closed, and picks the keyboard up again when it is plugged back in. SysEx, program changes,
-  bank selection, NRPN and clock from it are not passed on, so it can't change what the synth has stored or
-  selected.
-
-Nothing is stored by playing.
-
-== Global settings <globals>
-
-The #ui[Global] tab shows the synth's own settings, such as tuning, MIDI channel and pedal functions. A change takes
-effect at once and stays, whichever sound is selected. The greyed settings could stop the app and the synth from
-hearing each other, so change those on the synth.
-
-#warning[
-  The changes replace the sound currently being edited. Save any unsaved edits on the synth first.
-]
+/ The app doesn't follow the program selected on the synth, or #ui[◀] and #ui[▶] do nothing: *MIDI Program Change*
+  must be on.
 
 = Command-line tool <cli>
 
-The Linux version also includes `p12`, a command-line version of the main functions, which is useful for
+The Linux `.deb` and Arch packages also include `p12`, a command-line version of the main functions, which is useful for
 scripts and scheduled backups. Run `p12 --help` for every option. It isn't part of the Windows version yet.
 
 ```sh
@@ -1086,7 +1086,7 @@ For the curious, and for anyone building on this work.
 
 P12 Studio is made by *Daniel Sandberg* (QutritLogic) and *Claude* (Opus 5.5), an AI model made by Anthropic.
 Contact: #link("mailto:qutritlogic@proton.me")[qutritlogic\@proton.me]. Website, with new versions:
-#link("https://qutrit.se/p12-librarian/")[qutrit.se/p12-librarian].
+#link("https://qutrit.se/p12-studio/")[qutrit.se/p12-studio].
 
 The *Prophet 12* was designed by *Dave Smith Instruments (DSI)*, founded by Dave Smith, and released in 2013. The
 company is now called Sequential:
@@ -1099,6 +1099,7 @@ professional work. The source code is on GitHub: #link("https://github.com/Qutri
 under #ui[Help → Licences].
 
 // The text comes from DISCLAIMER.md, the same file the app shows.
+
 = Disclaimer <disclaimer>
 
 #{

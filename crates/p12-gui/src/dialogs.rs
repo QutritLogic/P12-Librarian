@@ -782,7 +782,7 @@ fn qutrit_mark(ui: &mut Ui, p: &Palette, height: f32) {
 
 // ───────────────────────────── About and texts ─────────────────────────────
 
-const WEBSITE: &str = "https://qutrit.se/p12-librarian/";
+const WEBSITE: &str = "https://qutrit.se/p12-studio/";
 const PRODUCT_PAGE: &str = "https://sequential.com/product/prophet-12-keyboard/";
 const EMAIL: &str = "qutritlogic@proton.me";
 
