@@ -4,7 +4,7 @@
 //! MIDI calls block, so the UI runs every call that talks to the synth on a
 //! worker thread (see `App::run`); progress is shared through `progress`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fmt::Display;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -89,6 +89,8 @@ struct Reports {
     replaced: bool,
     /// The edit buffer, as read again by `poll_sound`.
     polled: Option<Program>,
+    /// Programs read from their slots by `read_slot`.
+    slots: Vec<Patch>,
     changes: Vec<nrpn::Change>,
 }
 
@@ -113,6 +115,9 @@ struct Outbox {
     patterns: [Option<arp::Pattern>; 2],
     /// A program to select on the synth.
     select: Option<Location>,
+    /// Slots to read, in the order asked. What is stored in them doesn't
+    /// depend on the sound being edited, so `clear` leaves them.
+    reads: VecDeque<Location>,
     /// A thread is sending them.
     sending: bool,
 }
@@ -122,6 +127,7 @@ enum Outgoing {
     Parameter(u16, u16),
     Pattern(Layer, arp::Pattern),
     Select(Location),
+    Read(Location),
 }
 
 impl Outbox {
@@ -144,8 +150,10 @@ impl Outbox {
                 return Some(Outgoing::Pattern(layer, pattern));
             }
         }
-        let (number, value) = self.queued.pop_first()?;
-        Some(Outgoing::Parameter(number, value))
+        if let Some((number, value)) = self.queued.pop_first() {
+            return Some(Outgoing::Parameter(number, value));
+        }
+        self.reads.pop_front().map(Outgoing::Read)
     }
 }
 
@@ -773,6 +781,23 @@ impl Backend {
         self.send_queued();
     }
 
+    /// Reads the program stored in a slot, for `take_slots`. Returns at once;
+    /// changes waiting to be sent go first.
+    pub fn read_slot(self: &Arc<Self>, location: Location) {
+        {
+            let mut outbox = lock(&self.outbox);
+            if !outbox.reads.contains(&location) {
+                outbox.reads.push_back(location);
+            }
+        }
+        self.send_queued();
+    }
+
+    /// The slots `read_slot` has read since this was last asked.
+    pub fn take_slots(&self) -> Vec<Patch> {
+        std::mem::take(&mut lock(&self.reports).slots)
+    }
+
     /// Starts the sending thread, unless it is running.
     fn send_queued(self: &Arc<Self>) {
         if std::mem::replace(&mut lock(&self.outbox).sending, true) {
@@ -813,6 +838,12 @@ impl Backend {
                             backend.ctx.request_repaint();
                         })
                     }
+                    Outgoing::Read(location) => synth.fetch_program(location).map(|program| {
+                        let mut library = lock(&backend.library);
+                        let patch = library.insert(Origin::Synth, Some(location), program);
+                        lock(&backend.reports).slots.push(patch);
+                        backend.ctx.request_repaint();
+                    }),
                     Outgoing::Pattern(layer, pattern) => {
                         synth.fetch_edit_buffer().and_then(|mut sound| {
                             // Another program selected meanwhile keeps its own pattern.
@@ -1558,6 +1589,20 @@ pub fn delete_restore_point(path: &str) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_selection_goes_first_and_reading_slots_last() {
+        let at = |slot: &str| slot.parse::<Location>().unwrap();
+        let mut outbox = Outbox::default();
+        outbox.reads.push_back(at("U1:02"));
+        outbox.queued.insert(20, 1);
+        outbox.select = Some(at("U1:03"));
+        assert!(matches!(outbox.next(), Some(Outgoing::Select(l)) if l == at("U1:03")));
+        // Another program takes over: the changes to the old sound go, the reading doesn't.
+        outbox.clear();
+        assert!(matches!(outbox.next(), Some(Outgoing::Read(l)) if l == at("U1:02")));
+        assert!(outbox.next().is_none());
+    }
     use p12_core::pack::PROGRAM_SIZE;
 
     fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
