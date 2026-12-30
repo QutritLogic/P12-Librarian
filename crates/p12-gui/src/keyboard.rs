@@ -399,12 +399,13 @@ fn is_black(note: u8) -> bool {
 }
 
 /// The keys from `from` that fit in `area`, the black ones last as they lie on
-/// the white.
+/// the white. Where the notes run out before the room does, they are centred.
 fn layout(from: u8, area: Rect) -> Vec<Drawn> {
     let count = (area.width() / KEY_WIDTH).floor().max(8.0);
     let width = area.width() / count;
     let (mut white, mut black) = (Vec::new(), Vec::new());
-    let mut x = area.left();
+    let notes = (from..=127).filter(|&note| !is_black(note)).count() as f32;
+    let mut x = area.left() + (count - notes).max(0.0) * width / 2.0;
     for note in from..=127 {
         if is_black(note) {
             let size = Vec2::new(width * 0.57, area.height() * 0.62);
@@ -428,7 +429,7 @@ fn layout(from: u8, area: Rect) -> Vec<Drawn> {
         }
     }
     // Not a black key hanging off the end.
-    black.retain(|key| key.rect.right() <= area.right());
+    black.retain(|key| key.rect.right() <= x.min(area.right()));
     white.append(&mut black);
     white
 }
@@ -580,13 +581,18 @@ fn keys(ui: &mut Ui, app: &mut App, p: &Palette) {
         ..CornerRadius::ZERO
     };
     let painter = ui.painter();
-    painter.rect_filled(space, 4.0, fade(BED));
+    let (black, white): (Vec<_>, Vec<_>) = drawn.iter().partition(|key| key.black);
+    let ends = white.first().zip(white.last());
+    let (left, right) = ends.map_or((area.left(), area.right()), |(first, last)| {
+        (first.rect.left(), last.rect.right())
+    });
+    let bed = Rect::from_x_y_ranges(left - 3.0..=right + 3.0, space.y_range());
+    painter.rect_filled(bed, 4.0, fade(BED));
     let rail = Rect::from_min_max(
-        Pos2::new(area.left(), area.bottom() + 3.0),
-        Pos2::new(area.right(), space.bottom() - 1.0),
+        Pos2::new(left, area.bottom() + 3.0),
+        Pos2::new(right, space.bottom() - 1.0),
     );
     painter.rect_filled(rail, 1.0, fade(RAIL));
-    let (black, white): (Vec<_>, Vec<_>) = drawn.iter().partition(|key| key.black);
     for key in &white {
         let sounding = held.contains(&key.note);
         let body = key.rect.shrink2(Vec2::new(0.6, 0.0));
@@ -700,6 +706,12 @@ mod tests {
         assert_eq!(note_at(&keys, Pos2::new(31.0, 50.0)), Some(62));
         assert!(keys.iter().all(|k| area.expand(0.1).contains_rect(k.rect)));
         // Near the top of the range only real notes are shown.
-        assert_eq!(layout(120, area).iter().map(|k| k.note).max(), Some(127));
+        let top = layout(120, area);
+        assert_eq!(top.iter().map(|k| k.note).max(), Some(127));
+        // Five white keys, with the room left over shared between the ends.
+        assert_eq!(
+            top.iter().map(|k| k.rect.left()).reduce(f32::min),
+            Some(75.0)
+        );
     }
 }
