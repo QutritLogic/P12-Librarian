@@ -41,16 +41,19 @@ jobs:
           targets: x86_64-apple-darwin, aarch64-apple-darwin
 
       - name: Disk image
-        run: packaging/macos/build.sh ../src
+        run: |
+          packaging/macos/build.sh ../src
+          # upload-artifact takes no path with '..' in it.
+          mkdir dmg && cp ../src/target/macos/*.dmg dmg/
 
       - uses: actions/upload-artifact@v4
         with:
           name: disk-image
-          path: ../src/target/macos/*.dmg
+          path: dmg/*.dmg
           if-no-files-found: error
 
       - name: Start it
-        run: packaging/macos/try.sh ../src/target/macos/*.dmg ../src "$RUNNER_TEMP/try"
+        run: packaging/macos/try.sh dmg/*.dmg ../src "$RUNNER_TEMP/try"
 
       - uses: actions/upload-artifact@v4
         if: always()
