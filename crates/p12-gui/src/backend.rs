@@ -4,7 +4,7 @@
 //! MIDI calls block, so the UI runs every call that talks to the synth on a
 //! worker thread (see `App::run`); progress is shared through `progress`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -109,9 +109,10 @@ struct Outbox {
     patterns: [Option<arp::Pattern>; 2],
     /// A program to select on the synth.
     select: Option<Location>,
-    /// Slots to read, in the order asked. What is stored in them doesn't
-    /// depend on the sound being edited, so `clear` leaves them.
-    reads: VecDeque<Location>,
+    /// A slot to read; only the latest asked for, so that going quickly through
+    /// programs leaves no queue behind. What is stored there doesn't depend on
+    /// the sound being edited, so `clear` leaves it.
+    read: Option<Location>,
     /// A thread is sending them.
     sending: bool,
 }
@@ -147,7 +148,7 @@ impl Outbox {
         if let Some((number, value)) = self.queued.pop_first() {
             return Some(Outgoing::Parameter(number, value));
         }
-        self.reads.pop_front().map(Outgoing::Read)
+        self.read.take().map(Outgoing::Read)
     }
 }
 
@@ -632,6 +633,8 @@ impl Backend {
         thread::spawn(move || {
             let generation = lock(&backend.reports).generation;
             let (sound, globals) = match lock(&backend.synth).as_mut() {
+                // Another program was selected while waiting, and is read in its turn.
+                Some(_) if lock(&backend.reports).generation != generation => return,
                 Some(synth) => (synth.fetch_edit_buffer().ok(), synth.fetch_globals().ok()),
                 None => (None, None),
             };
@@ -715,14 +718,10 @@ impl Backend {
     }
 
     /// Reads the program stored in a slot, for `take_slots`. Returns at once;
-    /// changes waiting to be sent go first.
+    /// changes waiting to be sent go first, and a slot not yet asked for gives
+    /// way to this one.
     pub fn read_slot(self: &Arc<Self>, location: Location) {
-        {
-            let mut outbox = lock(&self.outbox);
-            if !outbox.reads.contains(&location) {
-                outbox.reads.push_back(location);
-            }
-        }
+        lock(&self.outbox).read = Some(location);
         self.send_queued();
     }
 
@@ -1534,8 +1533,12 @@ mod tests {
     #[test]
     fn a_selection_goes_first_and_reading_slots_last() {
         let at = |slot: &str| slot.parse::<Location>().unwrap();
-        let mut outbox = Outbox::default();
-        outbox.reads.push_back(at("U1:02"));
+        let mut outbox = Outbox {
+            read: Some(at("U1:01")),
+            ..Default::default()
+        };
+        // A newer slot takes the place of one still waiting.
+        outbox.read = Some(at("U1:02"));
         outbox.queued.insert(20, 1);
         outbox.select = Some(at("U1:03"));
         assert!(matches!(outbox.next(), Some(Outgoing::Select(l)) if l == at("U1:03")));
