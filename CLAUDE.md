@@ -1,6 +1,7 @@
-# P12 Librarian: notes for Claude Code
+# P12 Studio: notes for Claude Code
 
-A patch librarian for the Sequential (Dave Smith Instruments) Prophet 12, open source under the
+An editor and patch librarian for the Sequential (Dave Smith Instruments) Prophet 12 (called
+P12 Librarian up to 2.2.1; the settings folder and web page still say so), open source under the
 MIT License, by **Qutrit** (qutritlogic@proton.me) at <https://qutrit.se>. Start with
 `README.md` and `CONTRIBUTING.md`; on macOS also `docs/macos.md`.
 

@@ -1,5 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
 <rect x="0.5" y="0.5" width="31" height="31" rx="6.5" fill="#2E3440" stroke="#4C566A" stroke-width="1"/>
-<g shape-rendering="crispEdges"><rect x="5" y="9" width="5" height="16" fill="#D8DEE9"/><rect x="11" y="9" width="5" height="16" fill="#D8DEE9"/><rect x="17" y="9" width="5" height="16" fill="#D8DEE9"/><rect x="23" y="9" width="5" height="16" fill="#D8DEE9"/><rect x="9" y="9" width="3" height="9" fill="#2E3440"/><rect x="21" y="9" width="3" height="9" fill="#2E3440"/></g>
-<path d="M14,6 h5 v17 l-2.5,-2.5 l-2.5,2.5 z" fill="#BF616A"/>
+<g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M6 11.5 L10.5 7.5 V23.5" stroke="#B48EAD"/>
+<path d="M16.5 11.5 C16.5 6 26.5 6 26 12 C25.8 16 19 19 16.5 23.5 H26" stroke="#88C0D0"/>
+</g>
+<circle cx="6" cy="11.5" r="2.6" fill="#B48EAD"/><circle cx="6" cy="11.5" r="1" fill="#2E3440"/>
+<circle cx="10.5" cy="23.5" r="2.6" fill="#B48EAD"/><circle cx="10.5" cy="23.5" r="1" fill="#2E3440"/>
+<circle cx="16.5" cy="11.5" r="2.6" fill="#88C0D0"/><circle cx="16.5" cy="11.5" r="1" fill="#2E3440"/>
+<circle cx="26" cy="23.5" r="2.6" fill="#88C0D0"/><circle cx="26" cy="23.5" r="1" fill="#2E3440"/>
 </svg>

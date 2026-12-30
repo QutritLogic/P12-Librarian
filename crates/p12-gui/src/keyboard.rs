@@ -106,7 +106,7 @@ fn shown(name: &str) -> &str {
 /// which would play what it is sent, nor the app.
 fn passable(name: &str) -> bool {
     let name = name.to_lowercase();
-    !name.contains("prophet 12") && !name.contains("p12-librarian")
+    !name.contains("prophet 12") && !name.contains("p12-studio")
 }
 
 fn press(app: &App, note: u8) {

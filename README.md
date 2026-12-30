@@ -1,13 +1,14 @@
-# P12 Librarian
+# P12 Studio
 
-A patch librarian for the Sequential (Dave Smith Instruments) Prophet 12.
+An editor and patch librarian for the Sequential (Dave Smith Instruments) Prophet 12, called
+P12 Librarian up to version 2.2.1.
 
-Back up, browse, search, rename and rearrange the programs on a Prophet 12 over MIDI SysEx, compare
+Edit the synth's parameters and play it from the app, and back up, browse, search, rename and rearrange the programs on a Prophet 12 over MIDI SysEx, compare
 the synth with a backup and edit `.syx` files. Every write to the synth is backed up first and
 verified afterwards, and can be undone. Runs on Linux and Windows and works offline. There is no
 macOS release, but it builds on macOS from source ([docs/macos.md](docs/macos.md)).
 
-[![P12 Librarian in the Nord theme: reading a bank, tagging a patch, swapping patches on the synth and writing one from a file](docs/showcase.webp)](https://qutrit.se/assets/p12-showcase.mp4)
+[![P12 Studio in the Nord theme: reading a bank, tagging a patch, swapping patches on the synth and writing one from a file](docs/showcase.webp)](https://qutrit.se/assets/p12-showcase.mp4)
 
 *Click the picture for a 90-second video of the app in use (qutrit.se).*
 
@@ -17,7 +18,7 @@ macOS release, but it builds on macOS from source ([docs/macos.md](docs/macos.md
 - **Changes:** [CHANGELOG.md](CHANGELOG.md)
 - **Contact:** qutritlogic@proton.me
 
-P12 Librarian is free and open source under the [MIT License](LICENSE): you may use, change,
+P12 Studio is free and open source under the [MIT License](LICENSE): you may use, change,
 build and share it. See also the [disclaimer](DISCLAIMER.md) and the
 [third-party notices](THIRD-PARTY-NOTICES.md). Not
 affiliated with Sequential or Dave Smith Instruments.
@@ -43,7 +44,7 @@ The app (`crates/p12-gui`) is drawn with [egui](https://github.com/emilk/egui). 
 (Linux Mint / Ubuntu): `sudo apt install build-essential libasound2-dev`. Then:
 
 ```bash
-cargo run --release -p p12-gui      # the binary is target/release/p12-librarian-egui
+cargo run --release -p p12-gui      # the binary is target/release/p12-studio
 ```
 
 It draws with OpenGL 2 or newer. On Windows, where that is missing (Remote Desktop, virtual
@@ -56,14 +57,14 @@ Omarchy's font, the desktop's monospace font, which changes when it is changed i
 
 ### .deb (Debian, Ubuntu, Linux Mint), built on Linux Mint
 
-The `.deb` holds the egui version of the app (`crates/p12-gui`, installed as `p12-librarian`)
+The `.deb` holds the egui version of the app (`crates/p12-gui`, installed as `p12-studio`)
 and the `p12` command-line tool, built with cargo:
 
 ```bash
 sudo apt install build-essential libasound2-dev
 packaging/deb/build.sh
-# -> target/deb/p12-librarian_<version>_amd64.deb
-sudo apt install ./target/deb/p12-librarian_<version>_amd64.deb
+# -> target/deb/p12-studio_<version>_amd64.deb
+sudo apt install ./target/deb/p12-studio_<version>_amd64.deb
 ```
 
 The binaries need the glibc of the system they're built on or newer, so build it on the oldest
@@ -78,7 +79,7 @@ The AppImage holds the egui version of the app (not the `p12` tool):
 ```bash
 sudo apt install build-essential libasound2-dev curl
 packaging/appimage/build.sh
-# -> target/appimage/P12-Librarian_<version>_x86_64.AppImage
+# -> target/appimage/P12-Studio_<version>_x86_64.AppImage
 ```
 
 The first run downloads appimagetool 1.9.1 and the AppImage runtime from GitHub into
@@ -89,13 +90,13 @@ built on Linux Mint 22.
 ### Arch package (Arch, Omarchy), built on Arch
 
 The Arch package holds the egui version of the app (`crates/p12-gui`, installed as
-`p12-librarian`) and the `p12` command-line tool, built from this repository with cargo.
+`p12-studio`) and the `p12` command-line tool, built from this repository with cargo.
 
 ```bash
 sudo pacman -S --needed base-devel rust alsa-lib
 cd packaging/arch && makepkg -f
-# -> packaging/arch/p12-librarian-<version>-1-x86_64.pkg.tar.zst
-sudo pacman -U p12-librarian-<version>-1-x86_64.pkg.tar.zst
+# -> packaging/arch/p12-studio-<version>-1-x86_64.pkg.tar.zst
+sudo pacman -U p12-studio-<version>-1-x86_64.pkg.tar.zst
 ```
 
 Build it on an up-to-date Arch system. `makepkg` writes the version from `Cargo.toml` into
@@ -103,8 +104,8 @@ Build it on an up-to-date Arch system. `makepkg` writes the version from `Cargo.
 (`--remap-path-prefix`).
 
 It also installs the app's icon drawn for Omarchy's Papercraft and Arcade icon sets
-(`packaging/omarchy/icons/<set>/p12-librarian.svg.tpl`) to
-`/usr/share/p12-librarian/omarchy/icons/`. Omarchy fills in the `{{ icon_* }}` colours from the
+(`packaging/omarchy/icons/<set>/p12-studio.svg.tpl`) to
+`/usr/share/p12-studio/omarchy/icons/`. Omarchy fills in the `{{ icon_* }}` colours from the
 current theme; the user guide says how to copy them to `~/.config/omarchy/icons/`.
 
 ### Windows installer, built on Linux
@@ -123,7 +124,7 @@ cargo-xwin downloads):
 
 ```bash
 XWIN_ACCEPT_LICENSE=1 sh packaging/windows/build.sh
-# -> target/windows/P12-Librarian_<version>_x64-setup.exe
+# -> target/windows/P12-Studio_<version>_x64-setup.exe
 ```
 
 It installs for the current user, without administrator rights, in the same folder and under

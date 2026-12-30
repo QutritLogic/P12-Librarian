@@ -2,11 +2,14 @@
 # (crates/p12-gui) and the p12 command-line tool, built from this repository with cargo,
 # plus the icon drawn for Omarchy's icon sets.
 #   cd packaging/arch && makepkg -f
-pkgname=p12-librarian
+pkgname=p12-studio
 pkgver=1.1.2
 pkgrel=1
-pkgdesc="Patch librarian for the Sequential Prophet 12"
+pkgdesc="Editor and patch librarian for the Sequential Prophet 12"
 arch=('x86_64')
+# The app's name up to 2.2.1.
+conflicts=('p12-librarian')
+replaces=('p12-librarian')
 url="https://qutrit.se/p12-librarian/"
 license=('MIT')
 # The app links only to ALSA; winit and glow load the others when it starts. File dialogs go
@@ -34,26 +37,26 @@ build() {
   # Panic messages hold source paths; keep the build machine's (and its user's name) out.
   local cargo_home="${CARGO_HOME:-$HOME/.cargo}"
   export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$cargo_home=/cargo \
---remap-path-prefix=$_repo=/p12-librarian --remap-path-prefix=$srcdir=/build"
+--remap-path-prefix=$_repo=/p12-studio --remap-path-prefix=$srcdir=/build"
   cargo build --frozen --release --manifest-path "$_repo/Cargo.toml" \
     --target-dir "$srcdir/target" -p p12-gui -p p12-cli
 }
 
 package() {
-  install -Dm755 "$srcdir/target/release/p12-librarian-egui" "$pkgdir/usr/bin/p12-librarian"
+  install -Dm755 "$srcdir/target/release/p12-studio" "$pkgdir/usr/bin/p12-studio"
   install -Dm755 "$srcdir/target/release/p12" "$pkgdir/usr/bin/p12"
-  install -Dm644 "$_repo/packaging/linux/p12-librarian.desktop" \
-    "$pkgdir/usr/share/applications/P12 Librarian.desktop"
+  install -Dm644 "$_repo/packaging/linux/p12-studio.desktop" \
+    "$pkgdir/usr/share/applications/P12 Studio.desktop"
 
   local icons="$_repo/assets/icons" size
   for size in 32 64 128; do
     install -Dm644 "$icons/${size}x${size}.png" \
-      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/p12-librarian.png"
+      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/p12-studio.png"
   done
-  install -Dm644 "$icons/128x128@2x.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/p12-librarian.png"
-  install -Dm644 "$icons/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/p12-librarian.png"
+  install -Dm644 "$icons/128x128@2x.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/p12-studio.png"
+  install -Dm644 "$icons/icon.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/p12-studio.png"
 
-  local doc="$pkgdir/usr/share/doc/p12-librarian"
+  local doc="$pkgdir/usr/share/doc/p12-studio"
   install -Dm644 -t "$doc" "$_repo/LICENSE" "$_repo/DISCLAIMER.md" "$_repo/THIRD-PARTY-NOTICES.md"
   install -Dm644 "$_repo/licenses/rust.md" "$doc/licenses/rust.md"
   install -Dm644 "$_repo/crates/p12-gui/assets/fonts/fira-code/OFL.txt" "$doc/fonts/FiraCode-OFL.txt"
@@ -65,7 +68,7 @@ package() {
   # ~/.config/omarchy/icons (the user guide says how); a package can't put them there.
   local set
   for set in "$_repo"/packaging/omarchy/icons/*/; do
-    install -Dm644 "$set/p12-librarian.svg.tpl" \
-      "$pkgdir/usr/share/p12-librarian/omarchy/icons/$(basename "$set")/p12-librarian.svg.tpl"
+    install -Dm644 "$set/p12-studio.svg.tpl" \
+      "$pkgdir/usr/share/p12-studio/omarchy/icons/$(basename "$set")/p12-studio.svg.tpl"
   done
 }

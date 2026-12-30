@@ -2,7 +2,7 @@
 
 ## 1. Use at your own risk
 
-P12 Librarian (the "Software") reads and writes data on a hardware synthesizer over MIDI System Exclusive (SysEx). Writing, initializing, renaming or copying programs replaces the data stored in the affected memory locations of the synthesizer. Defects in the Software, the computer, the operating system, USB or MIDI drivers, cables or interfaces, the synthesizer's firmware, interruptions of power or communication, or incorrect use can cause programs, banks, settings or other data on the synthesizer or the computer to be overwritten, corrupted or permanently lost, and may leave the instrument in a state that requires a factory reset, a firmware reinstallation or service. You use the Software entirely at your own risk.
+P12 Studio (the "Software") reads and writes data on a hardware synthesizer over MIDI System Exclusive (SysEx). Writing, initializing, renaming or copying programs replaces the data stored in the affected memory locations of the synthesizer. Defects in the Software, the computer, the operating system, USB or MIDI drivers, cables or interfaces, the synthesizer's firmware, interruptions of power or communication, or incorrect use can cause programs, banks, settings or other data on the synthesizer or the computer to be overwritten, corrupted or permanently lost, and may leave the instrument in a state that requires a factory reset, a firmware reinstallation or service. You use the Software entirely at your own risk.
 
 ## 2. No warranty
 

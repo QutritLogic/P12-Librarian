@@ -1,4 +1,4 @@
-//! A simulated Prophet 12 for testing P12 Librarian without the synth. It
+//! A simulated Prophet 12 for testing P12 Studio without the synth. It
 //! opens virtual MIDI ports named "Prophet 12 Simulator" and answers the
 //! app's SysEx like the real synth: Device Inquiry, program and edit buffer
 //! requests, the Global parameters, and program dumps written to the User
@@ -24,7 +24,7 @@ use p12_core::param::{self, Layer};
 use p12_core::syx::{self, Entry};
 use p12_core::{Location, Message, Program, arp, global};
 
-/// A simulated Prophet 12 on virtual MIDI ports, for testing P12 Librarian
+/// A simulated Prophet 12 on virtual MIDI ports, for testing P12 Studio
 /// without the synth. Start it, then start the app: it connects by itself.
 /// Quit with Ctrl+C.
 #[derive(Parser)]
@@ -432,7 +432,7 @@ fn run(cli: Cli) -> Result<()> {
 
     let banks: Vec<String> = (0..BANKS).map(bank_name).collect();
     println!(
-        "Simulating a Prophet 12 on the MIDI ports \"{}\" ({}). Start P12 Librarian; it connects by itself. Ctrl+C quits.",
+        "Simulating a Prophet 12 on the MIDI ports \"{}\" ({}). Start P12 Studio; it connects by itself. Ctrl+C quits.",
         cli.name,
         banks.join(" ")
     );

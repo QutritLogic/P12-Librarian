@@ -4,7 +4,7 @@
 use std::{env, fs, path::Path};
 
 fn main() {
-    println!("cargo:rerun-if-changed=assets/windows/p12-librarian.ico");
+    println!("cargo:rerun-if-changed=assets/windows/p12-studio.ico");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -14,7 +14,7 @@ fn main() {
         .map(|part| part.parse::<u16>().unwrap_or(0));
     let [major, minor, patch] = [(); 3].map(|_| numbers.next().unwrap_or(0));
     let icon = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap())
-        .join("assets/windows/p12-librarian.ico")
+        .join("assets/windows/p12-studio.ico")
         .display()
         .to_string()
         .replace('\\', "\\\\");
@@ -29,12 +29,12 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "Daniel Sandberg"
-      VALUE "FileDescription", "P12 Librarian"
+      VALUE "FileDescription", "P12 Studio"
       VALUE "FileVersion", "{version}"
-      VALUE "InternalName", "p12-librarian"
+      VALUE "InternalName", "p12-studio"
       VALUE "LegalCopyright", "Copyright (c) 2026 Daniel Sandberg. MIT License."
-      VALUE "OriginalFilename", "p12-librarian.exe"
-      VALUE "ProductName", "P12 Librarian"
+      VALUE "OriginalFilename", "p12-studio.exe"
+      VALUE "ProductName", "P12 Studio"
       VALUE "ProductVersion", "{version}"
     END
   END
@@ -45,7 +45,7 @@ BEGIN
 END
 "#
     );
-    let path = Path::new(&env::var("OUT_DIR").unwrap()).join("p12-librarian.rc");
+    let path = Path::new(&env::var("OUT_DIR").unwrap()).join("p12-studio.rc");
     fs::write(&path, resource).unwrap();
     embed_resource::compile(&path, embed_resource::NONE)
         .manifest_optional()

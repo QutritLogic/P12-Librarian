@@ -1,22 +1,26 @@
-; Windows installer for P12 Librarian (the app drawn with egui), built by packaging/windows/build.sh
+; Windows installer for P12 Studio (the app drawn with egui), built by packaging/windows/build.sh
 ; with makensis -DVERSION=... -DSTAGE=... -DICON=... -DOUTFILE=...
 ;
-; It installs for the current user only, without administrator rights, in the same folder and under
-; the same uninstall entry as the earlier installers, so it replaces an installed earlier version.
-; Settings, tags and backups are kept, both when installing over an earlier version and when
-; uninstalling.
+; It installs for the current user only, without administrator rights. It replaces an installed
+; earlier version, also one under the app's earlier name, P12 Librarian, which had its own folder
+; and uninstall entry. Settings, tags and backups are kept, both when installing over an earlier
+; version and when uninstalling.
 
 Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
 RequestExecutionLevel user
 
-!define PRODUCT "P12 Librarian"
-!define EXE "p12-librarian.exe"
+!define PRODUCT "P12 Studio"
+!define EXE "p12-studio.exe"
 !define PUBLISHER "Daniel Sandberg"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
+; The app's name up to 2.2.1.
+!define OLDPRODUCT "P12 Librarian"
+!define OLDEXE "p12-librarian.exe"
+!define OLDUNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OLDPRODUCT}"
 ; Written by the earlier (Tauri) installers.
-!define OLDKEY "Software\${PUBLISHER}\${PRODUCT}"
+!define TAURIKEY "Software\${PUBLISHER}\${OLDPRODUCT}"
 
 Name "${PRODUCT}"
 OutFile "${OUTFILE}"
@@ -51,18 +55,60 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 ${PUBLISHER}. MIT License."
 
 !insertmacro MUI_LANGUAGE "English"
 
-; Install over an installed version, in its folder: this installer's, or the earlier one's.
+; Install over an installed version, in its folder.
 Function .onInit
   ReadRegStr $0 HKCU "${UNINSTKEY}" ""
-  StrCmp $0 "" 0 found
-  ReadRegStr $0 HKCU "${OLDKEY}" ""
   StrCmp $0 "" done
-  found:
   StrCpy $INSTDIR $0
   done:
 FunctionEnd
 
+; Removes P12 Librarian: the files its installer put there, its shortcuts and its entries. A
+; desktop shortcut to it becomes one to this app.
+Function RemoveOld
+  ReadRegStr $1 HKCU "${OLDUNINSTKEY}" ""
+  StrCmp $1 "" 0 found
+  ReadRegStr $1 HKCU "${TAURIKEY}" ""
+  StrCmp $1 "" done
+  found:
+
+  oldrunning:
+  IfFileExists "$1\${OLDEXE}" 0 remove
+  Delete "$1\${OLDEXE}"
+  IfFileExists "$1\${OLDEXE}" 0 remove
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${OLDPRODUCT} is running. Close it, then choose Retry." /SD IDCANCEL IDRETRY oldrunning
+  Abort "${OLDPRODUCT} is running."
+  remove:
+
+  Delete "$1\LICENSE"
+  Delete "$1\DISCLAIMER.md"
+  Delete "$1\THIRD-PARTY-NOTICES.md"
+  Delete "$1\licenses\rust.md"
+  Delete "$1\licenses\javascript.md"
+  RMDir "$1\licenses"
+  Delete "$1\fonts\FiraCode-OFL.txt"
+  Delete "$1\fonts\JetBrainsMono-OFL.txt"
+  Delete "$1\fonts\Hack-LICENSE.md"
+  RMDir "$1\fonts"
+  Delete "$1\resources\user-guide.pdf"
+  RMDir "$1\resources"
+  Delete "$1\uninstall.exe"
+  RMDir "$1"
+
+  Delete "$SMPROGRAMS\${OLDPRODUCT}.lnk"
+  IfFileExists "$DESKTOP\${OLDPRODUCT}.lnk" 0 entries
+  Delete "$DESKTOP\${OLDPRODUCT}.lnk"
+  CreateShortcut "$DESKTOP\${PRODUCT}.lnk" "$INSTDIR\${EXE}"
+  entries:
+
+  DeleteRegKey HKCU "${OLDUNINSTKEY}"
+  DeleteRegKey HKCU "${TAURIKEY}"
+  DeleteRegKey /ifempty HKCU "Software\${PUBLISHER}"
+  done:
+FunctionEnd
+
 Section "Install"
+  Call RemoveOld
   SetOutPath "$INSTDIR"
 
   ; The app can't be replaced while it's running.
@@ -129,6 +175,4 @@ Section "Uninstall"
   Delete "$DESKTOP\${PRODUCT}.lnk"
 
   DeleteRegKey HKCU "${UNINSTKEY}"
-  DeleteRegKey HKCU "${OLDKEY}"
-  DeleteRegKey /ifempty HKCU "Software\${PUBLISHER}"
 SectionEnd

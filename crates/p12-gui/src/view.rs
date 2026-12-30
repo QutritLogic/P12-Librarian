@@ -268,7 +268,7 @@ impl App {
                     item(ui, "Disclaimer", "", MenuItem::Disclaimer, &mut chosen);
                     item(ui, "Licences", "", MenuItem::Licences, &mut chosen);
                     ui.separator();
-                    item(ui, "About P12 Librarian", "", MenuItem::About, &mut chosen);
+                    item(ui, "About P12 Studio", "", MenuItem::About, &mut chosen);
                 });
                 ui.add_space(24.0);
                 let p = self.palette;
