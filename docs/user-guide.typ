@@ -266,6 +266,8 @@ connected. Click it for the model and OS version, e.g. Prophet 12 Keyboard, OS 1
 version without the last part; the Global screen shows all of it), the #ui[In] and #ui[Out] ports,
 #ui[Rescan MIDI ports], and #ui[Disconnect] or #ui[Connect].
 
+#shot("connection.png", [The connection light, clicked.], width: 45%)
+
 If the synth is unplugged or switched off, the app notices within a few seconds and says so. When it comes
 back, the app connects again by itself, unless you clicked #ui[Disconnect]; #ui[Connect] turns this back on.
 
