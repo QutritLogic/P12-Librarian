@@ -33,6 +33,8 @@ pub enum Message {
     /// The synth alters some stored programs as it loads them, so this differs
     /// from the slot's dump without any edit: seen with OS 1.4.2, from a single
     /// parameter to renumbered modulation destinations and new delay settings.
+    /// It can change a dump sent to it in the same way, while one read from the
+    /// edit buffer and sent back stays as it is.
     EditBufferDump(Program),
     /// One byte per Global parameter (see `global_parameter`). Transmit-only
     /// on the synth.
