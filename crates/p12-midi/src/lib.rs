@@ -5,12 +5,13 @@
 //! writes is the most common way bulk SysEx transfers go wrong.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 use p12_core::sysex::{SYSEX_END, SYSEX_START};
-use p12_core::{Location, Message, Program, nrpn};
+use p12_core::{Location, Message, Program, channel, nrpn};
 
 const CLIENT_NAME: &str = "p12-librarian";
 /// Pause after each parameter change, so a long list doesn't flood the synth.
@@ -198,9 +199,60 @@ impl Follower {
     }
 }
 
+/// The connection to the synth, which playing shares with everything else.
+type Output = Arc<Mutex<MidiOutputConnection>>;
+
+fn send_to(output: &Output, message: &[u8]) -> Result<()> {
+    let mut output = output.lock().unwrap_or_else(PoisonError::into_inner);
+    output.send(message)?;
+    Ok(())
+}
+
+/// Plays the synth, also while it is being read or written: a note goes between
+/// two messages, not waiting for the reply to one.
+#[derive(Clone)]
+pub struct Player(Output);
+
+impl Player {
+    /// Sends a note, pressure, pitch bend or controller message. Anything that
+    /// could change what the synth has stored is left out (see
+    /// `channel::playable`).
+    pub fn send(&self, message: &[u8]) -> Result<()> {
+        let channel = message.first().map_or(1, |status| (status & 0x0F) + 1);
+        match channel::playable(message, channel) {
+            Some(message) => send_to(&self.0, &message),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A keyboard or controller being listened to; dropping it stops.
+pub struct Keyboard {
+    _connection: MidiInputConnection<()>,
+}
+
+/// Calls `listener` (on the MIDI input thread) with each message from the input
+/// named `port`, leaving out SysEx, clock and active sensing.
+pub fn listen(port: &str, mut listener: impl FnMut(&[u8]) + Send + 'static) -> Result<Keyboard> {
+    let mut input = MidiInput::new(CLIENT_NAME)?;
+    input.ignore(Ignore::All);
+    let ports = input.ports();
+    let found = ports
+        .iter()
+        .find(|p| input.port_name(p).is_ok_and(|name| name == port))
+        .ok_or_else(|| Error::Connect(port.to_string()))?
+        .clone();
+    input
+        .connect(&found, "p12-keys", move |_, bytes, _| listener(bytes), ())
+        .map(|connection| Keyboard {
+            _connection: connection,
+        })
+        .map_err(|e| Error::Connect(e.to_string()))
+}
+
 pub struct Synth {
     _input: MidiInputConnection<()>,
-    output: MidiOutputConnection,
+    output: Output,
     incoming: Receiver<Vec<u8>>,
     /// How long to wait for each reply.
     pub timeout: Duration,
@@ -257,15 +309,19 @@ impl Synth {
 
         Ok(Self {
             _input: input,
-            output,
+            output: Arc::new(Mutex::new(output)),
             incoming,
             timeout: Duration::from_secs(2),
         })
     }
 
     pub fn send(&mut self, message: &Message) -> Result<()> {
-        self.output.send(&message.to_bytes())?;
-        Ok(())
+        send_to(&self.output, &message.to_bytes())
+    }
+
+    /// A handle to play the synth with.
+    pub fn player(&self) -> Player {
+        Player(Arc::clone(&self.output))
     }
 
     /// Selects a program on the synth, by Bank Select and Program Change on
@@ -273,8 +329,8 @@ impl Synth {
     /// off. As from its panel, the sound being edited is replaced.
     pub fn select_program(&mut self, channel: u8, location: Location) -> Result<()> {
         let channel = channel.clamp(1, 16) - 1;
-        self.output.send(&[0xB0 | channel, 32, location.bank()])?;
-        self.output.send(&[0xC0 | channel, location.program()])?;
+        send_to(&self.output, &[0xB0 | channel, 32, location.bank()])?;
+        send_to(&self.output, &[0xC0 | channel, location.program()])?;
         Ok(())
     }
 
@@ -370,7 +426,7 @@ impl Synth {
     /// being edited on the synth; nothing is stored.
     pub fn send_nrpn(&mut self, channel: u8, number: u16, value: u16) -> Result<()> {
         for message in nrpn::messages(channel, number, value) {
-            self.output.send(&message)?;
+            send_to(&self.output, &message)?;
         }
         thread::sleep(NRPN_PACE);
         Ok(())
@@ -378,19 +434,22 @@ impl Synth {
 
     /// Sends a Note On; `channel` is 1-16.
     pub fn note_on(&mut self, channel: u8, note: u8, velocity: u8) -> Result<()> {
-        self.output.send(&[
-            0x90 | (channel.clamp(1, 16) - 1),
-            note & 0x7F,
-            velocity & 0x7F,
-        ])?;
-        Ok(())
+        send_to(
+            &self.output,
+            &[
+                0x90 | (channel.clamp(1, 16) - 1),
+                note & 0x7F,
+                velocity & 0x7F,
+            ],
+        )
     }
 
     /// Sends a Note Off; `channel` is 1-16.
     pub fn note_off(&mut self, channel: u8, note: u8) -> Result<()> {
-        self.output
-            .send(&[0x80 | (channel.clamp(1, 16) - 1), note & 0x7F, 0])?;
-        Ok(())
+        send_to(
+            &self.output,
+            &[0x80 | (channel.clamp(1, 16) - 1), note & 0x7F, 0],
+        )
     }
 
     /// Loads a program into the edit buffer for auditioning; nothing is stored.

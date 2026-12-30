@@ -240,6 +240,28 @@ fn apply(synth: &mut Synth, change: nrpn::Change) {
 }
 
 /// What a received parameter change says, e.g. "Layer A lpf.frequency = 80".
+/// What a message from a keyboard does, for the log. The controllers that make
+/// up NRPN are shown as the parameter change they are part of.
+fn played(bytes: &[u8]) -> Option<String> {
+    let channel = (bytes.first()? & 0x0F) + 1;
+    let data = |i: usize| bytes.get(i).copied().unwrap_or(0);
+    let what = match bytes.first()? & 0xF0 {
+        0x90 if data(2) > 0 => format!("Note on {} velocity {}", data(1), data(2)),
+        0x80 | 0x90 => format!("Note off {}", data(1)),
+        0xB0 if !matches!(data(1), 6 | 38 | 98..=101) => {
+            format!("Controller {} = {}", data(1), data(2))
+        }
+        0xC0 => format!("Program change {}", data(1)),
+        0xD0 => format!("Pressure {}", data(1)),
+        0xE0 => format!(
+            "Pitch bend {}",
+            u16::from(data(1)) | u16::from(data(2)) << 7
+        ),
+        _ => return None,
+    };
+    Some(format!("{what} (channel {channel})"))
+}
+
 fn change_text(change: nrpn::Change) -> String {
     if let Some(setting) = global::by_number(change.number) {
         let value = setting
@@ -388,10 +410,10 @@ fn run(cli: Cli) -> Result<()> {
                     println!("{}", change_text(change));
                     let _ = tx.send(Event::Changed(change));
                 }
+                if let Some(text) = played(bytes) {
+                    println!("{text}");
+                }
                 match *bytes {
-                    [status, note, velocity] if status & 0xF0 == 0x90 && velocity > 0 => {
-                        println!("Note on {note} (channel {})", (status & 0x0F) + 1)
-                    }
                     [status, 32, value] if status & 0xF0 == 0xB0 => bank = value,
                     [status, program] if status & 0xF0 == 0xC0 => {
                         if let Ok(location) = Location::new(bank, program) {

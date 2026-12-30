@@ -115,6 +115,19 @@ pub struct Settings {
     pub cables: bool,
     /// How thick those cables are, times the usual.
     pub cable_thickness: f32,
+    /// Whether the keyboard panel is shown.
+    pub keyboard_shown: bool,
+    /// Whether its keys are folded away, leaving the row above them.
+    pub keyboard_folded: bool,
+    /// The MIDI input played through to the synth, by its name without the
+    /// numbers the system adds.
+    pub keyboard_input: Option<String>,
+    /// The octave of the panel's lowest C; 3 has the synth's middle C. Not
+    /// saved: the keys start at C0 each time.
+    #[serde(skip)]
+    pub keyboard_octave: i8,
+    /// How hard the panel's keys are played, 1-127.
+    pub keyboard_velocity: u8,
     /// The last program seen selected on the synth, e.g. "U1:05", for the
     /// Controls page's arrows to step from until the synth says where it is.
     pub last_program: Option<String>,
@@ -137,6 +150,11 @@ impl Default for Settings {
             smooth_knobs: true,
             cables: false,
             cable_thickness: 1.0,
+            keyboard_shown: false,
+            keyboard_folded: false,
+            keyboard_input: None,
+            keyboard_octave: 0,
+            keyboard_velocity: 100,
             last_program: None,
         }
     }

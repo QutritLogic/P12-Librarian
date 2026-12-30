@@ -838,6 +838,7 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   [#key("Ctrl") + drag], [Copy patches instead of moving them],
   [#key("Ctrl", ",")], [Preferences (audition, controls, appearance, help)],
   [#key("Ctrl", "Shift", "A")], [Preferences at Appearance (theme and font)],
+  [#key("Ctrl", "K")], [Show or hide the keyboard panel],
   [#key("F11")], [Zen mode on or off],
   [#key("F1")], [Open this guide],
   [#key("Ctrl", "+") #key("Ctrl", "−") #key("Ctrl", "0")], [Zoom in, out, actual size],
@@ -875,7 +876,7 @@ and amplifier, envelopes, LFOs, delay, modulation matrix, and unison and arpeggi
 file, or starting a new list, shows the lists.
 
 #ui[View → Zen mode] (#key("F11")) shows this page alone on the whole screen, without the menu bar and the status
-bar, for undisturbed editing. The connection light and #ui[×], which leaves it, are on the row with
+bar, for undisturbed editing. The keyboard panel stays if it is shown. The connection light and #ui[×], which leaves it, are on the row with
 #ui[Save to slot…]. Errors, and the progress of a write, still appear at the bottom. #key("F11") or going to the
 patch lists also leaves it.
 
@@ -987,6 +988,32 @@ The #ui[Arp pattern] tab shows the notes the synth plays when the arpeggiator's 
   A pattern keeps at least one step.
 
 Adding or removing steps sends the whole sound back to the synth, since the number of steps can't be sent on its own.
+
+== The keyboard panel <keyboard-panel>
+
+#ui[Keyboard] in the menu bar, #ui[View → Keyboard] or #key("Ctrl", "K") shows a keyboard above the status bar, on
+both pages, and closes it again. The double arrow on the panel folds the keys down to leave its top row, with
+the MIDI keyboard's symbol and #ui[Hold], and the same arrow brings them back.
+
+- The keys start at C0 each time the app is started; #ui[Octave] #ui[−] and #ui[+] move them.
+- Click a key, or drag across them. The computer's keys #key("A") to #key("P") also play, laid out as on a piano,
+  with the black keys in the row above the white. #key("Z") and #key("X") go down and up an octave, #key("C") and
+  #key("V") change the velocity. While the keys are out, these play instead of their other shortcuts. Which key
+  plays which letter, and where each C is, shows while the pointer is over the keys.
+- #ui[PW] bends the pitch and springs back when let go. #ui[MW] is the mod wheel, which stays where it is left.
+  Both follow a keyboard passed through.
+- #ui[Hold] keeps notes sounding after their keys are let go, from the panel, the computer's keys or a keyboard
+  passed through, until it is turned off again. It carries on when the panel is folded or closed; closed, the
+  button in the menu bar reads #ui[Keyboard (Hold)]. It is the app's own: it is separate from the synth's Hold
+  button, and doesn't hold notes played on the synth's keys.
+- The MIDI plug beside #ui[Keyboard] chooses a MIDI keyboard or controller plugged into the computer to pass
+  through to the synth. It is green while one plays through, grey when none is chosen and red when the one chosen
+  is missing or can't be opened. What it plays goes to the synth on the synth's MIDI channel: notes, pressure, pitch bend and controllers such as the mod wheel and sustain pedal. It stays on
+  while the panel is folded or closed, and picks the keyboard up again when it is plugged back in. SysEx, program changes,
+  bank selection, NRPN and clock from it are not passed on, so it can't change what the synth has stored or
+  selected.
+
+Nothing is stored by playing.
 
 == Global settings <globals>
 

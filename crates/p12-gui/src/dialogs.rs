@@ -53,6 +53,7 @@ pub enum MenuItem {
     RestorePoints,
     BankSheet,
     Preferences,
+    Keyboard,
     Quit,
     Zen,
     ZoomIn,

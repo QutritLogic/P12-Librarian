@@ -14,6 +14,7 @@ use crate::app::{App, ContextMenu, Drag, OFFLINE, Page, Pane, show_window};
 use crate::backend::Patch;
 use crate::control::{self, Sent};
 use crate::dialogs::{Dialog, MenuItem};
+use crate::keyboard;
 use crate::plan::{self, ALL_BANKS};
 use crate::settings;
 use crate::style::{self, add_button, add_primary, button};
@@ -51,6 +52,7 @@ impl eframe::App for App {
     /// Runs before `ui`, and without it while the window is hidden (minimised,
     /// or on another workspace): quitting must wait for a write then too.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        keyboard::lift_unfocused(ctx, self);
         self.finish_job(ctx);
         self.follow_sound(ctx);
         self.close_request(ctx);
@@ -59,6 +61,8 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.tick(&ctx);
+        // Before the shortcuts, which don't get the keys that play.
+        keyboard::computer_keys(&ctx, self);
         if self.dialog.is_none() && self.context_menu.is_none() {
             self.keys(&ctx);
         }
@@ -91,6 +95,7 @@ impl eframe::App for App {
                 )
                 .show(ui, |ui| self.status_bar(ui));
         }
+        keyboard::panel(ui, self);
         if self.recovered.first().is_some_and(|r| !r.announce) {
             egui::Panel::bottom("recovered")
                 .frame(
@@ -242,6 +247,7 @@ impl App {
                         &mut chosen,
                     );
                     ui.separator();
+                    item(ui, "Keyboard", "Ctrl+K", MenuItem::Keyboard, &mut chosen);
                     item(
                         ui,
                         "Appearance…",
@@ -283,6 +289,24 @@ impl App {
                     {
                         self.show_page(page);
                     }
+                }
+                ui.add_space(16.0);
+                let on = self.settings.keyboard_shown;
+                // Closed, this is all that says why notes are still sounding.
+                let name = if !on && self.backend.holding() {
+                    "Keyboard (Hold)"
+                } else {
+                    "Keyboard"
+                };
+                let text = RichText::new(name).color(if on { p.on_accent } else { p.text });
+                let tip =
+                    "Keys to play the synth with, and a MIDI keyboard passed through (Ctrl+K)";
+                if ui
+                    .add(style::toggle(text, on, &p))
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    chosen = Some(MenuItem::Keyboard);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.connection_status(ui);
@@ -1583,6 +1607,7 @@ impl App {
             ),
             (Key::S, Modifiers::COMMAND, MenuItem::Save),
             (Key::B, Modifiers::COMMAND, MenuItem::Backup),
+            (Key::K, Modifiers::COMMAND, MenuItem::Keyboard),
             (Key::Comma, Modifiers::COMMAND, MenuItem::Preferences),
             (Key::Q, Modifiers::COMMAND, MenuItem::Quit),
             (
