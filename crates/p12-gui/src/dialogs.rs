@@ -1174,8 +1174,8 @@ fn replace_sound(
                     wait.as_deref().unwrap_or(tip),
                 )
                 .clicked();
-                let discard = button("Continue without saving", wait.is_none(), &p);
-                let tip = wait.as_deref().unwrap_or_default();
+                let discard = egui::Button::new("Continue without saving");
+                let tip = wait.as_deref().unwrap_or("The changes are lost");
                 go_on = add_button(ui, wait.is_none(), discard, tip).clicked();
                 cancel = ui
                     .button("Cancel")
