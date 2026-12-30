@@ -14,14 +14,26 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
-## [3.0.1] - 2026-12-30
+## [3.1.0] - 2026-12-30
 
 ### Added
 
+- Right-click the sound's name on the Controls page and choose Initialize to start a new sound
+  from the synth's Basic Patch. Only the sound being edited changes; nothing is stored.
 - A "Buy me a coffee" link in About, for supporting the project.
 - A macOS disk image for Intel and Apple-chip Macs (first added to the 3.0.0 release). It isn't
   signed with an Apple Developer ID, and it has not been tried on a real Mac or with a real
   Prophet 12.
+
+### Changed
+
+- The Mod matrix and Arp pattern tabs show cables too, to the tabs with the knobs, so that they
+  no longer disappear there.
+
+### Fixed
+
+- On the Envelopes tab, an envelope's knobs are no longer left behind its picture, which opens
+  above the source bar.
 
 ## [3.0.0] - 2026-12-30
 
@@ -447,8 +459,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.0.1...HEAD
-[3.0.1]: https://github.com/QutritLogic/P12-Studio/compare/v3.0.0...v3.0.1
+[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.2...v3.0.0
 [2.2.2]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.1...v2.2.2
 [2.2.1]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.0...v2.2.1

@@ -2,7 +2,7 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // docs/user-guide.pdf, which the app opens on F1.
 
-#let version = "3.0.1"
+#let version = "3.1.0"
 // Nord (nordtheme.com), as the icon and the QutritLogic mark use it on light backgrounds, and as
 // Qommander's guide does: Polar Night for text, Snow Storm for fills and rules, Frost #5E81AC for
 // accents (the mark's lit top run), and Aurora for the callouts' stripes. Frost's lighter blues
@@ -336,6 +336,10 @@ every two seconds; #ui[Read again] reads it at once, with the Global settings.
 When another sound is selected, the knobs move to its values. To have them jump instead, turn off
 #ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
 
+To start a new sound, right-click the name and choose #ui[Initialize]: the synth's Basic Patch, named
+*Init Patch*, takes the place of the sound being edited. Nothing is stored until you save it. The first time, the
+app asks for a copy of the Basic Patch, as for #link(<init-slots>)[initializing slots].
+
 == Saving a sound
 
 Nothing is stored until you save it: selecting a program on the synth undoes the changes. #ui[Save to slot…]
@@ -346,7 +350,8 @@ slot. #ui[Write] on the synth keeps the sound too.
 
 == Unsaved changes <unsaved>
 
-Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶] or by auditioning, it asks.
+Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶], #ui[Initialize] or by
+auditioning, it asks.
 #ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
 #ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
 Changes made before it connected don't: the synth alters some stored sounds as it loads them, so the app can't
@@ -391,8 +396,8 @@ where that is, and rings them. Each source has its own colour, used for its ring
 beside its name says how many things it modulates. Clicking a source keeps its cables and has the rings show and
 set that source's amounts; click it again to let go. #ui[Cables], at the end of the bar, also draws all the
 others, faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them all thicker). Thinner cables go
-through a shared destination. Cables pass behind an LFO's or envelope's settings above the bar, and the
-#ui[Mod matrix] and #ui[Arp pattern] tabs show none.
+through a shared destination. Cables pass behind an LFO's or envelope's settings above the bar. On the
+#ui[Mod matrix] and #ui[Arp pattern] tabs, which have no knobs for them, they go to the tabs.
 
 Click a cable to keep it lit and have the ring of its knob set it. Then press #key("Delete") or
 #key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it. A disabled
@@ -781,7 +786,7 @@ its *own* Layer B does exactly what Copy A -> B does.
   row is outlined before you let go.
 ]
 
-== Initializing slots
+== Initializing slots <init-slots>
 
 Right-click one or more User slots and choose #ui[Initialize…] to replace them with the synth's Basic Patch,
 named *Init Patch*: a clean starting point for a new sound.

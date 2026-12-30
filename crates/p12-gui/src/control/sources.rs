@@ -542,13 +542,7 @@ pub fn cables(
     ready: bool,
     sent: &mut Vec<super::Sent>,
 ) {
-    // The matrix tab lists what the cables show, and the arpeggiator's pattern has
-    // nothing they go to: both are easier read without them.
-    let bare = matches!(controls.section, Section::Matrix | Section::Pattern);
-    if bare {
-        controls.pinned = None;
-    }
-    let mut cables = if bare { Vec::new() } else { assigned(controls) };
+    let mut cables = assigned(controls);
     let dragging = dragged(ui.ctx());
     if let Some(source) = dragging
         && let (Some(&from), Some(to)) = (
@@ -808,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn cables_keep_out_of_the_way_of_settings_and_editors() {
+    fn cables_are_on_every_tab_and_keep_out_of_the_way_of_settings() {
         let knob = param::find("osc1.shape-mod").unwrap();
         let mut controls = Controls::default();
         controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
@@ -868,15 +862,11 @@ mod tests {
         frame(&ctx, &mut controls, vec![button(false)]);
         assert_eq!(controls.pinned, None);
 
+        // The tabs without knobs have them too, to the tab with the knob.
         for section in [Section::Matrix, Section::Pattern] {
-            controls.section = knob_tab;
-            frame(&ctx, &mut controls, Vec::new());
-            assert!(!controls.swings.is_empty());
-            controls.pinned = Some(key);
             controls.section = section;
             frame(&ctx, &mut controls, Vec::new());
-            assert!(controls.swings.is_empty());
-            assert_eq!(controls.pinned, None);
+            assert!(controls.swings.contains_key(&(lfo, End::Tab(knob_tab))));
         }
     }
 
@@ -970,6 +960,85 @@ mod tests {
             frame(&ctx, &mut controls, Vec::new());
         }
         assert!(shown(&controls));
+    }
+
+    /// The settings above the bar cover the foot of the page; the panel with the
+    /// knobs stays above them, however the envelope's tab and settings were opened.
+    #[test]
+    fn an_opened_envelope_stays_in_view_above_its_picture() {
+        for from_another_tab in [false, true] {
+            let mut controls = Controls::default();
+            controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
+            controls.section = if from_another_tab {
+                Section::Oscillators
+            } else {
+                Section::Envelopes
+            };
+            let ctx = egui::Context::default();
+            ctx.set_fonts(crate::style::fonts(
+                crate::settings::Font::Fira,
+                None,
+                false,
+            ));
+            let palette = Palette::built_in("system", true).expect("built-in theme");
+            crate::style::apply(&ctx, &palette);
+            for _ in 0..3 {
+                frame(&ctx, &mut controls, Vec::new());
+            }
+
+            let envelope = paths::source("Env 4");
+            let at = controls.drawn.chips[&envelope] + Vec2::new(0.0, 8.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(at)]);
+            frame(&ctx, &mut controls, vec![button(true)]);
+            frame(&ctx, &mut controls, vec![button(false)]);
+            assert_eq!(controls.opened, Some(envelope));
+            for _ in 0..120 {
+                frame(&ctx, &mut controls, Vec::new());
+            }
+            if from_another_tab {
+                controls.section = Section::Envelopes;
+                for _ in 0..120 {
+                    frame(&ctx, &mut controls, Vec::new());
+                }
+            }
+
+            let knob = param::find("env4.attack").unwrap().number;
+            let view = controls.drawn.view.expect("the page");
+            let mut knobs = controls.drawn.knobs.iter();
+            let jack = knobs.find(|j| j.parameter.number == knob);
+            let centre = jack.expect("Envelope 4’s knob").centre;
+            assert!(
+                view.shrink(20.0).contains(centre),
+                "from another tab: {from_another_tab}, {centre:?} outside {view:?}"
+            );
+
+            // Once it is open, the page can be scrolled away from it.
+            let wheel = egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, 300.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+                source: egui::MouseWheelSource::Unknown,
+            };
+            let over = view.center();
+            frame(
+                &ctx,
+                &mut controls,
+                vec![egui::Event::PointerMoved(over), wheel],
+            );
+            for _ in 0..120 {
+                frame(&ctx, &mut controls, Vec::new());
+            }
+            let mut knobs = controls.drawn.knobs.iter();
+            let jack = knobs.find(|j| j.parameter.number == knob);
+            assert!(jack.expect("Envelope 4’s knob").centre.y > centre.y + 50.0);
+        }
     }
 
     #[test]

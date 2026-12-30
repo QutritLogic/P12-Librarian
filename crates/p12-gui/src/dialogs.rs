@@ -37,6 +37,8 @@ pub enum Replace {
     /// Selecting a program on the synth.
     Step(Location),
     Audition(Patch),
+    /// Starting a new sound from the Basic Patch.
+    Initialize,
 }
 
 /// The items of the menu bar.
@@ -1143,6 +1145,7 @@ fn replace_sound(ctx: &egui::Context, app: &mut App, then: &Replace, generation:
     let what = match then {
         Replace::Step(target) => format!("Selecting {target}"),
         Replace::Audition(patch) => format!("Auditioning \"{}\"", patch.name),
+        Replace::Initialize => "Initializing".to_string(),
     };
     let text = format!(
         "The sound being edited on the synth has changes that aren't saved. {what} replaces \
@@ -2197,6 +2200,12 @@ fn init(ctx: &egui::Context, app: &mut App, state: &mut InitState) -> bool {
             Ok(name) => {
                 state.captured = Some(name);
                 state.capture_step = false;
+                // Opened for the sound being edited rather than for slots:
+                // there is nothing more to confirm.
+                if state.locations.is_empty() {
+                    app.replace_now(Replace::Initialize);
+                    return false;
+                }
             }
             Err(e) => state.error = Some(e),
         }
@@ -2206,7 +2215,12 @@ fn init(ctx: &egui::Context, app: &mut App, state: &mut InitState) -> bool {
     let mut cancel = false;
     let mut capture = false;
     let mut recapture = false;
-    let (_, close) = modal(ctx, &p, &format!("Initialize {count}"), 640.0, |ui| {
+    let title = if state.locations.is_empty() {
+        "Initialize the sound".to_string()
+    } else {
+        format!("Initialize {count}")
+    };
+    let (_, close) = modal(ctx, &p, &title, 640.0, |ui| {
         if state.capture_step {
             paragraph(
                 ui,
