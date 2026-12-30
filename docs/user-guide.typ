@@ -876,7 +876,12 @@ file, or starting a new list, shows the lists.
 
 The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B, and
 whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name
-that has them. The slot is only known once a program has been selected on the synth, or with the arrows.
+that has them.
+
+The synth sends the sound but can't be asked which program it is on. After connecting, the app therefore looks for the
+sound among the programs, starting with the slot it was last seen in, and selects it in the patch lists. If it was
+changed without being stored and has moved since, it is found by its names, which takes longer; a sound stored in no
+slot isn't found. #ui[Read again] reads the sound, its slot and the Global settings again.
 
 #ui[◀] and #ui[▶] select the previous or next program on the synth, through all eight banks and round again. The
 synth can't be asked which program it is on, so until it has said, they step from the last one the app saw. As when

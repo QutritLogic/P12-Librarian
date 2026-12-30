@@ -793,6 +793,14 @@ impl Backend {
         self.send_queued();
     }
 
+    /// The program a patch stands for.
+    pub fn program(&self, id: u32) -> Option<Program> {
+        lock(&self.library)
+            .get(id)
+            .ok()
+            .map(|stored| stored.program.clone())
+    }
+
     /// The slots `read_slot` has read since this was last asked.
     pub fn take_slots(&self) -> Vec<Patch> {
         std::mem::take(&mut lock(&self.reports).slots)
