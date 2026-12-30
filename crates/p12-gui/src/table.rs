@@ -495,8 +495,9 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
             let bottom = top + ROW_HEIGHT;
             if top < state.offset {
                 scroll = scroll.vertical_scroll_offset(top);
-            } else if bottom > state.offset + state.viewport {
-                scroll = scroll.vertical_scroll_offset(bottom - state.viewport);
+            } else if bottom > state.offset + state.viewport - ROW_HEIGHT {
+                // With a row to spare, as the list's foot covers a few points of it.
+                scroll = scroll.vertical_scroll_offset(bottom + ROW_HEIGHT - state.viewport);
             }
         }
 
