@@ -23,8 +23,6 @@ const SYNTH_SEARCH: &str = "synth-search";
 const FILE_SEARCH: &str = "file-search";
 /// The width of the right-click menu, enough for its longest item and shortcut.
 const MENU_WIDTH: f32 = 260.0;
-/// How often the Controls page reads the sound from the synth.
-const POLL: Duration = Duration::from_secs(2);
 
 fn search_id(pane: Pane) -> Id {
     Id::unique(match pane {
@@ -54,6 +52,7 @@ impl eframe::App for App {
     /// or on another workspace): quitting must wait for a write then too.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.finish_job(ctx);
+        self.follow_sound(ctx);
         self.close_request(ctx);
     }
 
@@ -90,6 +89,15 @@ impl eframe::App for App {
                     .inner_margin(Margin::symmetric(16, 8)),
             )
             .show(ui, |ui| self.status_bar(ui));
+        if self.recovered.is_some() {
+            egui::Panel::bottom("recovered")
+                .frame(
+                    egui::Frame::new()
+                        .fill(p.surface_2)
+                        .inner_margin(Margin::symmetric(16, 8)),
+                )
+                .show(ui, |ui| self.recovered_bar(ui));
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(p.bg).inner_margin(16))
             .show(ui, |ui| match self.page {
@@ -367,6 +375,37 @@ impl App {
 
     // ───────────────────────────── Status bar ─────────────────────────────
 
+    /// Offers the copy of a sound that was replaced unsaved.
+    fn recovered_bar(&mut self, ui: &mut Ui) {
+        let p = self.palette;
+        let Some(recovered) = &self.recovered else {
+            return;
+        };
+        let text = format!(
+            "Your changes to \"{}\" weren't saved.",
+            recovered.program.name()
+        );
+        let ready = self.connected && self.busy.is_none();
+        let mut back = false;
+        let mut dismiss = false;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(text).color(p.text));
+            ui.add_space(8.0);
+            let tip = "Load a copy into the synth's edit buffer. Nothing is stored.";
+            back = add_primary(ui, ready, "Bring it back", &p, tip).clicked();
+            dismiss = ui
+                .button("Dismiss")
+                .on_hover_text("A copy stays in Recovered sounds, in the backup folder")
+                .clicked();
+        });
+        if back {
+            self.bring_back();
+        }
+        if dismiss {
+            self.recovered = None;
+        }
+    }
+
     fn status_bar(&mut self, ui: &mut Ui) {
         let p = self.palette;
         ui.set_min_height(24.0);
@@ -472,10 +511,7 @@ impl App {
                 } else if !self.backend.midi_setup().takes_program_change {
                     "Set MIDI Program Change to On in the synth's Global settings".to_string()
                 } else {
-                    format!(
-                        "Select {} on the synth. Changes not saved to a slot are lost.",
-                        self.step_target(by)
-                    )
+                    format!("Select {} on the synth", self.step_target(by))
                 };
                 if style::add_button(ui, ready, egui::Button::new(arrow), &tip).clicked() {
                     step = Some(by);
@@ -483,11 +519,16 @@ impl App {
             }
             ui.spacing_mut().item_spacing.x = 16.0;
             // Audition leaves the synth on the program selected before it.
-            let slot = self.synth_selected().filter(|_| self.auditioned.is_none());
+            let slot = self
+                .synth_selected()
+                .filter(|_| self.auditioned.is_none() && self.brought_back.is_none());
             let slot = slot.map(|location| location.to_string());
             if let Some(slot) = &slot {
                 ui.label(style::muted(slot, &p))
                     .on_hover_text("The program selected on the synth");
+            } else if self.brought_back.is_some() {
+                ui.label(style::muted("Brought back", &p))
+                    .on_hover_text("Loaded from the copy of your unsaved changes");
             } else if self.auditioned.is_some() {
                 ui.label(style::muted("Auditioned", &p))
                     .on_hover_text("Loaded by Audition. Nothing was stored.");
@@ -564,18 +605,6 @@ impl App {
         self.patch_info(ui);
         if let Some((text, colour)) = note {
             ui.label(RichText::new(text).color(colour));
-        }
-        if self.connected && self.controls.wants_sound() {
-            self.backend.read_sound();
-            self.polled_at = Instant::now();
-        }
-        // The synth doesn't report every change, so it is asked now and then,
-        // though not while something is being done here.
-        let idle =
-            self.busy.is_none() && self.dialog.is_none() && !ui.input(|i| i.pointer.any_down());
-        if self.connected && idle && self.polled_at.elapsed() >= POLL {
-            self.polled_at = Instant::now();
-            self.backend.poll_sound();
         }
         ui.horizontal(|ui| {
             let tip = "Read the sound and the Global settings from the synth again now";

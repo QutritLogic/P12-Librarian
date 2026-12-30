@@ -895,7 +895,15 @@ Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶
 #ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
 #ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
 Changes made before it connected don't: the synth alters some stored sounds as it loads them, so the app can't
-tell those from edits. It also can't ask when a program is selected on the synth itself.
+tell those from edits.
+
+The app can't ask before a program is selected on the synth itself. Instead it keeps a copy of a sound that is
+replaced with unsaved changes, in whichever way, and says so at the bottom of the window.
+#ui[Bring it back] loads the copy into the synth's edit buffer, where you can hear it again; nothing is stored
+until you use #ui[Save to slot…]. The synth's panel still shows the program you selected. #ui[Dismiss] closes the
+message. The last 10 copies are also kept as `.syx` files in _Recovered sounds_ in the backup folder, which can be
+opened in the _File_ pane. A copy needs the app to be running and connected while you edit. The last change before
+switching programs can be missed if the synth doesn't report it, such as some made in its menus.
 
 A knob with a thin track around it can be modulated. Right-click it and pick a source, such as LFO 1 or Velocity:
 the app takes a free slot of the mod matrix for it. Then drag the ring around the knob up or down to set the

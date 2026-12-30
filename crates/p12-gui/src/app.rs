@@ -28,6 +28,9 @@ use crate::themes::{self, FileTheme, Palette};
 /// The window's size at 100% zoom when the app starts, and the smallest it can be.
 /// How often, and how far apart, connecting is tried again after the synth
 /// comes back and doesn't answer.
+/// How often the sound being edited is read again.
+const POLL: Duration = Duration::from_secs(2);
+
 const RETRIES: u8 = 4;
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 
@@ -85,6 +88,13 @@ pub enum Page {
     Controls,
 }
 
+/// A sound that was replaced before it was stored.
+pub struct Recovered {
+    pub program: Program,
+    /// The slot it came from, if known.
+    slot: Option<Location>,
+}
+
 pub struct App {
     pub page: Page,
     pub controls: Controls,
@@ -125,6 +135,10 @@ pub struct App {
     pub os_version: String,
     /// The name of the patch last loaded into the edit buffer by Audition, shown in the menu bar.
     pub auditioned: Option<String>,
+    /// A copy of a sound replaced unsaved, offered to be brought back.
+    pub recovered: Option<Recovered>,
+    /// The sound is such a copy brought back, from this slot if known.
+    pub brought_back: Option<Option<Location>>,
     /// The port names connected to, to notice when they disappear.
     connected_ports: Option<(String, String)>,
     /// Connect by itself when a Prophet 12 appears; off after Disconnect, on after Connect.
@@ -228,6 +242,8 @@ impl App {
             output: None,
             connected: false,
             auditioned: None,
+            recovered: None,
+            brought_back: None,
             os_version: String::new(),
             connected_ports: None,
             auto_connect: true,
@@ -310,6 +326,139 @@ impl App {
         }
     }
 
+    /// Keeps up with the sound being edited: what is changed and selected on
+    /// the synth. For `App::logic`: a change of program while the window is
+    /// hidden must not lose unsaved changes.
+    pub fn follow_sound(&mut self, ctx: &egui::Context) {
+        let (before, replaced, changes) = self.backend.take_changes();
+        self.controls.smooth = self.settings.smooth_knobs;
+        self.controls.cable_thickness = self.settings.cable_thickness;
+        for change in before {
+            self.controls.received(change);
+        }
+        if replaced {
+            self.controls.replaced();
+            self.keep_lost();
+            self.brought_back = None;
+        }
+        match self.backend.take_sound() {
+            Some(Some(sound)) => {
+                self.controls.load(&sound);
+                if std::mem::take(&mut self.find_sound) {
+                    let slot = self.synth_selected.or_else(|| self.last_program());
+                    self.search = Some(find::Search::new(sound, slot));
+                }
+            }
+            Some(None) => self.controls.unread(),
+            None => {}
+        }
+        for (location, program) in self.backend.take_slots() {
+            self.search_on(location, &program);
+        }
+        // One slot at a time, and not while something else is using the synth.
+        if self.connected
+            && self.busy.is_none()
+            && let Some(search) = &mut self.search
+            && let Some(location) = search.next_slot()
+        {
+            if search.asked == 2 {
+                self.info("Looking through the programs for the one being edited…");
+            }
+            self.backend.read_slot(location);
+        }
+        if let Some(sound) = self.backend.take_polled()
+            && self.controls.polled(&sound)
+        {
+            self.keep_lost();
+            self.brought_back = None;
+        }
+        if let Some(globals) = self.backend.take_globals() {
+            self.controls.load_globals(&globals);
+        }
+        for change in changes {
+            self.controls.received(change);
+        }
+        // Not under a dialog, menu or drag, which act on what is shown.
+        if self.dialog.is_none()
+            && self.context_menu.is_none()
+            && self.drag.is_none()
+            && let Some(location) = self.backend.take_selection()
+        {
+            self.follow_synth(location);
+        }
+        if !self.connected {
+            return;
+        }
+        // Read on every page, so that there is something to make a copy from.
+        if self.busy.is_none() && self.controls.wants_sound() {
+            self.backend.read_sound();
+            self.polled_at = Instant::now();
+        }
+        // The synth doesn't report every change, so it is asked now and then,
+        // though not while something is being done here.
+        let idle =
+            self.busy.is_none() && self.dialog.is_none() && !ctx.input(|i| i.pointer.any_down());
+        if idle && self.polled_at.elapsed() >= POLL {
+            self.polled_at = Instant::now();
+            self.backend.poll_sound();
+        }
+        ctx.request_repaint_after(Duration::from_millis(500));
+    }
+
+    /// Saves a copy of any sound just replaced with changes unsaved, and offers
+    /// to bring it back. Call before what says where it came from moves on.
+    fn keep_lost(&mut self) {
+        for program in self.controls.take_lost() {
+            if let Err(e) = backend::keep_recovered(&program) {
+                self.error(e);
+            }
+            let slot = self.sound_slot();
+            self.recovered = Some(Recovered { program, slot });
+        }
+    }
+
+    /// The slot the sound being edited came from, if known.
+    fn sound_slot(&self) -> Option<Location> {
+        let selected = self.synth_selected.filter(|_| self.auditioned.is_none());
+        self.brought_back.unwrap_or(selected)
+    }
+
+    /// Puts the copy offered back in the synth's edit buffer.
+    pub fn bring_back(&mut self) {
+        if !self.connected || self.busy.is_some() {
+            return;
+        }
+        let Some(recovered) = self.recovered.take() else {
+            return;
+        };
+        // What is there now is kept in turn, if it holds changes.
+        let unsaved = self.controls.unsaved();
+        self.controls.set_aside();
+        self.keep_lost();
+        self.run("Bringing it back", false, move |b| {
+            let sent = b.load_sound(&recovered.program);
+            Ok(Box::new(move |app: &mut App| {
+                if let Err(e) = sent {
+                    if unsaved {
+                        app.controls.mark_unsaved();
+                    }
+                    app.recovered = Some(recovered);
+                    app.error(e);
+                    return;
+                }
+                app.controls.replaced();
+                // It isn't stored anywhere.
+                app.controls.mark_unsaved();
+                app.auditioned = None;
+                app.brought_back = Some(recovered.slot);
+                app.info(format!(
+                    "Brought \"{}\" back. It isn't stored: use Save to slot… to keep it.",
+                    recovered.program.name()
+                ));
+            }))
+        });
+    }
+
     /// Picks up theme file changes and port changes; keeps the look in step
     /// with the settings.
     pub fn tick(&mut self, ctx: &egui::Context) {
@@ -355,54 +504,6 @@ impl App {
                 self.connect_at = None;
                 self.connect(true);
             }
-        }
-        let (replaced, changes) = self.backend.take_changes();
-        self.controls.smooth = self.settings.smooth_knobs;
-        self.controls.cable_thickness = self.settings.cable_thickness;
-        if replaced {
-            self.controls.replaced();
-        }
-        match self.backend.take_sound() {
-            Some(Some(sound)) => {
-                self.controls.load(&sound);
-                if std::mem::take(&mut self.find_sound) {
-                    let slot = self.synth_selected.or_else(|| self.last_program());
-                    self.search = Some(find::Search::new(sound, slot));
-                }
-            }
-            Some(None) => self.controls.unread(),
-            None => {}
-        }
-        for (location, program) in self.backend.take_slots() {
-            self.search_on(location, &program);
-        }
-        // One slot at a time, and not while something else is using the synth.
-        if self.connected
-            && self.busy.is_none()
-            && let Some(search) = &mut self.search
-            && let Some(location) = search.next_slot()
-        {
-            if search.asked == 2 {
-                self.info("Looking through the programs for the one being edited…");
-            }
-            self.backend.read_slot(location);
-        }
-        if let Some(sound) = self.backend.take_polled() {
-            self.controls.polled(&sound);
-        }
-        if let Some(globals) = self.backend.take_globals() {
-            self.controls.load_globals(&globals);
-        }
-        for change in changes {
-            self.controls.received(change);
-        }
-        // Not under a dialog, menu or drag, which act on what is shown.
-        if self.dialog.is_none()
-            && self.context_menu.is_none()
-            && self.drag.is_none()
-            && let Some(location) = self.backend.take_selection()
-        {
-            self.follow_synth(location);
         }
         if Instant::now() >= self.next_port_check {
             self.next_port_check = Instant::now() + Duration::from_secs(2);
@@ -611,13 +712,12 @@ impl App {
             Ok(Box::new(move |app: &mut App| match result {
                 Ok(version) => {
                     app.controls.forget();
+                    app.keep_lost();
+                    app.brought_back = None;
                     app.os_version = version;
                     app.connected = true;
                     // Where the sound being edited is stored, for the patch lists.
                     app.find_sound = true;
-                    if app.page != Page::Controls {
-                        app.backend.read_sound();
-                    }
                     app.auditioned = None;
                     app.auto_connect = true;
                     app.connected_ports = Some(names);
@@ -1195,8 +1295,9 @@ impl App {
         if self.search.take().is_some_and(|search| search.asked > 1) {
             self.info("Stopped looking: another program was selected.");
         }
-        // Selecting a program replaced whatever Audition had loaded.
+        // Selecting a program replaced whatever was loaded from the app.
         self.auditioned = None;
+        self.brought_back = None;
         let slot = location.to_string();
         if self.settings.last_program.as_ref() != Some(&slot) {
             self.update_settings(|s| s.last_program = Some(slot));
@@ -1244,7 +1345,7 @@ impl App {
     /// Reads the sound and the Global settings again.
     pub fn read_again(&mut self) {
         self.controls.read_again();
-        if !self.connected || self.auditioned.is_some() {
+        if !self.connected || self.auditioned.is_some() || self.brought_back.is_some() {
             return;
         }
         // A slot the synth named stands; one not certain is looked for again.
@@ -1852,7 +1953,8 @@ impl App {
                 if !self.connected || self.busy.is_some() {
                     return;
                 }
-                self.controls.let_go();
+                self.controls.set_aside();
+                self.keep_lost();
                 self.follow_synth(target);
                 self.backend.select_program(target);
             }
@@ -1867,6 +1969,8 @@ impl App {
         }
         let settings = self.settings.audition;
         self.controls.replaced();
+        self.keep_lost();
+        self.brought_back = None;
         self.run("Auditioning", false, move |b| {
             b.audition(patch.id, settings)?;
             Ok(Box::new(move |app: &mut App| {
@@ -1897,7 +2001,7 @@ impl App {
         self.dialog = Some(Dialog::save_sound(
             name,
             generation,
-            self.synth_selected,
+            self.brought_back.flatten().or(self.synth_selected),
             then,
         ));
     }
@@ -1917,6 +2021,9 @@ impl App {
                 if saved {
                     app.controls.name = Some(name.clone());
                     app.controls.mark_saved();
+                    if app.brought_back.is_some() {
+                        app.brought_back = Some(Some(target));
+                    }
                 }
                 app.changed(
                     &format!("Saved \"{name}\" to {target} and verified it."),

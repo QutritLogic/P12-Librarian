@@ -21,6 +21,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   `p12 params` lists the parameters and their values.
 - Arrows on the Controls page select the previous or next program on the synth, and clicking
   the sound's name there shows it in the patch lists.
+- If the sound being edited is replaced before it was saved, such as by selecting another
+  program on the synth, the app keeps a copy and offers to bring it back. The last 10 copies are
+  kept in Recovered sounds in the backup folder.
 - After connecting, the app looks up the slot of the sound being edited, shows it on the
   Controls page and selects it in the Prophet 12 pane.
 - A Controls page in the app (Ctrl+2) with every parameter `set` takes as a knob, switch or
