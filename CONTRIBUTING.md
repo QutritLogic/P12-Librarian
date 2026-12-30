@@ -8,9 +8,9 @@ releases.
 
 Open an issue on GitHub and include:
 
-- the P12 Studio version (bottom right of the window) and how you got it (download or own build)
+- the P12 Studio version (Help → About P12 Studio) and how you got it (download or own build)
 - your operating system and version; on a Mac, whether it has an Intel or Apple chip
-- the synth model and OS version shown in the header, or that you used the simulator
+- the synth model and OS version (click the light at the top right), or that you used the simulator
 - what you did, what you expected and what happened instead
 
 Never post backups or `.syx` files you don't want to share publicly.
