@@ -51,7 +51,7 @@ Installed-Size: $(du -sk "$root/usr" | cut -f1)
 Maintainer: Qutrit <qutritlogic@proton.me>
 Section: sound
 Priority: optional
-Homepage: https://qutrit.se/p12-librarian/
+Homepage: https://qutrit.se/p12-studio/
 Depends: libc6 (>= $glibc), libgcc-s1, libasound2t64 | libasound2, libgl1, libegl1, libx11-6, libx11-xcb1, libxcb1, libxcursor1, libxi6, libxrandr2, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1
 Recommends: xdg-desktop-portal-gtk | xdg-desktop-portal-backend | zenity, xdg-utils
 Conflicts: p12-librarian, dsi-prophet-12-librarian, dsi-prophet-12-patch-librarian

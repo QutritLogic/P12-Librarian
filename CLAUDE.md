@@ -1,7 +1,7 @@
 # P12 Studio: notes for Claude Code
 
 An editor and patch librarian for the Sequential (Dave Smith Instruments) Prophet 12 (called
-P12 Librarian up to 2.2.1; the settings folder and web page still say so), open source under the
+P12 Librarian up to 2.2.2; the settings folder still says so), open source under the
 MIT License, by **Qutrit** (qutritlogic@proton.me) at <https://qutrit.se>. Start with
 `README.md` and `CONTRIBUTING.md`; on macOS also `docs/macos.md`.
 
@@ -48,7 +48,7 @@ MIT License, by **Qutrit** (qutritlogic@proton.me) at <https://qutrit.se>. Start
   compares. Don't add a write path that skips it.
 - The Factory banks (F1–F4) are never written; only U1–U4.
 - **Test with the simulator**, not a real synth: `cargo run --release -p p12-sim` (see
-  `README.md`, "Testing without the synth"). Never send anything to a real Prophet 12 unless the
+  `docs/building.md`, "Testing without the synth"). Never send anything to a real Prophet 12 unless the
   person you're working with asks for it explicitly.
 
 ## Layout
@@ -65,7 +65,7 @@ docs/              user guide (Typst; user-guide.pdf is built from it), macOS bu
 ```
 
 SysEx details found by testing a real synth are in comments in `crates/p12-core/src/sysex.rs` and
-`program.rs`, and in `README.md` ("Program data layout"). Trust those over the manual where they
+`program.rs`, and in `docs/building.md` ("Program data layout"). Trust those over the manual where they
 differ.
 
 ## Checking a change

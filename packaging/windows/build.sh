@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the Windows installer of the app drawn with egui (crates/p12-gui), on Linux. Needs
 # cargo-xwin, the x86_64-pc-windows-msvc Rust target, clang, lld, llvm (for llvm-rc) and NSIS
-# (makensis); see README.md, "Windows installer, built on Linux". XWIN_ACCEPT_LICENSE=1 accepts
+# (makensis); see docs/building.md, "Windows installer, built on Linux". XWIN_ACCEPT_LICENSE=1 accepts
 # the licence of the Microsoft libraries that cargo-xwin downloads.
 #   XWIN_ACCEPT_LICENSE=1 packaging/windows/build.sh
 #     ->  target/windows/P12-Studio_<version>_x64-setup.exe

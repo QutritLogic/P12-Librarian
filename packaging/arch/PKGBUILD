@@ -7,10 +7,10 @@ pkgver=1.1.2
 pkgrel=1
 pkgdesc="Editor and patch librarian for the Sequential Prophet 12"
 arch=('x86_64')
-# The app's name up to 2.2.1.
+# The app's name up to 2.2.2.
 conflicts=('p12-librarian')
 replaces=('p12-librarian')
-url="https://qutrit.se/p12-librarian/"
+url="https://qutrit.se/p12-studio/"
 license=('MIT')
 # The app links only to ALSA; winit and glow load the others when it starts. File dialogs go
 # through the desktop portal, and folders and the user guide open with xdg-open.

@@ -15,7 +15,7 @@ RequestExecutionLevel user
 !define EXE "p12-studio.exe"
 !define PUBLISHER "Daniel Sandberg"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT}"
-; The app's name up to 2.2.1.
+; The app's name up to 2.2.2.
 !define OLDPRODUCT "P12 Librarian"
 !define OLDEXE "p12-librarian.exe"
 !define OLDUNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OLDPRODUCT}"
@@ -143,7 +143,7 @@ Section "Install"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\${EXE}"
   WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "${PUBLISHER}"
-  WriteRegStr HKCU "${UNINSTKEY}" "URLInfoAbout" "https://qutrit.se/p12-librarian/"
+  WriteRegStr HKCU "${UNINSTKEY}" "URLInfoAbout" "https://qutrit.se/p12-studio/"
   WriteRegStr HKCU "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
