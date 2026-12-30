@@ -410,13 +410,18 @@ impl App {
             recovered.program.name()
         );
         let ready = self.connected && self.busy.is_none();
+        let tip = match self.return_slot(recovered) {
+            Some(slot) => {
+                format!("Select {slot} on the synth and load the copy. Nothing is stored.")
+            }
+            None => "Load a copy into the synth's edit buffer. Nothing is stored.".to_string(),
+        };
         let mut back = false;
         let mut dismiss = false;
         ui.horizontal(|ui| {
             ui.label(RichText::new(text).color(p.text));
             ui.add_space(8.0);
-            let tip = "Load a copy into the synth's edit buffer. Nothing is stored.";
-            back = add_primary(ui, ready, "Bring it back", &p, tip).clicked();
+            back = add_primary(ui, ready, "Bring it back", &p, &tip).clicked();
             dismiss = ui
                 .button("Dismiss")
                 .on_hover_text("A copy stays in Recovered sounds, in the backup folder")

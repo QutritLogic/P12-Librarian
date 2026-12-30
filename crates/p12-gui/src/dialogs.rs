@@ -1203,19 +1203,22 @@ fn recovered(ctx: &egui::Context, app: &mut App) -> bool {
         app.backup_dir
     );
     let waiting_after = app.recovered.len() - 1;
+    let how = match app.return_slot(recovered) {
+        Some(slot) => format!(
+            "Bring it back selects {slot} on the synth again and loads the copy, so the sound \
+             is as you left it. Nothing is stored until you use Save to slot…."
+        ),
+        None => "Bring it back loads the copy into the synth's edit buffer, so you can hear it \
+                 again. Nothing is stored until you use Save to slot…."
+            .to_string(),
+    };
     let wait =
         waiting(app).or_else(|| (!app.connected).then(|| "Connect to the Prophet 12".into()));
     let mut back = false;
     let mut dismiss = false;
     modal(ctx, &p, "Your changes weren't saved", 480.0, |ui| {
         ui.add(egui::Label::new(what).wrap());
-        ui.add(
-            egui::Label::new(
-                "Bring it back loads the copy into the synth's edit buffer, so you can hear \
-                 it again. Nothing is stored until you use Save to slot….",
-            )
-            .wrap(),
-        );
+        ui.add(egui::Label::new(how).wrap());
         if waiting_after > 0 {
             let more = if waiting_after == 1 {
                 "1 more sound was replaced since, and is offered next.".to_string()
