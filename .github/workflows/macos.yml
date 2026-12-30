@@ -18,8 +18,9 @@ permissions:
   contents: read
 
 jobs:
+  # On an Intel Mac, which builds for both chips: GitHub often has no free one with Apple's.
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,14 +55,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: started-on-apple-chip
+          name: started-on-intel-chip
           path: ${{ runner.temp }}/try
 
-  # The same disk image on an Intel chip. A job of its own, so that waiting for a Mac here
+  # The same disk image on an Apple chip. A job of its own, so that waiting for a Mac here
   # doesn't hold back the disk image.
-  intel:
+  apple:
     needs: build
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -84,5 +85,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: started-on-intel-chip
+          name: started-on-apple-chip
           path: ${{ runner.temp }}/try
