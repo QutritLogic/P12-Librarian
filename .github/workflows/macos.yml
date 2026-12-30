@@ -1,0 +1,92 @@
+# Builds the macOS disk image of a release and starts it against the simulator. Run by hand
+# (Actions, macOS app, Run workflow) after tagging a release; pull requests that change how it
+# is built run it too. The disk image is an artifact of the run, to attach to the release.
+name: macOS app
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag to build (the latest, if empty)
+        required: false
+  pull_request:
+    paths:
+      - packaging/macos/**
+      - .github/workflows/macos.yml
+
+permissions:
+  contents: read
+
+jobs:
+  # On an Intel Mac, which builds for both chips: GitHub often has no free one with Apple's.
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Source of the release
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          ref=${REF:-$(git describe --tags --abbrev=0)}
+          echo "Building $ref"
+          git worktree add ../src "$ref"
+          # Releases up to 3.0.0 list only the Linux and Windows libraries' licences.
+          grep -q apple-darwin ../src/licenses/about.toml || cp licenses/rust.md ../src/licenses/
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin, aarch64-apple-darwin
+
+      - name: Disk image
+        run: |
+          packaging/macos/build.sh ../src
+          # upload-artifact takes no path with '..' in it.
+          mkdir dmg && cp ../src/target/macos/*.dmg dmg/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: disk-image
+          path: dmg/*.dmg
+          if-no-files-found: error
+
+      - name: Start it
+        run: packaging/macos/try.sh dmg/*.dmg ../src "$RUNNER_TEMP/try"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: started-on-intel-chip
+          path: ${{ runner.temp }}/try
+
+  # The same disk image on an Apple chip. A job of its own, so that waiting for a Mac here
+  # doesn't hold back the disk image.
+  apple:
+    needs: build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Source of the release
+        env:
+          REF: ${{ inputs.ref }}
+        run: git worktree add ../src "${REF:-$(git describe --tags --abbrev=0)}"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: disk-image
+
+      - name: Start it
+        run: packaging/macos/try.sh *.dmg ../src "$RUNNER_TEMP/try"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: started-on-apple-chip
+          path: ${{ runner.temp }}/try
