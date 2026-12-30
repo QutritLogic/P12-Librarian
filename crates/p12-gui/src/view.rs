@@ -89,7 +89,7 @@ impl eframe::App for App {
                     .inner_margin(Margin::symmetric(16, 8)),
             )
             .show(ui, |ui| self.status_bar(ui));
-        if self.recovered.is_some() {
+        if self.recovered.as_ref().is_some_and(|r| !r.announce) {
             egui::Panel::bottom("recovered")
                 .frame(
                     egui::Frame::new()

@@ -92,7 +92,10 @@ pub enum Page {
 pub struct Recovered {
     pub program: Program,
     /// The slot it came from, if known.
-    slot: Option<Location>,
+    pub slot: Option<Location>,
+    /// It was replaced without the user choosing to, so say so in a dialog
+    /// rather than only in a line at the bottom.
+    pub announce: bool,
 }
 
 pub struct App {
@@ -338,7 +341,7 @@ impl App {
         }
         if replaced {
             self.controls.replaced();
-            self.keep_lost();
+            self.keep_lost(true);
             self.brought_back = None;
         }
         match self.backend.take_sound() {
@@ -369,7 +372,7 @@ impl App {
         if let Some(sound) = self.backend.take_polled()
             && self.controls.polled(&sound)
         {
-            self.keep_lost();
+            self.keep_lost(true);
             self.brought_back = None;
         }
         if let Some(globals) = self.backend.take_globals() {
@@ -379,12 +382,21 @@ impl App {
             self.controls.received(change);
         }
         // Not under a dialog, menu or drag, which act on what is shown.
-        if self.dialog.is_none()
+        let free = self.dialog.as_ref().is_none_or(Dialog::follows_synth);
+        if free
             && self.context_menu.is_none()
             && self.drag.is_none()
             && let Some(location) = self.backend.take_selection()
         {
             self.follow_synth(location);
+        }
+        // Once nothing else is being asked or done.
+        if self.dialog.is_none()
+            && self.context_menu.is_none()
+            && self.drag.is_none()
+            && self.recovered.as_ref().is_some_and(|r| r.announce)
+        {
+            self.dialog = Some(Dialog::Recovered);
         }
         if !self.connected {
             return;
@@ -396,8 +408,9 @@ impl App {
         }
         // The synth doesn't report every change, so it is asked now and then,
         // though not while something is being done here.
-        let idle =
-            self.busy.is_none() && self.dialog.is_none() && !ctx.input(|i| i.pointer.any_down());
+        let idle = self.busy.is_none()
+            && self.dialog.as_ref().is_none_or(Dialog::follows_synth)
+            && !ctx.input(|i| i.pointer.any_down());
         if idle && self.polled_at.elapsed() >= POLL {
             self.polled_at = Instant::now();
             self.backend.poll_sound();
@@ -406,14 +419,19 @@ impl App {
     }
 
     /// Saves a copy of any sound just replaced with changes unsaved, and offers
-    /// to bring it back. Call before what says where it came from moves on.
-    fn keep_lost(&mut self) {
+    /// to bring it back, in a dialog if `announce`. Call before what says where
+    /// it came from moves on.
+    fn keep_lost(&mut self, announce: bool) {
         for program in self.controls.take_lost() {
             if let Err(e) = backend::keep_recovered(&program) {
                 self.error(e);
             }
             let slot = self.sound_slot();
-            self.recovered = Some(Recovered { program, slot });
+            self.recovered = Some(Recovered {
+                program,
+                slot,
+                announce,
+            });
         }
     }
 
@@ -434,7 +452,7 @@ impl App {
         // What is there now is kept in turn, if it holds changes.
         let unsaved = self.controls.unsaved();
         self.controls.set_aside();
-        self.keep_lost();
+        self.keep_lost(true);
         self.run("Bringing it back", false, move |b| {
             let sent = b.load_sound(&recovered.program);
             Ok(Box::new(move |app: &mut App| {
@@ -712,7 +730,7 @@ impl App {
             Ok(Box::new(move |app: &mut App| match result {
                 Ok(version) => {
                     app.controls.forget();
-                    app.keep_lost();
+                    app.keep_lost(true);
                     app.brought_back = None;
                     app.os_version = version;
                     app.connected = true;
@@ -1954,7 +1972,8 @@ impl App {
                     return;
                 }
                 self.controls.set_aside();
-                self.keep_lost();
+                // Asked about already, if there was anything to lose.
+                self.keep_lost(false);
                 self.follow_synth(target);
                 self.backend.select_program(target);
             }
@@ -1969,7 +1988,7 @@ impl App {
         }
         let settings = self.settings.audition;
         self.controls.replaced();
-        self.keep_lost();
+        self.keep_lost(false);
         self.brought_back = None;
         self.run("Auditioning", false, move |b| {
             b.audition(patch.id, settings)?;
