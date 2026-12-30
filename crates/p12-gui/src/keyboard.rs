@@ -94,6 +94,14 @@ pub fn port_stem(name: &str) -> &str {
     }
 }
 
+/// A port's name without the device's said again before it, as ALSA gives it.
+fn shown(name: &str) -> &str {
+    match name.split_once(':') {
+        Some((device, port)) if port.starts_with(device) => port,
+        _ => name,
+    }
+}
+
 /// Whether an input can be passed through to the synth: not the synth itself,
 /// which would play what it is sent, nor the app.
 fn passable(name: &str) -> bool {
@@ -263,8 +271,7 @@ fn controls(ui: &mut Ui, app: &mut App, p: &Palette) {
                  keys in the row above. Z and X change the octave, C and V the velocity. The \
                  letters show while the pointer is over the keys.",
             );
-        ui.add_space(8.0);
-        input_choice(ui, app);
+        input_choice(ui, app, p);
         ui.add_space(8.0);
 
         // These say how the keys here play, so they fold away with them.
@@ -354,37 +361,68 @@ fn fold_button(ui: &mut Ui, folded: bool) -> egui::Response {
     response
 }
 
-/// The keyboard passed through to the synth.
-fn input_choice(ui: &mut Ui, app: &mut App) {
+/// The keyboard passed through to the synth: a MIDI plug, coloured by how it
+/// stands, which opens the list of them.
+fn input_choice(ui: &mut Ui, app: &mut App, p: &Palette) {
     let names: Vec<String> = app
         .input_names()
         .filter(|name| passable(name))
         .map(|name| port_stem(name).to_string())
         .collect();
     let mut chosen = app.settings.keyboard_input.clone();
-    let text = match &chosen {
-        None => "—".to_string(),
-        Some(name) if names.contains(name) => name.clone(),
-        Some(name) => format!("{name} (not plugged in)"),
-    };
-    ui.label("Input");
-    egui::ComboBox::from_id_salt("keyboard input")
-        .selected_text(text)
-        .width(240.0)
-        .truncate()
-        .show_ui(ui, |ui| {
-            ui.selectable_value(&mut chosen, None, "—");
-            for name in &names {
-                ui.selectable_value(&mut chosen, Some(name.clone()), name);
+    let (colour, state, problem) = match &chosen {
+        None => (p.muted, "No MIDI keyboard chosen.".to_string(), false),
+        Some(name) if !names.contains(name) => {
+            let state = format!("{} isn't plugged in.", shown(name));
+            (p.danger, state, true)
+        }
+        Some(name) => match &app.keyboard_error {
+            Some(error) => (p.danger, error.clone(), true),
+            None => {
+                let state = format!("{} plays through to the synth.", shown(name));
+                (p.ok, state, false)
             }
-        })
-        .response
-        .on_hover_text(
-            "A MIDI keyboard or controller plugged into the computer, passed through to the synth. It stays on while this panel is closed.",
-        );
+        },
+    };
+    let tip = format!(
+        "{state}\nClick to choose a MIDI keyboard or controller plugged into the computer. It stays \
+         on while this panel is closed."
+    );
+    let response = plug_button(ui, colour).on_hover_text(tip);
+    egui::Popup::menu(&response).show(|ui| {
+        ui.set_min_width(240.0);
+        ui.label(style::muted("MIDI keyboard", p).size(style::SMALL));
+        if problem {
+            ui.label(RichText::new(&state).color(p.danger));
+        }
+        ui.selectable_value(&mut chosen, None, "None");
+        for name in &names {
+            ui.selectable_value(&mut chosen, Some(name.clone()), shown(name));
+        }
+    });
     if chosen != app.settings.keyboard_input {
         app.update_settings(|s| s.keyboard_input = chosen);
     }
+}
+
+/// A button showing the end of a MIDI cable: a ring with its five pins.
+fn plug_button(ui: &mut Ui, colour: Color32) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(28.0, 22.0), Sense::click());
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "MIDI keyboard input"));
+    if response.hovered() || response.has_focus() {
+        let look = ui.style().interact(&response);
+        ui.painter()
+            .rect_filled(rect, look.corner_radius, look.weak_bg_fill);
+    }
+    let middle = rect.center();
+    ui.painter()
+        .circle_stroke(middle, 8.0, Stroke::new(1.5, colour));
+    for degrees in [0.0_f32, 45.0, 90.0, 135.0, 180.0] {
+        let at = middle + Vec2::angled(degrees.to_radians()) * 4.5;
+        ui.painter().circle_filled(at, 1.2, colour);
+    }
+    response
 }
 
 /// A key as drawn: its note and place.
@@ -683,6 +721,10 @@ mod tests {
             port_stem(name),
             "Arturia KeyStep 37:Arturia KeyStep 37 MIDI 1"
         );
+        assert_eq!(shown("KeyStep 37:KeyStep 37 MIDI 1"), "KeyStep 37 MIDI 1");
+        for name in ["KeyStep 37", "A 2:x"] {
+            assert_eq!(shown(name), name);
+        }
         for name in ["KeyStep 37", "Port 1", "A 2:x"] {
             assert_eq!(port_stem(name), name);
         }

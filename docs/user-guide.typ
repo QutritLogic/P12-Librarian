@@ -999,7 +999,7 @@ Adding or removing steps sends the whole sound back to the synth, since the numb
 
 #ui[Keyboard] in the menu bar, #ui[View → Keyboard] or #key("Ctrl", "K") shows a keyboard above the status bar, on
 both pages, and closes it again. The double arrow on the panel folds the keys down to leave its top row, with
-#ui[Input] and #ui[Hold], and the same arrow brings them back.
+the MIDI keyboard's symbol and #ui[Hold], and the same arrow brings them back.
 
 - The keys start at C0 each time the app is started; #ui[Octave] #ui[−] and #ui[+] move them.
 - Click a key, or drag across them. The computer's keys #key("A") to #key("P") also play, laid out as on a piano,
@@ -1012,8 +1012,9 @@ both pages, and closes it again. The double arrow on the panel folds the keys do
   passed through, until it is turned off again. It carries on when the panel is folded or closed; closed, the
   button in the menu bar reads #ui[Keyboard (Hold)]. It is the app's own: it is separate from the synth's Hold
   button, and doesn't hold notes played on the synth's keys.
-- #ui[Input] passes a MIDI keyboard or controller plugged into the computer through to the synth, on the synth's
-  MIDI channel: notes, pressure, pitch bend and controllers such as the mod wheel and sustain pedal. It stays on
+- The MIDI plug beside #ui[Keyboard] chooses a MIDI keyboard or controller plugged into the computer to pass
+  through to the synth. It is green while one plays through, grey when none is chosen and red when the one chosen
+  is missing or can't be opened. What it plays goes to the synth on the synth's MIDI channel: notes, pressure, pitch bend and controllers such as the mod wheel and sustain pedal. It stays on
   while the panel is folded or closed, and picks the keyboard up again when it is plugged back in. SysEx, program changes,
   bank selection, NRPN and clock from it are not passed on, so it can't change what the synth has stored or
   selected.
