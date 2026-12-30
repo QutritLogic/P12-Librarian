@@ -452,7 +452,7 @@ impl App {
                 app.auditioned = None;
                 app.brought_back = Some(recovered.slot);
                 app.info(format!(
-                    "Brought \"{}\" back. It isn't stored: use Save to slot… to keep it.",
+                    "Brought \"{}\" back into the edit buffer. Nothing was stored.",
                     recovered.program.name()
                 ));
             }))

@@ -384,18 +384,25 @@ fn keep_in(dir: &Path, program: &Program, stamp: &str) -> CmdResult<()> {
     write_syx(&path, &[message])?;
 
     let entries = fs::read_dir(dir).map_err(|e| format!("Reading {}: {e}", dir.display()))?;
-    let mut copies: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(is_copy)
-        })
-        .collect();
+    let mut copies = Vec::new();
+    let found = entries.flatten().map(|entry| entry.path()).filter(|path| {
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(is_copy)
+    });
+    let remove =
+        |old: &Path| fs::remove_file(old).map_err(|e| format!("Deleting {}: {e}", old.display()));
+    for old in found {
+        // The same sound again, brought back and left once more, is kept once.
+        if old != path && fs::read(&old).is_ok_and(|held| held == data) {
+            remove(&old)?;
+        } else {
+            copies.push(old);
+        }
+    }
     copies.sort();
     for old in copies.iter().rev().skip(RECOVERED_KEPT) {
-        fs::remove_file(old).map_err(|e| format!("Deleting {}: {e}", old.display()))?;
+        remove(old)?;
     }
     Ok(())
 }
@@ -1617,10 +1624,13 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("my own.syx"), "").unwrap();
-        let program = Program::from_bytes(&[0; 1024]).unwrap();
+        let mut program = Program::from_bytes(&[0; 1024]).unwrap();
         for second in 10..22 {
+            program.set_value(90, second);
             keep_in(&dir, &program, &format!("20261230-1200{second}")).unwrap();
         }
+        // The same sound again takes the place of its earlier copy.
+        keep_in(&dir, &program, "20261230-120030").unwrap();
         let mut names: Vec<String> = fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -1629,6 +1639,8 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(names.len(), RECOVERED_KEPT + 1);
         assert!(names[0].starts_with("20261230-120012"));
+        assert!(names[RECOVERED_KEPT - 1].starts_with("20261230-120030"));
+        assert!(!names.iter().any(|n| n.starts_with("20261230-120021")));
         assert_eq!(names.last().unwrap(), "my own.syx");
     }
 
