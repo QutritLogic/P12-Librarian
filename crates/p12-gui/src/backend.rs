@@ -33,6 +33,9 @@ const WRITE_SETTLE: Duration = Duration::from_millis(150);
 /// audition note, so the note sounds with the new patch.
 const AUDITION_LOAD_SETTLE: Duration = Duration::from_millis(50);
 const AUDITION_VELOCITY: u8 = 100;
+/// Pause between selecting a program and loading a sound over it, so that the
+/// program's own doesn't land on top.
+const SELECT_SETTLE: Duration = Duration::from_millis(100);
 
 pub type CmdResult<T> = Result<T, String>;
 
@@ -1015,11 +1018,20 @@ impl Backend {
         Ok(())
     }
 
-    /// Puts a sound in the edit buffer; nothing is stored on the synth.
-    pub fn load_sound(&self, program: &Program) -> CmdResult<()> {
+    /// Puts a sound in the edit buffer, first selecting `slot` on the synth if
+    /// given, so that its panel shows where the sound came from. Nothing is
+    /// stored on the synth.
+    pub fn load_sound(&self, program: &Program, slot: Option<Location>) -> CmdResult<()> {
         // Changes still waiting were for the sound being replaced.
         lock(&self.outbox).clear();
-        self.with_synth(|synth| synth.send_edit_buffer(program).str_err())
+        self.with_synth(|synth| {
+            if let Some(slot) = slot {
+                let channel = synth_channel(synth);
+                synth.select_program(channel, slot).str_err()?;
+                thread::sleep(SELECT_SETTLE);
+            }
+            synth.send_edit_buffer(program).str_err()
+        })
     }
 
     /// The one way programs get stored on the synth: reads the current contents

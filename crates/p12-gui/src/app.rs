@@ -446,6 +446,14 @@ impl App {
         self.brought_back.unwrap_or(selected)
     }
 
+    /// The slot bringing a sound back selects on the synth: the one it came
+    /// from, if that is known and the synth takes program changes.
+    pub fn return_slot(&self, recovered: &Recovered) -> Option<Location> {
+        recovered
+            .slot
+            .filter(|_| self.backend.midi_setup().takes_program_change)
+    }
+
     /// Puts the copy offered back in the synth's edit buffer.
     pub fn bring_back(&mut self) {
         if !self.connected || self.busy.is_some() {
@@ -459,8 +467,9 @@ impl App {
         let unsaved = self.controls.unsaved();
         self.controls.set_aside();
         self.keep_lost(true);
+        let slot = self.return_slot(&recovered);
         self.run("Bringing it back", false, move |b| {
-            let sent = b.load_sound(&recovered.program);
+            let sent = b.load_sound(&recovered.program, slot);
             Ok(Box::new(move |app: &mut App| {
                 if let Err(e) = sent {
                     if unsaved {
@@ -474,11 +483,19 @@ impl App {
                 // It isn't stored anywhere.
                 app.controls.mark_unsaved();
                 app.auditioned = None;
-                app.brought_back = Some(recovered.slot);
-                app.info(format!(
-                    "Brought \"{}\" back into the edit buffer. Nothing was stored.",
-                    recovered.program.name()
-                ));
+                let name = recovered.program.name();
+                if let Some(slot) = slot {
+                    // The synth is on its program again, as before it was left.
+                    app.follow_synth(slot);
+                    app.info(format!(
+                        "Brought \"{name}\" back on {slot}. Nothing was stored."
+                    ));
+                } else {
+                    app.brought_back = Some(recovered.slot);
+                    app.info(format!(
+                        "Brought \"{name}\" back into the edit buffer. Nothing was stored."
+                    ));
+                }
             }))
         });
     }
