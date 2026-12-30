@@ -875,7 +875,12 @@ file, or starting a new list, shows the lists.
 
 The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B, and
 whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name
-that has them. The slot is only known once a program has been selected on the synth.
+that has them. The slot is only known once a program has been selected on the synth, or with the arrows.
+
+#ui[◀] and #ui[▶] select the previous or next program on the synth, through all eight banks and round again. The
+synth can't be asked which program it is on, so until it has said, they step from the last one the app saw. As when
+selecting on the synth, changes that aren't saved to a slot are lost. *MIDI Program Change* must be on in the
+synth's Global settings. Clicking the sound's name goes to the patch lists, with its slot selected.
 
 Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways to 0.
 Each change is sent to the sound being edited on the synth as you make it. Nothing is stored until you save it:
