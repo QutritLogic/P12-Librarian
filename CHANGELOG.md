@@ -67,6 +67,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ### Changed
 
+- A new icon: "12" drawn with two patch cables.
 - The app is now called P12 Studio. The program, the packages and the installer are renamed, and
   installing one replaces P12 Librarian. Settings, favourites, tags, themes and backups are kept;
   their folders keep the old name.

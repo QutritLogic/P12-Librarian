@@ -1,8 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-<!-- Nord, as Qommander's icon: a Polar Night tile with a #4C566A edge, Snow Storm keys, and the
-     bookmark in Aurora red over the middle of the keyboard. 48 px and up; icon-16/24/32.svg below. -->
+<!-- "12" drawn with two patch cables, in Nord colours. 48 px and up; icon-16/24/32.svg below. -->
 <rect x="4" y="4" width="504" height="504" rx="108" fill="#2E3440" stroke="#4C566A" stroke-width="8"/>
-<g fill="#D8DEE9"><rect x="64" y="140" width="90" height="284" rx="12"/><rect x="162" y="140" width="90" height="284" rx="12"/><rect x="260" y="140" width="90" height="284" rx="12"/><rect x="358" y="140" width="90" height="284" rx="12"/></g>
-<g fill="#2E3440"><rect x="131" y="140" width="54" height="170" rx="8"/><rect x="327" y="140" width="54" height="170" rx="8"/></g>
-<path d="M220 88H292V352L256 316L220 352Z" fill="#BF616A"/>
+<g transform="translate(0 -10)">
+<path d="M92 180 L160 120 L160 388" fill="none" stroke="#2E3440" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M92 180 L160 120 L160 388" fill="none" stroke="#B48EAD" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M248 184 C248 100 420 92 414 196 C410 262 296 312 252 388 L420 388" fill="none" stroke="#2E3440" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M248 184 C248 100 420 92 414 196 C410 262 296 312 252 388 L420 388" fill="none" stroke="#88C0D0" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="92" cy="180" r="47" fill="#2E3440"/><circle cx="92" cy="180" r="38" fill="#B48EAD"/><circle cx="92" cy="180" r="16" fill="#2E3440"/>
+<circle cx="160" cy="392" r="47" fill="#2E3440"/><circle cx="160" cy="392" r="38" fill="#B48EAD"/><circle cx="160" cy="392" r="16" fill="#2E3440"/>
+<circle cx="248" cy="188" r="47" fill="#2E3440"/><circle cx="248" cy="188" r="38" fill="#88C0D0"/><circle cx="248" cy="188" r="16" fill="#2E3440"/>
+<circle cx="420" cy="388" r="47" fill="#2E3440"/><circle cx="420" cy="388" r="38" fill="#88C0D0"/><circle cx="420" cy="388" r="16" fill="#2E3440"/>
+</g>
 </svg>
