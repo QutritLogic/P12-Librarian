@@ -2,6 +2,19 @@
 
 Planned work that isn't started yet. Each item says what it's for and what is known so far.
 
+## Keep an envelope's knobs in view when the "Bring it back" bar appears
+
+On the Envelopes tab with an envelope's picture open above the source bar, the bar that offers to
+bring back an unsaved sound takes room from the page, and the picture then covers the lower part of
+the envelope's knobs until the page is scrolled. Seen with 3.1.0, after Initialize with unsaved
+changes, on the simulator.
+
+What is known:
+
+- The page follows the panel only while the picture above the source bar slides or changes height
+  (`settings` in `crates/p12-gui/src/control.rs`), not when something else makes the page shorter.
+- Following when the page's height changes would cover this and resizing the window.
+
 ## Pass a controller's MIDI clock to the synth
 
 So that the synth's arpeggiator, delays and synced LFOs follow the tempo of a controller or
