@@ -89,6 +89,8 @@ pub enum Dialog {
     Tags(TagsState),
     Renumber(RenumberState),
     ConfirmDiscard(Pending),
+    /// Says that unsaved changes were replaced, and offers `App::recovered`.
+    Recovered,
     /// Asks before unsaved changes to the sound being edited are lost.
     ReplaceSound {
         then: Replace,
@@ -365,6 +367,12 @@ impl Dialog {
         Self::ConfirmDiscard(then)
     }
 
+    /// Whether what is selected on the synth is still followed while it is
+    /// open: it doesn't act on what is shown.
+    pub fn follows_synth(&self) -> bool {
+        matches!(self, Self::Recovered)
+    }
+
     /// Whether the user must answer before doing anything else (the disclaimer at first start).
     pub fn blocks_menu(&self) -> bool {
         matches!(self, Self::Disclaimer { accept: true, .. })
@@ -388,6 +396,7 @@ impl Dialog {
             Self::Tags(state) => tags(ctx, app, state),
             Self::Renumber(state) => renumber(ctx, app, state),
             Self::ConfirmDiscard(then) => confirm_discard(ctx, app, then),
+            Self::Recovered => recovered(ctx, app),
             Self::ReplaceSound { then, generation } => replace_sound(ctx, app, then, *generation),
         }
     }
@@ -1176,6 +1185,72 @@ fn replace_sound(ctx: &egui::Context, app: &mut App, then: &Replace, generation:
         return false;
     }
     !(cancel || close)
+}
+
+/// Closed only by its buttons and Esc: a stray click while playing mustn't
+/// throw the offer away.
+fn recovered(ctx: &egui::Context, app: &mut App) -> bool {
+    let p = app.palette;
+    let Some(recovered) = app.recovered.first() else {
+        return false;
+    };
+    let from = recovered
+        .slot
+        .map_or_else(String::new, |slot| format!(" from {slot}"));
+    let what = format!(
+        "\"{}\"{from} had changes that weren't saved when another sound took its place on \
+         the synth. The app kept a copy.",
+        recovered.program.name()
+    );
+    let folder = format!(
+        "The copy is also in Recovered sounds, in {}.",
+        app.backup_dir
+    );
+    let waiting_after = app.recovered.len() - 1;
+    let wait =
+        waiting(app).or_else(|| (!app.connected).then(|| "Connect to the Prophet 12".into()));
+    let mut back = false;
+    let mut dismiss = false;
+    modal(ctx, &p, "Your changes weren't saved", 480.0, |ui| {
+        ui.add(egui::Label::new(what).wrap());
+        ui.add(
+            egui::Label::new(
+                "Bring it back loads the copy into the synth's edit buffer, so you can hear \
+                 it again. Nothing is stored until you use Save to slot….",
+            )
+            .wrap(),
+        );
+        if waiting_after > 0 {
+            let more = if waiting_after == 1 {
+                "1 more sound was replaced since, and is offered next.".to_string()
+            } else {
+                format!("{waiting_after} more sounds were replaced since, and are offered next.")
+            };
+            ui.add(egui::Label::new(more).wrap());
+        }
+        style::note(ui, folder, &p);
+        buttons(
+            ui,
+            |_| {},
+            |ui| {
+                let tip = wait.as_deref().unwrap_or("Load the copy into the synth");
+                back = add_primary(ui, wait.is_none(), "Bring it back", &p, tip).clicked();
+                dismiss = ui
+                    .button("Dismiss")
+                    .on_hover_text("Leave the sound that is there now (Esc)")
+                    .clicked();
+            },
+        );
+    });
+    if back {
+        app.bring_back();
+        return false;
+    }
+    if dismiss || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        app.recovered.remove(0);
+        return false;
+    }
+    true
 }
 
 // ───────────────────────────── Preferences ─────────────────────────────
