@@ -399,13 +399,12 @@ fn is_black(note: u8) -> bool {
 }
 
 /// The keys from `from` that fit in `area`, the black ones last as they lie on
-/// the white. Where the notes run out before the room does, they are centred.
+/// the white.
 fn layout(from: u8, area: Rect) -> Vec<Drawn> {
     let count = (area.width() / KEY_WIDTH).floor().max(8.0);
     let width = area.width() / count;
     let (mut white, mut black) = (Vec::new(), Vec::new());
-    let notes = (from..=127).filter(|&note| !is_black(note)).count() as f32;
-    let mut x = area.left() + (count - notes).max(0.0) * width / 2.0;
+    let mut x = area.left();
     for note in from..=127 {
         if is_black(note) {
             let size = Vec2::new(width * 0.57, area.height() * 0.62);
@@ -708,10 +707,9 @@ mod tests {
         // Near the top of the range only real notes are shown.
         let top = layout(120, area);
         assert_eq!(top.iter().map(|k| k.note).max(), Some(127));
-        // Five white keys, with the room left over shared between the ends.
         assert_eq!(
             top.iter().map(|k| k.rect.left()).reduce(f32::min),
-            Some(75.0)
+            Some(0.0)
         );
     }
 }
