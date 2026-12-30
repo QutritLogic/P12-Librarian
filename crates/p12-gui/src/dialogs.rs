@@ -31,6 +31,14 @@ pub enum Pending {
     Quit,
 }
 
+/// What was asked for that takes over the sound being edited on the synth.
+#[derive(Clone)]
+pub enum Replace {
+    /// Selecting a program on the synth.
+    Step(Location),
+    Audition(Patch),
+}
+
 /// The items of the menu bar.
 #[derive(Clone, Debug)]
 pub enum MenuItem {
@@ -59,8 +67,13 @@ pub enum MenuItem {
 
 pub enum Dialog {
     About,
-    Disclaimer { accept: bool, agreed: bool },
-    Licences { tab: usize },
+    Disclaimer {
+        accept: bool,
+        agreed: bool,
+    },
+    Licences {
+        tab: usize,
+    },
     Preferences(Box<PreferencesState>),
     Restore(RestoreState),
     BankSheet(SheetState),
@@ -68,11 +81,22 @@ pub enum Dialog {
     SaveSound(SaveState),
     Rename(RenameState),
     Init(InitState),
-    LayerB { source: Patch, target: String },
+    LayerB {
+        source: Patch,
+        target: String,
+    },
     Rearrange(RearrangeState),
     Tags(TagsState),
     Renumber(RenumberState),
     ConfirmDiscard(Pending),
+    /// Asks before unsaved changes to the sound being edited are lost.
+    ReplaceSound {
+        then: Replace,
+        /// The sound's generation when asked.
+        generation: u64,
+        /// Whether it has changes isn't known yet.
+        unsure: bool,
+    },
 }
 
 pub struct WriteState {
@@ -92,6 +116,8 @@ pub struct SaveState {
     /// The slot last asked for, to show what it holds.
     asked: Option<String>,
     focused: bool,
+    /// What to carry on with once it has been saved.
+    then: Option<Replace>,
 }
 
 pub struct RenameState {
@@ -244,7 +270,12 @@ impl Dialog {
     }
 
     /// Saving the sound on the synth, to its own slot if that is a User one.
-    pub fn save_sound(name: String, generation: u64, selected: Option<Location>) -> Self {
+    pub fn save_sound(
+        name: String,
+        generation: u64,
+        selected: Option<Location>,
+        then: Option<Replace>,
+    ) -> Self {
         let slot = selected.filter(|l| l.is_user());
         let (bank, program) = slot.map_or(("U1", 1), |l| {
             let text = l.to_string();
@@ -258,6 +289,7 @@ impl Dialog {
             program,
             asked: None,
             focused: false,
+            then,
         })
     }
 
@@ -358,6 +390,11 @@ impl Dialog {
             Self::Tags(state) => tags(ctx, app, state),
             Self::Renumber(state) => renumber(ctx, app, state),
             Self::ConfirmDiscard(then) => confirm_discard(ctx, app, then),
+            Self::ReplaceSound {
+                then,
+                generation,
+                unsure,
+            } => replace_sound(ctx, app, then, *generation, *unsure),
         }
     }
 }
@@ -490,7 +527,7 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
         && let Some(location) = location
     {
         let name = state.name.trim_end().to_string();
-        app.confirm_save_sound(location, name, state.was.clone());
+        app.confirm_save_sound(location, name, state.was.clone(), state.then.clone());
         return false;
     }
     !(cancel || close)
@@ -1082,6 +1119,80 @@ fn confirm_discard(ctx: &egui::Context, app: &mut App, then: &Pending) -> bool {
         Some(false) => false,
         None => !close,
     }
+}
+
+fn replace_sound(
+    ctx: &egui::Context,
+    app: &mut App,
+    then: &Replace,
+    generation: u64,
+    unsure: bool,
+) -> bool {
+    let p = app.palette;
+    // The sound asked about is gone.
+    if app.backend.sound_generation() != generation {
+        app.info("A program was selected on the synth, so nothing else was done.");
+        return false;
+    }
+    let what = match then {
+        Replace::Step(target) => format!("Selecting {target}"),
+        Replace::Audition(patch) => format!("Auditioning \"{}\"", patch.name),
+    };
+    let text = if unsure {
+        format!(
+            "The app is still looking for where the sound being edited on the synth is stored, \
+             so it can't tell whether it has unsaved changes. {what} replaces it."
+        )
+    } else {
+        format!(
+            "The sound being edited on the synth has changes that aren't saved. {what} replaces \
+             it, and the changes can't be brought back."
+        )
+    };
+    let wait = waiting(app);
+    // Saving needs the sound, which may still be on its way.
+    let readable = app.controls.name.is_some() && !app.controls.is_stale();
+    let mut save = false;
+    let mut go_on = false;
+    let mut cancel = false;
+    let (_, close) = modal(ctx, &p, "Unsaved sound", 480.0, |ui| {
+        ui.add(egui::Label::new(text).wrap());
+        buttons(
+            ui,
+            |_| {},
+            |ui| {
+                let tip = if readable {
+                    "Choose a slot for it first, then carry on"
+                } else {
+                    "The sound is still being read"
+                };
+                save = add_primary(
+                    ui,
+                    readable && wait.is_none(),
+                    "Save to slot…",
+                    &p,
+                    wait.as_deref().unwrap_or(tip),
+                )
+                .clicked();
+                let discard = button("Continue without saving", wait.is_none(), &p);
+                let tip = wait.as_deref().unwrap_or_default();
+                go_on = add_button(ui, wait.is_none(), discard, tip).clicked();
+                cancel = ui
+                    .button("Cancel")
+                    .on_hover_text("Leave the sound as it is (Esc)")
+                    .clicked();
+            },
+        );
+    });
+    if save {
+        app.start_save_sound(Some(then.clone()));
+        return false;
+    }
+    if go_on {
+        app.replace_now(then.clone());
+        return false;
+    }
+    !(cancel || close)
 }
 
 // ───────────────────────────── Preferences ─────────────────────────────

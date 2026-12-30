@@ -44,6 +44,11 @@ impl State {
         self.touched.is_some_and(|t| t.elapsed() < HOLD)
     }
 
+    /// Layer A's and B's, as far as read.
+    pub fn patterns(&self) -> &[Option<Pattern>; 2] {
+        &self.patterns
+    }
+
     pub fn load(&mut self, sound: &Program) {
         if !self.held() {
             self.patterns = [Layer::A, Layer::B].map(|layer| Some(sound.arp_pattern(layer)));
