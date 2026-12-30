@@ -391,8 +391,8 @@ where that is, and rings them. Each source has its own colour, used for its ring
 beside its name says how many things it modulates. Clicking a source keeps its cables and has the rings show and
 set that source's amounts; click it again to let go. #ui[Cables], at the end of the bar, also draws all the
 others, faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them all thicker). Thinner cables go
-through a shared destination. Cables pass behind an LFO's or envelope's settings above the bar, and the
-#ui[Mod matrix] and #ui[Arp pattern] tabs show none.
+through a shared destination. Cables pass behind an LFO's or envelope's settings above the bar. On the
+#ui[Mod matrix] and #ui[Arp pattern] tabs, which have no knobs for them, they go to the tabs.
 
 Click a cable to keep it lit and have the ring of its knob set it. Then press #key("Delete") or
 #key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it. A disabled

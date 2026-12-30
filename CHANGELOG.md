@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Changed
+
+- The Mod matrix and Arp pattern tabs show cables too, to the tabs with the knobs, so that they
+  no longer disappear there.
+
 ### Fixed
 
 - On the Envelopes tab, an envelope's knobs are no longer left behind its picture, which opens

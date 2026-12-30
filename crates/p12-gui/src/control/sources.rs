@@ -542,13 +542,7 @@ pub fn cables(
     ready: bool,
     sent: &mut Vec<super::Sent>,
 ) {
-    // The matrix tab lists what the cables show, and the arpeggiator's pattern has
-    // nothing they go to: both are easier read without them.
-    let bare = matches!(controls.section, Section::Matrix | Section::Pattern);
-    if bare {
-        controls.pinned = None;
-    }
-    let mut cables = if bare { Vec::new() } else { assigned(controls) };
+    let mut cables = assigned(controls);
     let dragging = dragged(ui.ctx());
     if let Some(source) = dragging
         && let (Some(&from), Some(to)) = (
@@ -808,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn cables_keep_out_of_the_way_of_settings_and_editors() {
+    fn cables_are_on_every_tab_and_keep_out_of_the_way_of_settings() {
         let knob = param::find("osc1.shape-mod").unwrap();
         let mut controls = Controls::default();
         controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
@@ -868,15 +862,11 @@ mod tests {
         frame(&ctx, &mut controls, vec![button(false)]);
         assert_eq!(controls.pinned, None);
 
+        // The tabs without knobs have them too, to the tab with the knob.
         for section in [Section::Matrix, Section::Pattern] {
-            controls.section = knob_tab;
-            frame(&ctx, &mut controls, Vec::new());
-            assert!(!controls.swings.is_empty());
-            controls.pinned = Some(key);
             controls.section = section;
             frame(&ctx, &mut controls, Vec::new());
-            assert!(controls.swings.is_empty());
-            assert_eq!(controls.pinned, None);
+            assert!(controls.swings.contains_key(&(lfo, End::Tab(knob_tab))));
         }
     }
 
