@@ -24,6 +24,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   changes to the second when there were none, and keep needless copies in _Recovered sounds_.
 - Saving an edited sound over the patch it came from with "Save to slot…" lost the patch's tags and
   favourite mark. The new version now has them too, as after an edit saved on the synth.
+- Notes and velocities drawn in the arpeggiator's pattern right after adding or removing steps could
+  be lost if the synth was busy, such as during a write.
 
 ## [3.1.0] - 2026-12-30
 
