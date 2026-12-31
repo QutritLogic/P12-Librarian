@@ -952,12 +952,15 @@ impl App {
             });
             let mut state = std::mem::take(&mut self.synth_table);
             let can_drop = |row: &Row, zone: DropZone| self.can_drop_on_synth(row, zone);
+            let on_synth = self.synth_selected().filter(|_| self.connected);
+            let on_synth = on_synth.map(|location| location.to_string());
             let out = table::show(
                 ui,
                 &mut state,
                 TableView {
                     id: "synth",
                     rows,
+                    on_synth: on_synth.as_deref(),
                     active: self.active_pane == Pane::Synth,
                     show_compare: self.comparing,
                     query: &query,
@@ -1170,6 +1173,7 @@ impl App {
                 TableView {
                     id: "file",
                     rows,
+                    on_synth: None,
                     active: self.active_pane == Pane::File,
                     show_compare: self.comparing && !self.synth_patches.is_empty(),
                     query: &query,

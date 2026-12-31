@@ -328,6 +328,8 @@ impl TableState {
 pub struct TableView<'a> {
     pub id: &'a str,
     pub rows: &'a [Row],
+    /// The key of the row the synth is on, marked with a dot.
+    pub on_synth: Option<&'a str>,
     /// The pane the keyboard acts on: shows the keyboard cursor.
     pub active: bool,
     pub show_compare: bool,
@@ -353,6 +355,11 @@ pub struct TableOutput {
 fn layer_b_same(name: &str, layer_b: &str) -> bool {
     !layer_b.trim().is_empty() && name.trim().eq_ignore_ascii_case(layer_b.trim())
 }
+
+/// The dot by the slot the synth is on: how far in it is, left of the star. A
+/// selected row is filled from twice that, so that the dot stays as visible.
+const DOT_X: f32 = 5.5;
+const DOT_RADIUS: f32 = 3.0;
 
 /// Column widths: star, slot, name, Layer B, compare.
 fn columns(width: f32, compare: bool) -> [f32; 5] {
@@ -544,8 +551,13 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
                 } else {
                     p.text
                 };
+                let on_synth = view.on_synth == Some(row.key.as_str());
+                let mut filled = rect;
+                if on_synth && selected {
+                    filled.min.x += 2.0 * DOT_X;
+                }
                 if selected {
-                    painter.rect_filled(rect, 0.0, p.accent);
+                    painter.rect_filled(filled, 0.0, p.accent);
                 } else if hovered {
                     painter.rect_filled(rect, 0.0, p.hover);
                 }
@@ -558,6 +570,16 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
 
                 // Star.
                 let star_cell = cell(x, cols[0]);
+                if on_synth {
+                    let dot = Pos2::new(x + DOT_X, y);
+                    painter.circle_filled(dot, DOT_RADIUS, p.ok);
+                    ui.interact(
+                        Rect::from_center_size(dot, Vec2::new(2.0 * DOT_X, 20.0)),
+                        ui.scope_id().with((view.id, "on-synth")),
+                        Sense::hover(),
+                    )
+                    .on_hover_text("The program selected on the synth");
+                }
                 if row.id.is_some() {
                     let star_rect = Rect::from_center_size(
                         star_cell.center() + Vec2::new(4.0, 0.0),
@@ -775,7 +797,7 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
                 // The keyboard cursor: a frame in the text colour.
                 if view.active && state.cursor.as_ref() == Some(&row.key) {
                     painter.rect_stroke(
-                        rect,
+                        filled,
                         0.0,
                         Stroke::new(2.0, if selected { p.on_accent } else { p.text }),
                         StrokeKind::Inside,
@@ -909,6 +931,96 @@ mod tests {
             favourite: false,
             compare: None,
             duplicates: vec![],
+        }
+    }
+
+    #[test]
+    fn a_dot_marks_the_slot_the_synth_is_on() {
+        let rows = [
+            row("U1:01", "A", true),
+            row("U1:02", "", false),
+            row("U1:03", "C", true),
+        ];
+        let palette = Palette::built_in("system", true).unwrap();
+        let query = Query::default();
+        let dots = |on_synth: Option<&str>| {
+            let ctx = egui::Context::default();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let view = TableView {
+                    id: "test",
+                    rows: &rows,
+                    on_synth,
+                    active: true,
+                    show_compare: false,
+                    query: &query,
+                    empty_text: "",
+                    dragging: None,
+                    can_drop: &|_, _| false,
+                    drop_at_end: false,
+                    palette: &palette,
+                };
+                show(ui, &mut TableState::default(), view);
+            });
+            output.textures_delta.clear();
+            let circles = output.shapes.iter().filter_map(|s| match &s.shape {
+                Shape::Circle(c) => Some(c.center.y),
+                _ => None,
+            });
+            circles.collect::<Vec<_>>()
+        };
+        assert!(dots(None).is_empty());
+        // In another bank.
+        assert!(dots(Some("U2:01")).is_empty());
+        // Read or not, and each at its own row.
+        let places = ["U1:01", "U1:02", "U1:03"].map(|slot| dots(Some(slot)));
+        assert!(places.iter().all(|dots| dots.len() == 1));
+        assert!(places[0][0] < places[1][0] && places[1][0] < places[2][0]);
+    }
+
+    #[test]
+    fn the_dot_stays_clear_of_a_selected_row() {
+        let rows = [row("U1:01", "A", true), row("U1:02", "B", true)];
+        let palette = Palette::built_in("system", true).unwrap();
+        let query = Query::default();
+        for on_synth in ["U1:01", "U1:02"] {
+            let mut state = TableState::default();
+            state.select(vec!["U1:01".into()]);
+            let ctx = egui::Context::default();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let view = TableView {
+                    id: "test",
+                    rows: &rows,
+                    on_synth: Some(on_synth),
+                    active: true,
+                    show_compare: false,
+                    query: &query,
+                    empty_text: "",
+                    dragging: None,
+                    can_drop: &|_, _| false,
+                    drop_at_end: false,
+                    palette: &palette,
+                };
+                show(ui, &mut state, view);
+            });
+            output.textures_delta.clear();
+            let shapes = || output.shapes.iter().map(|s| &s.shape);
+            let dot = shapes()
+                .find_map(|s| match s {
+                    Shape::Circle(c) => Some(*c),
+                    _ => None,
+                })
+                .unwrap();
+            let selected = shapes()
+                .find_map(|s| match s {
+                    Shape::Rect(r) if r.fill == palette.accent => Some(r.rect),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(dot.fill, palette.ok);
+            assert!(
+                !selected.intersects(dot.visual_bounding_rect()),
+                "{on_synth}"
+            );
         }
     }
 

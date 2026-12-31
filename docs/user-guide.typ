@@ -606,6 +606,8 @@ started; a change made while the app was closed gives an untagged patch.
 
 While connected, the *Prophet 12* pane follows the program selected on the synth: with #key("Pgm Up") and
 #key("Pgm Down"), a bank button or the number keys, the app opens that bank and selects the slot, read or not.
+A small dot at the left of the slot shows which program the synth is on, also when you select other patches in
+the list.
 While a search is on, the list stays as it is, and the slot is selected if it is among the results.
 
 Selecting a patch in the app doesn't change the program on the synth. To go to it there, right-click it in the
