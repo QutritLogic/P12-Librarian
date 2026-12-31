@@ -408,6 +408,21 @@ impl App {
         for change in changes {
             self.controls.received(change);
         }
+        if let Some(name) = self.backend.take_kept().pop() {
+            self.info(format!(
+                "\"{name}\" had changes. A copy is in Recovered sounds."
+            ));
+        }
+        if let Some(e) = self.backend.take_not_kept() {
+            self.error(e);
+        }
+        if let Some((e, slot)) = self.backend.take_refused() {
+            // Still the sound from before.
+            self.synth_selected = slot;
+            self.controls.read_again();
+            self.controls.mark_unsaved();
+            self.error(e);
+        }
         // Not under a dialog, menu or drag, which act on what is shown.
         let free = self.dialog.as_ref().is_none_or(Dialog::follows_synth);
         if free
@@ -2080,7 +2095,7 @@ impl App {
                 if !self.connected || self.busy.is_some() {
                     return;
                 }
-                self.controls.set_aside();
+                self.controls.leave();
                 // Asked about already, if there was anything to lose.
                 self.keep_lost(false);
                 self.follow_synth(target);
@@ -2135,13 +2150,22 @@ impl App {
             return;
         }
         let settings = self.settings.audition;
+        let unsaved = self.controls.unsaved();
         self.controls.replaced();
         self.keep_lost(false);
         self.brought_back = None;
         self.backend.replacing_sound();
         self.run("Auditioning", false, move |b| {
-            b.audition(patch.id, settings)?;
+            let sent = b.audition(patch.id, settings);
             Ok(Box::new(move |app: &mut App| {
+                if let Err(e) = sent {
+                    app.controls.read_again();
+                    if unsaved {
+                        app.controls.mark_unsaved();
+                    }
+                    app.error(e);
+                    return;
+                }
                 let note = if settings.play_note {
                     format!(", playing {}", plan::note_name(settings.note))
                 } else {

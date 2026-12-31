@@ -369,9 +369,14 @@ buffer, so it is as you left it; nothing is stored until you use #ui[Save to slo
 replaced with unsaved changes while it is open, it is offered after the first. After
 #ui[Continue without saving], where you have already chosen, the app only says so at the bottom of the window.
 
-The last 10 copies are also kept as `.syx` files in _Recovered sounds_ in the backup folder, which can be opened
-in the _File_ pane. A copy needs the app to be running and connected while you edit. The last change before
-switching programs can be missed if the synth doesn't report it, such as some made in its menus.
+Whichever way the app replaces the sound, it first reads it from the synth and keeps a copy unless the sound is
+stored. That also covers changes made before the app connected, and those the synth doesn't report, such as some made
+in its menus. The synth alters some programs as it loads them, so there can be copies of sounds you haven't changed.
+If the sound can't be read or the copy can't be saved, the sound isn't replaced.
+
+The last 1000 copies are kept as `.syx` files in _Recovered sounds_ in the backup folder, which can be opened
+in the _File_ pane. When a program is selected on the synth itself, a copy needs the app to be running and connected,
+and a change made in the last two seconds can be missed if the synth doesn't report it.
 
 == Modulation <modulation>
 

@@ -389,6 +389,13 @@ impl Controls {
         self.set_aside();
     }
 
+    /// Another program has been asked for. The page isn't to be changed from now
+    /// on, and the sound isn't read until it has been `replaced`.
+    pub fn leave(&mut self) {
+        self.replaced();
+        self.asked = true;
+    }
+
     /// The sound couldn't be read.
     pub fn unread(&mut self) {
         if self.stale {
@@ -1622,6 +1629,25 @@ mod tests {
         controls.received(turn(50));
         controls.load(&sound(50));
         assert!(controls.unsaved());
+    }
+
+    #[test]
+    fn the_page_waits_for_the_program_asked_for() {
+        let mut controls = Controls::default();
+        controls.load(&sound(20));
+        controls.leave();
+        assert!(controls.is_stale() && !controls.wants_sound());
+        // Not the old sound, read while the program is on its way.
+        assert!(!controls.polled(&sound(21)));
+        assert!(controls.is_stale());
+        controls.replaced();
+        assert!(controls.wants_sound());
+        controls.load(&sound(30));
+        assert!(!controls.is_stale() && !controls.unsaved());
+        // It wasn't selected after all.
+        controls.leave();
+        controls.read_again();
+        assert!(controls.wants_sound());
     }
 
     #[test]
