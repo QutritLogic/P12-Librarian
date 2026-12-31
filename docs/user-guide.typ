@@ -857,7 +857,8 @@ Every operation that changes the synth (writing, renaming, initializing and Laye
 + Every slot is *read back* and compared with what was sent. A mismatch is reported, with the backup's location.
 + The sound being edited is *sent back*. The synth loads every program it receives into its edit buffer, so
   without this, unsaved edits would be lost. If the sound had no edits and was a copy of one of the slots just
-  written, the synth gets that slot's new program instead.
+  written, the synth gets that slot's new program instead. If you select another program on the synth during
+  the write, that one is loaded.
 
 If something goes wrong after writing has started, such as a failed check or the synth being unplugged, the
 status bar says what, names the backup and offers #ui[Undo]. The Prophet 12 pane shows what the slots hold now;

@@ -81,6 +81,9 @@ pub struct Backend {
 #[derive(Default)]
 struct Reports {
     selected: Option<Location>,
+    /// The program that last took over the edit buffer, if it was selected on
+    /// the synth's panel. Unlike `selected` it stays once asked for.
+    on_panel: Option<Location>,
     /// The edit buffer, as last read for the Controls page.
     /// The sound read, or `None` if it couldn't be.
     sound: Option<Option<Program>>,
@@ -110,6 +113,7 @@ fn sound_replaced(outbox: &Mutex<Outbox>, reports: &Mutex<Reports>, selected: Op
         reports.before = changes;
     }
     reports.selected = selected;
+    reports.on_panel = selected;
     reports.replaced = true;
     reports.generation += 1;
     reports.sound = None;
@@ -1132,6 +1136,7 @@ impl Backend {
             .collect();
         write_syx(&backup, &previous)?;
         // The synth loads every program it receives into the edit buffer.
+        let before = self.sound_generation();
         let edited = synth.fetch_edit_buffer().str_err()?;
 
         let all_current: BTreeMap<Location, Program> = current.iter().cloned().collect();
@@ -1153,6 +1158,7 @@ impl Backend {
                 plan.len(),
             );
         }
+        let after = self.sound_generation();
 
         let mut read_back = BTreeMap::new();
         let checked = self.fetch(synth, targets, "Verifying", |location, program| {
@@ -1170,7 +1176,21 @@ impl Backend {
             .iter()
             .map(|(location, now)| (&all_current[location], now))
             .collect();
-        let put_back = synth.send_edit_buffer(edited.edit_buffer_after(&slots));
+        let selected = lock(&self.reports).on_panel.filter(|_| after != before);
+        let put_back = if self.sound_generation() != after {
+            // Selected on the synth since the last write, so still loaded.
+            Ok(())
+        } else if let Some(slot) = selected {
+            // Selected between two writes, the second of which took its place.
+            match read_back.get(&slot) {
+                Some(program) => synth.send_edit_buffer(program),
+                None => synth
+                    .fetch_program(slot)
+                    .and_then(|program| synth.send_edit_buffer(&program)),
+            }
+        } else {
+            synth.send_edit_buffer(edited.edit_buffer_after(&slots))
+        };
 
         let mut written = Vec::new();
         let mut mismatches = Vec::new();
@@ -1271,7 +1291,7 @@ impl Backend {
             )?;
             // So that the sound being edited carries the name it was saved under.
             // It is stored by now, so a failure here isn't one of saving.
-            if name != was && report.failure.is_none() {
+            if name != was && report.failure.is_none() && self.sound_generation() == generation {
                 let _ = synth.send_edit_buffer(&sound);
             }
             Ok((report, sound))

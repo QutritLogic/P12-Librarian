@@ -2146,7 +2146,9 @@ impl App {
             Ok(Box::new(move |app: &mut App| {
                 app.absorb(&report.written, &report.unread);
                 let saved = report.failure.is_none();
-                if saved {
+                // Unless another program was selected on the synth meanwhile.
+                let there = app.backend.sound_generation() == was.1;
+                if saved && there {
                     app.controls.name = Some(name.clone());
                     app.controls.mark_saved(&stored);
                     if app.brought_back.is_some() {
@@ -2158,7 +2160,7 @@ impl App {
                     report.backup_path,
                     report.failure,
                 );
-                if let Some(then) = then.filter(|_| saved) {
+                if let Some(then) = then.filter(|_| saved && there) {
                     app.replace_now(then);
                 }
             }))

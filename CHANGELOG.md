@@ -18,6 +18,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 - A knob turned on the Controls page while the sound was being saved counted as saved, though the
   slot didn't have it. It is now an unsaved change, which the app asks about and keeps a copy of.
+- Selecting a program on the synth during a write left the sound from before the write loaded under
+  the new program's number. The program selected is now loaded.
 
 ## [3.1.0] - 2026-12-30
 
