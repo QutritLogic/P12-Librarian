@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
 use p12_core::param::Layer;
@@ -95,6 +95,8 @@ struct Reports {
     replaced: bool,
     /// The edit buffer, as read again by `poll_sound`.
     polled: Option<Program>,
+    /// The edit buffer, as read by `check_sound`, or `None` if it couldn't be.
+    checked: Option<Option<Program>>,
     /// Programs read from their slots by `read_slot`.
     slots: Vec<(Location, Program)>,
     changes: Vec<nrpn::Change>,
@@ -396,6 +398,8 @@ pub struct RestoreSlot {
     pub name: String,
 }
 
+/// How long `check_sound` waits for changes on their way to the synth.
+const CHECK_WAIT: Duration = Duration::from_secs(1);
 /// The folder in the backup folder for copies of sounds replaced unsaved.
 const RECOVERED_DIR: &str = "Recovered sounds";
 /// How many of them are kept.
@@ -847,6 +851,36 @@ impl Backend {
 
     pub fn take_polled(&self) -> Option<Program> {
         lock(&self.reports).polled.take()
+    }
+
+    /// Reads the sound for `take_checked`, before the app replaces it. Returns
+    /// at once. Unlike `poll_sound` it waits for the synth and for changes on
+    /// their way to it, and always has an outcome: `None` if the sound couldn't
+    /// be read, or another program was selected meanwhile.
+    pub fn check_sound(self: &Arc<Self>) {
+        let backend = Arc::clone(self);
+        thread::spawn(move || {
+            let give_up = Instant::now() + CHECK_WAIT;
+            while lock(&backend.outbox).sending && Instant::now() < give_up {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let mut synth = lock(&backend.synth);
+            let generation = backend.sound_generation();
+            let idle = !lock(&backend.outbox).sending;
+            let sound = synth
+                .as_mut()
+                .filter(|_| idle)
+                .and_then(|synth| synth.fetch_edit_buffer().ok());
+            drop(synth);
+            let mut reports = lock(&backend.reports);
+            reports.checked = Some(sound.filter(|_| reports.generation == generation));
+            backend.ctx.request_repaint();
+        });
+    }
+
+    /// The outcome of `check_sound` since this was last asked.
+    pub fn take_checked(&self) -> Option<Option<Program>> {
+        lock(&self.reports).checked.take()
     }
 
     pub fn take_globals(&self) -> Option<Vec<u8>> {

@@ -108,6 +108,8 @@ pub enum TableEvent {
     ToggleFavourite(usize),
     /// A click on one of a row's tags.
     TagClicked(String),
+    /// A plain click on a row, which is now the only one selected.
+    Pick(usize),
     /// A double click on a row.
     Activate(usize),
     /// A right click; the row is selected first if it wasn't.
@@ -825,6 +827,9 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
                     events.push(TableEvent::Activate(index));
                 } else if response.clicked() {
                     state.click(view.rows, &order, position, modifiers);
+                    if row.id.is_some() && modifiers.is_none() {
+                        events.push(TableEvent::Pick(index));
+                    }
                 }
                 if response.secondary_clicked() && row.id.is_some() {
                     if !selected {

@@ -31,6 +31,9 @@ use crate::themes::{self, FileTheme, Palette};
 /// comes back and doesn't answer.
 /// How often the sound being edited is read again.
 const POLL: Duration = Duration::from_secs(2);
+/// How long after a click a second one still makes it a double click, with some
+/// to spare. A question sooner would take the second click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(350);
 
 const RETRIES: u8 = 4;
 const RETRY_AFTER: Duration = Duration::from_secs(3);
@@ -89,6 +92,14 @@ pub enum Page {
     Controls,
 }
 
+/// A slot picked in the Prophet 12 pane, on its way to being selected on the synth.
+struct Picked {
+    slot: Location,
+    at: Instant,
+    /// The sound on the synth has been checked for changes since.
+    checked: Option<Program>,
+}
+
 /// A sound that was replaced before it was stored.
 pub struct Recovered {
     pub program: Program,
@@ -108,6 +119,10 @@ pub struct App {
     synth_selected: Option<Location>,
     /// Whether that was worked out by comparing sounds, not told by the synth.
     slot_guessed: bool,
+    picked: Option<Picked>,
+    /// The sound being edited was there when the app connected, or came from the
+    /// synth's own menus, so it may have changes that the app doesn't know of.
+    origin_unknown: bool,
     /// Look for the slot of the sound when it has next been read.
     find_sound: bool,
     search: Option<find::Search>,
@@ -243,6 +258,8 @@ impl App {
             controls: Controls::default(),
             synth_selected: None,
             slot_guessed: false,
+            picked: None,
+            origin_unknown: false,
             find_sound: false,
             search: None,
             polled_at: Instant::now(),
@@ -401,6 +418,7 @@ impl App {
         {
             self.keep_lost(true);
             self.brought_back = None;
+            self.origin_unknown = true;
         }
         if let Some(globals) = self.backend.take_globals() {
             self.controls.load_globals(&globals);
@@ -408,6 +426,7 @@ impl App {
         for change in changes {
             self.controls.received(change);
         }
+        self.go_to_picked(ctx);
         // Not under a dialog, menu or drag, which act on what is shown.
         let free = self.dialog.as_ref().is_none_or(Dialog::follows_synth);
         if free
@@ -807,6 +826,8 @@ impl App {
                     app.connected = true;
                     // Where the sound being edited is stored, for the patch lists.
                     app.find_sound = true;
+                    app.origin_unknown = true;
+                    app.picked = None;
                     app.auditioned = None;
                     app.auto_connect = true;
                     app.connected_ports = Some(names);
@@ -1403,6 +1424,8 @@ impl App {
     fn follow_synth(&mut self, location: Location) {
         self.synth_selected = Some(location);
         self.slot_guessed = false;
+        self.picked = None;
+        self.origin_unknown = false;
         self.find_sound = false;
         // Its message would stay as if it were still looking.
         if self.search.take().is_some_and(|search| search.asked > 1) {
@@ -1493,6 +1516,69 @@ impl App {
         if self.select_blocked().is_none() && self.busy.is_none() {
             self.replace_sound(Replace::Step(target));
         }
+    }
+
+    /// Selects a slot picked in the Prophet 12 pane on the synth, if that is
+    /// asked for in Preferences, once the sound there has been checked.
+    pub fn pick(&mut self, slot: &str) {
+        if !self.settings.follow_list || self.select_blocked().is_some() || self.busy.is_some() {
+            return;
+        }
+        let Ok(slot) = slot.parse() else { return };
+        // Selecting it again would only undo the changes made to it.
+        if self.sound_slot() == Some(slot) {
+            self.picked = None;
+            return;
+        }
+        let checking = self.picked.as_ref().is_some_and(|p| p.checked.is_none());
+        self.picked = Some(Picked {
+            slot,
+            at: Instant::now(),
+            checked: None,
+        });
+        if !checking {
+            self.backend.check_sound();
+        }
+    }
+
+    /// Goes to the slot picked once the sound it replaces has been read. The
+    /// synth doesn't report every change, and nothing should be lost by a click.
+    fn go_to_picked(&mut self, ctx: &egui::Context) {
+        if let Some(outcome) = self.backend.take_checked() {
+            if let Some(sound) = &outcome
+                && self.controls.polled(sound)
+            {
+                self.keep_lost(true);
+                self.brought_back = None;
+                self.origin_unknown = true;
+            }
+            match (&mut self.picked, outcome) {
+                (Some(picked), Some(sound)) => picked.checked = Some(sound),
+                _ => self.picked = None,
+            }
+        }
+        let Some(picked) = &self.picked else { return };
+        let Some(sound) = &picked.checked else { return };
+        let unsaved = self.controls.unsaved();
+        if unsaved && picked.at.elapsed() < DOUBLE_CLICK {
+            ctx.request_repaint_after(DOUBLE_CLICK);
+            return;
+        }
+        let (slot, sound) = (picked.slot, sound.clone());
+        self.picked = None;
+        if self.busy.is_some() || self.dialog.is_some() || self.drag.is_some() {
+            return;
+        }
+        if self.origin_unknown && !unsaved {
+            if let Err(e) = backend::keep_recovered(&sound) {
+                return self.error(e);
+            }
+            self.info(format!(
+                "Kept a copy of \"{}\" in Recovered sounds, in case it had changes.",
+                sound.name()
+            ));
+        }
+        self.select_on_synth(slot);
     }
 
     /// Why the app can't select programs on the synth, if so.
@@ -2134,6 +2220,8 @@ impl App {
         if self.busy.is_some() {
             return;
         }
+        self.picked = None;
+        self.origin_unknown = false;
         let settings = self.settings.audition;
         self.controls.replaced();
         self.keep_lost(false);

@@ -20,6 +20,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   program on the synth. If the sound being edited has unsaved changes, the app asks first.
 - A dot in the Prophet 12 pane marks the slot of the program selected on the synth, apart from the
   patches selected in the list.
+- A setting in Preferences, off by default, to select a patch on the synth when you pick it in the
+  Prophet 12 pane with a click or the arrow keys. The app first reads the sound being edited again and
+  asks if it has unsaved changes. If it can't tell, it keeps a copy.
 
 ### Fixed
 

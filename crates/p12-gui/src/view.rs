@@ -1211,6 +1211,11 @@ impl App {
                     }
                 }
                 TableEvent::TagClicked(tag) => self.show_tag(pane, &tag),
+                TableEvent::Pick(i) => {
+                    if pane == Pane::Synth {
+                        self.pick(&rows[i].location);
+                    }
+                }
                 TableEvent::Activate(i) => {
                     let patch = self.patch_of(pane, &rows[i]);
                     if self.connected && self.busy.is_none() {
@@ -1599,8 +1604,15 @@ impl App {
         }
     }
 
-    /// After the cursor moved: audition the patch it landed on, if asked to.
+    /// After the cursor moved: select the patch it landed on on the synth, or
+    /// audition it, if asked to.
     fn after_move(&mut self) {
+        if self.settings.follow_list && self.active_pane == Pane::Synth {
+            if let [patch] = self.selected_in(Pane::Synth).as_slice() {
+                self.pick(patch.slot());
+            }
+            return;
+        }
         if self.settings.audition.on_move && self.connected && self.busy.is_none() {
             let patch = self.selected_in(self.active_pane).into_iter().next();
             self.audition(patch);
