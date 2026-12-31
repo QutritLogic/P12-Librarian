@@ -770,8 +770,8 @@ impl Backend {
     /// sounding.
     pub fn read_sound(self: &Arc<Self>) {
         let backend = Arc::clone(self);
+        let generation = self.sound_generation();
         thread::spawn(move || {
-            let generation = lock(&backend.reports).generation;
             let (sound, globals) = match lock(&backend.synth).as_mut() {
                 // Another program was selected while waiting, and is read in its turn.
                 Some(_) if lock(&backend.reports).generation != generation => return,
@@ -802,8 +802,8 @@ impl Backend {
             return;
         }
         let backend = Arc::clone(self);
+        let generation = self.sound_generation();
         thread::spawn(move || {
-            let generation = lock(&backend.reports).generation;
             let idle = !lock(&backend.outbox).sending;
             let sound = backend
                 .synth
@@ -1247,6 +1247,15 @@ impl Backend {
                 |location, _, _| Ok(plan[&location].clone()),
             )
         })
+    }
+
+    /// The app is about to put another sound in the edit buffer: what is still
+    /// being read is of the old one, and isn't reported.
+    pub fn replacing_sound(&self) {
+        let mut reports = lock(&self.reports);
+        reports.generation += 1;
+        reports.sound = None;
+        reports.polled = None;
     }
 
     /// How many times another program has taken over the edit buffer.

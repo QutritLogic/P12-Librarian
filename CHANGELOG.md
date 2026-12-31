@@ -20,6 +20,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   slot didn't have it. It is now an unsaved change, which the app asks about and keeps a copy of.
 - Selecting a program on the synth during a write left the sound from before the write loaded under
   the new program's number. The program selected is now loaded.
+- Auditioning two patches quickly, such as with the arrow keys, could make the app ask about unsaved
+  changes to the second when there were none, and keep needless copies in _Recovered sounds_.
 
 ## [3.1.0] - 2026-12-30
 

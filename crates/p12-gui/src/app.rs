@@ -490,10 +490,12 @@ impl App {
         self.controls.set_aside();
         self.keep_lost(true);
         let slot = self.return_slot(&recovered);
+        self.backend.replacing_sound();
         self.run("Bringing it back", false, move |b| {
             let sent = b.load_sound(&recovered.program, slot);
             Ok(Box::new(move |app: &mut App| {
                 if let Err(e) = sent {
+                    app.controls.read_again();
                     if unsaved {
                         app.controls.mark_unsaved();
                     }
@@ -2072,10 +2074,12 @@ impl App {
         let unsaved = self.controls.unsaved();
         self.controls.set_aside();
         self.keep_lost(false);
+        self.backend.replacing_sound();
         self.run("Initializing", false, move |b| {
             let sent = b.init_sound();
             Ok(Box::new(move |app: &mut App| {
                 if let Err(e) = sent {
+                    app.controls.read_again();
                     if unsaved {
                         app.controls.mark_unsaved();
                     }
@@ -2099,6 +2103,7 @@ impl App {
         self.controls.replaced();
         self.keep_lost(false);
         self.brought_back = None;
+        self.backend.replacing_sound();
         self.run("Auditioning", false, move |b| {
             b.audition(patch.id, settings)?;
             Ok(Box::new(move |app: &mut App| {
