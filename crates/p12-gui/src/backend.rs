@@ -358,6 +358,9 @@ pub struct WriteReport {
     pub written: Vec<Patch>,
     /// Slots that couldn't be read back, so what they hold isn't known.
     pub unread: Vec<String>,
+    /// The sound being edited had no edits and was in one of the slots, whose
+    /// new program has taken its place.
+    pub loaded: bool,
     /// What to tell the user when the change didn't go through as asked. The
     /// synth may have changed all the same, so this isn't an `Err`.
     pub failure: Option<String>,
@@ -1197,6 +1200,7 @@ impl Backend {
             .map(|(location, now)| (&all_current[location], now))
             .collect();
         let selected = lock(&self.reports).on_panel.filter(|_| after != before);
+        let mut loaded = false;
         let put_back = if self.sound_generation() != after {
             // Selected on the synth since the last write, so still loaded.
             Ok(())
@@ -1209,8 +1213,11 @@ impl Backend {
                     .and_then(|program| synth.send_edit_buffer(&program)),
             }
         } else {
-            synth.send_edit_buffer(edited.edit_buffer_after(&slots))
+            let next = edited.edit_buffer_after(&slots);
+            loaded = !edited.is_stored_as(next);
+            synth.send_edit_buffer(next)
         };
+        loaded &= put_back.is_ok();
 
         let mut written = Vec::new();
         let mut mismatches = Vec::new();
@@ -1242,6 +1249,7 @@ impl Backend {
             backup_path: backup.display().to_string(),
             written,
             unread,
+            loaded,
         })
     }
 
