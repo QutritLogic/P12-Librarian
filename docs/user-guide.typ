@@ -311,7 +311,8 @@ that name that has them.
 == Choosing a sound
 
 Select a program on the synth as usual, and the page shows it. #ui[◀] and #ui[▶] do the same from the app: they
-select the previous or next program, through all eight banks and round again. Clicking the sound's name goes to
+select the previous or next program, through all eight banks and round again. To go straight to a program,
+right-click it in the Prophet 12 pane and choose #ui[Select on synth] (@follow). Clicking the sound's name goes to
 the patch lists, with its slot selected.
 
 The synth sends the sound but can't be asked which program it is on. After connecting, the app therefore looks
@@ -350,7 +351,7 @@ slot. #ui[Write] on the synth keeps the sound too.
 
 == Unsaved changes <unsaved>
 
-Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶], #ui[Initialize] or by
+Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶], #ui[Select on synth], #ui[Initialize] or by
 auditioning, it asks.
 #ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
 #ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
@@ -607,10 +608,13 @@ While connected, the *Prophet 12* pane follows the program selected on the synth
 #key("Pgm Down"), a bank button or the number keys, the app opens that bank and selects the slot, read or not.
 A small dot at the left of the slot shows which program the synth is on, also when you select other patches in
 the list.
-It works from the synth to the app; selecting a patch in the app doesn't change the program on the synth. While a
-search is on, the list stays as it is, and the slot is selected if it is among the results.
+While a search is on, the list stays as it is, and the slot is selected if it is among the results.
 
-The synth sends this only when *MIDI Program Change* is on in its Global settings.
+Selecting a patch in the app doesn't change the program on the synth. To go to it there, right-click it in the
+Prophet 12 pane and choose #ui[Select on synth]. The app asks first if the sound being edited has changes that
+aren't saved (@unsaved).
+
+Both need *MIDI Program Change* to be on in the synth's Global settings.
 
 = Backing up
 
@@ -1049,7 +1053,7 @@ If the settings or tags file can't be read when the app starts, it is kept as `s
 
 / Knobs turned on the synth don't show: *MIDI Param Send* must be NRPN.
 
-/ The app doesn't follow the program selected on the synth, or #ui[◀] and #ui[▶] do nothing: *MIDI Program Change*
+/ The app doesn't follow the program selected on the synth, or #ui[◀], #ui[▶] and #ui[Select on synth] can't be used: *MIDI Program Change*
   must be on.
 
 = Command-line tool <cli>

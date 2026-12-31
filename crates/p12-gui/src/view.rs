@@ -518,8 +518,8 @@ impl App {
         let Some(name) = &self.controls.name else {
             return;
         };
-        let ready =
-            self.connected && self.busy.is_none() && self.backend.midi_setup().takes_program_change;
+        let blocked = self.select_blocked();
+        let ready = self.busy.is_none() && blocked.is_none();
         let mut step = None;
         let mut show = false;
         let mut initialize = false;
@@ -528,13 +528,10 @@ impl App {
             // First in the row, so they stay put as the names change.
             ui.spacing_mut().item_spacing.x = 4.0;
             for (arrow, by) in [("◀", -1), ("▶", 1)] {
-                let tip = if !self.connected {
-                    "Connect to the Prophet 12 to change programs".to_string()
-                } else if !self.backend.midi_setup().takes_program_change {
-                    "Set MIDI Program Change to On in the synth's Global settings".to_string()
-                } else {
-                    format!("Select {} on the synth", self.step_target(by))
-                };
+                let tip = blocked.map_or_else(
+                    || format!("Select {} on the synth", self.step_target(by)),
+                    str::to_string,
+                );
                 if style::add_button(ui, ready, egui::Button::new(arrow), &tip).clicked() {
                     step = Some(by);
                 }
@@ -1315,6 +1312,7 @@ impl App {
 
         enum Act {
             Audition,
+            SelectOnSynth,
             Rename,
             Cleanify,
             ReRead,
@@ -1330,14 +1328,36 @@ impl App {
         }
         /// Label, shortcut, enabled, tooltip, action; None draws a line.
         type Item<'a> = Option<(String, &'a str, bool, String, Act)>;
-        let mut items: Vec<Item> = vec![
-            Some((
-                "Audition".into(),
+        let mut items: Vec<Item> = vec![Some((
+            "Audition".into(),
+            "",
+            self.connected && one,
+            if !self.connected {
+                "Connect to the Prophet 12 first".into()
+            } else if one {
+                String::new()
+            } else {
+                "Select exactly one patch".into()
+            },
+            Act::Audition,
+        ))];
+        if pane == Pane::Synth {
+            let blocked = self.select_blocked();
+            items.push(Some((
+                "Select on synth".into(),
                 "",
-                self.connected && one,
-                if !self.connected { "Connect to the Prophet 12 first".into() } else if one { String::new() } else { "Select exactly one patch".into() },
-                Act::Audition,
-            )),
+                one && !busy && blocked.is_none(),
+                blocked
+                    .unwrap_or(if one {
+                        "Go to this program on the synth, as from its panel"
+                    } else {
+                        "Select exactly one patch"
+                    })
+                    .into(),
+                Act::SelectOnSynth,
+            )));
+        }
+        items.extend([
             None,
             Some((
                 if one { "Rename…".into() } else { format!("Rename {}…", patches.len()) },
@@ -1353,7 +1373,7 @@ impl App {
                 rename_blocked.unwrap_or("Tidy ALL-CAPS names, e.g. “BOF COOL PAD” → “Bof Cool Pad”, “DISTPAD” → “DistPad”").into(),
                 Act::Cleanify,
             )),
-        ];
+        ]);
         if pane == Pane::Synth {
             let init_blocked = self.init_blocked(&patches);
             items.push(Some((
@@ -1542,6 +1562,11 @@ impl App {
         let Some(act) = chosen else { return };
         match act {
             Act::Audition => self.audition(patches.first().cloned()),
+            Act::SelectOnSynth => {
+                if let Some(Ok(slot)) = patches.first().map(|p| p.slot().parse()) {
+                    self.select_on_synth(slot);
+                }
+            }
             Act::Rename => self.start_rename(pane),
             Act::Cleanify => self.start_cleanify(pane),
             Act::ReRead => self.re_read(&patches),
