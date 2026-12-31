@@ -97,6 +97,18 @@ struct Reports {
     polled: Option<Program>,
     /// The edit buffer, as read by `check_sound`, or `None` if it couldn't be.
     checked: Option<Option<Program>>,
+    /// The sound being edited, as first read or last sent.
+    first: Option<Program>,
+    /// The slot last selected, unless something else was loaded since.
+    at: Option<Location>,
+    /// What the synth reports while the sound is being replaced.
+    late: Option<Vec<nrpn::Change>>,
+    /// The names of sounds kept that had changes the app may not know of.
+    kept: Vec<String>,
+    /// Why a program wasn't selected.
+    refused: Option<String>,
+    /// Why a copy couldn't be kept of a sound already replaced.
+    not_kept: Option<String>,
     /// Programs read from their slots by `read_slot`.
     slots: Vec<(Location, Program)>,
     changes: Vec<nrpn::Change>,
@@ -108,6 +120,11 @@ struct Reports {
 /// or `None` for one selected from here.
 fn sound_replaced(outbox: &Mutex<Outbox>, reports: &Mutex<Reports>, selected: Option<Location>) {
     lock(outbox).clear();
+    report_replaced(reports, selected);
+}
+
+/// `sound_replaced` when the outbox has been dealt with.
+fn report_replaced(reports: &Mutex<Reports>, selected: Option<Location>) {
     let mut reports = lock(reports);
     // What was changed just before belongs to the sound being replaced.
     let changes = std::mem::take(&mut reports.changes);
@@ -120,6 +137,11 @@ fn sound_replaced(outbox: &Mutex<Outbox>, reports: &Mutex<Reports>, selected: Op
     reports.generation += 1;
     reports.sound = None;
     reports.polled = None;
+    reports.first = None;
+    reports.at = selected;
+    if let Some(late) = &mut reports.late {
+        late.clear();
+    }
 }
 
 /// Parameter changes to send: only the latest value of each.
@@ -146,6 +168,20 @@ enum Outgoing {
 }
 
 impl Outbox {
+    /// Makes the changes still waiting to `sound`, which has been replaced, and
+    /// drops them.
+    fn finish(&mut self, sound: &mut Program) {
+        for (layer, pattern) in [Layer::A, Layer::B].into_iter().zip(&self.patterns) {
+            if let Some(pattern) = pattern {
+                sound.set_arp_pattern(layer, pattern);
+            }
+        }
+        for (&number, &value) in self.queued.range(..global::NRPN) {
+            sound.apply_nrpn(number, value);
+        }
+        self.clear();
+    }
+
     /// Drops what was for a sound that has been replaced.
     fn clear(&mut self) {
         // Global settings aren't part of the sound.
@@ -402,8 +438,11 @@ pub struct RestoreSlot {
 const CHECK_WAIT: Duration = Duration::from_secs(1);
 /// The folder in the backup folder for copies of sounds replaced unsaved.
 const RECOVERED_DIR: &str = "Recovered sounds";
-/// How many of them are kept.
-const RECOVERED_KEPT: usize = 10;
+/// How many of them are kept: about a megabyte.
+const RECOVERED_KEPT: usize = 1000;
+/// How long the synth's reports of changes made just before the sound was
+/// replaced may take to arrive.
+const LATE_REPORTS: Duration = Duration::from_millis(20);
 
 /// Saves a copy of a sound that was replaced before it was stored.
 pub fn keep_recovered(program: &Program) -> CmdResult<()> {
@@ -411,11 +450,27 @@ pub fn keep_recovered(program: &Program) -> CmdResult<()> {
         &paths::backup_dir()?.join(RECOVERED_DIR),
         program,
         &timestamp(),
+        RECOVERED_KEPT,
     )
 }
 
-/// `keep_recovered` in `dir`, removing all but the newest copies there.
-fn keep_in(dir: &Path, program: &Program, stamp: &str) -> CmdResult<()> {
+/// Whether two programs are the same sound, but for the byte that slots don't
+/// keep, whichever of them came from a slot.
+fn same_sound(a: &Program, b: &Program) -> bool {
+    a.is_stored_as(b) || b.is_stored_as(a)
+}
+
+/// `sound` with `late` changes made to it.
+fn with_changes(sound: &Program, late: &[nrpn::Change]) -> Program {
+    let mut changed = sound.clone();
+    for change in late {
+        changed.apply_nrpn(change.number, change.value);
+    }
+    changed
+}
+
+/// `keep_recovered` in `dir`, removing all but the `most` newest copies there.
+fn keep_in(dir: &Path, program: &Program, stamp: &str, most: usize) -> CmdResult<()> {
     let name = syx::file_name(None, program);
     let name = name.strip_prefix("edit ").unwrap_or(&name);
     let message = Message::EditBufferDump(program.clone());
@@ -441,7 +496,7 @@ fn keep_in(dir: &Path, program: &Program, stamp: &str) -> CmdResult<()> {
         }
     }
     copies.sort();
-    for old in copies.iter().rev().skip(RECOVERED_KEPT) {
+    for old in copies.iter().rev().skip(most) {
         remove(old)?;
     }
     Ok(())
@@ -623,6 +678,94 @@ impl Backend {
         job(synth)
     }
 
+    /// Does what replaces the sound being edited. The sound is read right
+    /// before, whatever the app knows of it, and a copy kept unless it is
+    /// stored: in its slot, in a list, or as one of `known`. Changes that the
+    /// synth reports meanwhile, and those made here that are still waiting to be
+    /// sent, are in the copy. If the sound can't be read or
+    /// the copy written, `send` isn't called and the sound stays.
+    fn replacing<T>(
+        &self,
+        synth: &mut Synth,
+        known: &[&Program],
+        send: impl FnOnce(&mut Synth) -> CmdResult<T>,
+    ) -> CmdResult<T> {
+        lock(&self.reports).late = Some(Vec::new());
+        let kept = self.keep_unstored(synth, known);
+        let sent = kept.and_then(|sound| Ok((send(synth)?, sound)));
+        if sent.is_ok() {
+            thread::sleep(LATE_REPORTS);
+        }
+        let late = lock(&self.reports).late.take().unwrap_or_default();
+        let (sent, (sound, copied)) = sent?;
+        let mut changed = with_changes(&sound, &late);
+        lock(&self.outbox).finish(&mut changed);
+        if !same_sound(&changed, &sound) {
+            self.keep_changed(&changed);
+        }
+        let mut reports = lock(&self.reports);
+        // The synth alters some programs as it loads them. Those are kept, as
+        // that can't be told from an edit, but nothing is said.
+        let first = reports.first.take();
+        if copied && first.is_some_and(|first| !same_sound(&first, &sound)) {
+            reports.kept.push(sound.name());
+        }
+        reports.at = None;
+        Ok(sent)
+    }
+
+    /// Reads the sound being edited and keeps a copy unless it is stored.
+    /// Returns the sound and whether a copy was kept.
+    fn keep_unstored(&self, synth: &mut Synth, known: &[&Program]) -> CmdResult<(Program, bool)> {
+        let not_replaced = |e: String| format!("The sound on the synth wasn't replaced: {e}");
+        let sound = synth.fetch_edit_buffer().str_err().map_err(not_replaced)?;
+        let listed = known.iter().any(|p| same_sound(p, &sound))
+            || lock(&self.library)
+                .patches
+                .values()
+                .any(|p| same_sound(&p.program, &sound));
+        let at = lock(&self.reports).at;
+        let stored = listed
+            || at.is_some_and(|slot| {
+                synth
+                    .fetch_program(slot)
+                    .is_ok_and(|held| same_sound(&held, &sound))
+            });
+        if !stored {
+            keep_recovered(&sound).map_err(not_replaced)?;
+        }
+        Ok((sound, !stored))
+    }
+
+    /// Keeps a copy of a sound that has been replaced, and says so.
+    fn keep_changed(&self, sound: &Program) {
+        let kept = keep_recovered(sound);
+        let mut reports = lock(&self.reports);
+        match kept {
+            Ok(()) => reports.kept.push(sound.name()),
+            Err(e) => reports.not_kept = Some(e),
+        }
+        self.ctx.request_repaint();
+    }
+
+    /// The names of sounds that copies were kept of, since this was last asked,
+    /// because they had changes that the app may not know of.
+    pub fn take_kept(&self) -> Vec<String> {
+        std::mem::take(&mut lock(&self.reports).kept)
+    }
+
+    /// Why the program last asked for wasn't selected, if so, and the slot that
+    /// is still selected, if known.
+    pub fn take_refused(&self) -> Option<(String, Option<Location>)> {
+        let mut reports = lock(&self.reports);
+        reports.refused.take().map(|e| (e, reports.at))
+    }
+
+    /// Why a copy couldn't be kept of a sound already replaced, if so.
+    pub fn take_not_kept(&self) -> Option<String> {
+        lock(&self.reports).not_kept.take()
+    }
+
     /// Closes the connection, stopping any audition note first.
     fn close_synth(&self) {
         lock(&self.play).disconnect();
@@ -684,7 +827,11 @@ impl Backend {
                     if let Some(index) = change.number.checked_sub(global::NRPN) {
                         lock(&setup).set(index.into(), change.value);
                     }
-                    lock(&reports).changes.push(change);
+                    let mut reports = lock(&reports);
+                    if let Some(late) = &mut reports.late {
+                        late.push(change);
+                    }
+                    reports.changes.push(change);
                 }
             }
             ctx.request_repaint();
@@ -809,6 +956,9 @@ impl Backend {
             reports.globals = globals;
             // Not if another program was selected meanwhile.
             if reports.generation == generation {
+                if reports.first.is_none() {
+                    reports.first.clone_from(&sound);
+                }
                 reports.sound = Some(sound);
             }
             backend.ctx.request_repaint();
@@ -952,6 +1102,13 @@ impl Backend {
                 };
                 // A failure means the synth is gone, which the port watch reports.
                 let _ = match next {
+                    // For a sound replaced while waiting; it is in the page's copy.
+                    Outgoing::Parameter(number, _)
+                        if number < global::NRPN
+                            && lock(&backend.reports).generation != generation =>
+                    {
+                        Ok(())
+                    }
                     Outgoing::Parameter(number, value) => {
                         let sent = synth.send_nrpn(channel, number, value);
                         // Later changes go by the new channel or setting.
@@ -962,24 +1119,44 @@ impl Backend {
                     }
                     // Reported once sent, so the sound read next is the new one.
                     Outgoing::Select(location) => {
-                        synth.select_program(channel, location).map(|()| {
-                            sound_replaced(&backend.outbox, &backend.reports, None);
-                            backend.ctx.request_repaint();
-                        })
+                        let sent = backend.replacing(synth, &[], |synth| {
+                            synth.select_program(channel, location).str_err()
+                        });
+                        match sent {
+                            Ok(()) => {
+                                report_replaced(&backend.reports, None);
+                                lock(&backend.reports).at = Some(location);
+                            }
+                            Err(e) => lock(&backend.reports).refused = Some(e),
+                        }
+                        backend.ctx.request_repaint();
+                        Ok(())
                     }
                     Outgoing::Read(location) => synth.fetch_program(location).map(|program| {
                         lock(&backend.reports).slots.push((location, program));
                         backend.ctx.request_repaint();
                     }),
                     Outgoing::Pattern(layer, pattern) => {
-                        synth.fetch_edit_buffer().and_then(|mut sound| {
+                        lock(&backend.reports).late = Some(Vec::new());
+                        let sent = synth.fetch_edit_buffer().and_then(|mut sound| {
                             // Another program selected meanwhile keeps its own pattern.
                             if lock(&backend.reports).generation != generation {
                                 return Ok(());
                             }
                             sound.set_arp_pattern(layer, &pattern);
-                            synth.send_edit_buffer(&sound)
-                        })
+                            synth.send_edit_buffer(&sound)?;
+                            thread::sleep(LATE_REPORTS);
+                            // Knobs turned meanwhile were put back.
+                            let late = lock(&backend.reports).late.take().unwrap_or_default();
+                            for change in late.iter().filter(|c| {
+                                c.number < global::NRPN && arp::place(c.number).is_none()
+                            }) {
+                                synth.send_nrpn(channel, change.number, change.value)?;
+                            }
+                            Ok(())
+                        });
+                        lock(&backend.reports).late = None;
+                        sent
                     }
                 };
             }
@@ -1105,10 +1282,10 @@ impl Backend {
     /// plays a note with it if the audition settings ask for one.
     pub fn audition(self: &Arc<Self>, id: u32, settings: Audition) -> CmdResult<()> {
         let program = lock(&self.library).get(id)?.program.clone();
-        // Changes still waiting were for the sound being replaced.
-        lock(&self.outbox).clear();
         let started = self.with_synth(|synth| {
-            synth.send_edit_buffer(&program).str_err()?;
+            self.replacing(synth, &[], |synth| {
+                synth.send_edit_buffer(&program).str_err()
+            })?;
             if !settings.play_note {
                 return Ok(None);
             }
@@ -1150,15 +1327,15 @@ impl Backend {
     /// given, so that its panel shows where the sound came from. Nothing is
     /// stored on the synth.
     pub fn load_sound(&self, program: &Program, slot: Option<Location>) -> CmdResult<()> {
-        // Changes still waiting were for the sound being replaced.
-        lock(&self.outbox).clear();
         self.with_synth(|synth| {
-            if let Some(slot) = slot {
-                let channel = synth_channel(synth);
-                synth.select_program(channel, slot).str_err()?;
-                thread::sleep(SELECT_SETTLE);
-            }
-            synth.send_edit_buffer(program).str_err()
+            let channel = slot.map(|_| synth_channel(synth));
+            self.replacing(synth, &[], |synth| {
+                if let (Some(slot), Some(channel)) = (slot, channel) {
+                    synth.select_program(channel, slot).str_err()?;
+                    thread::sleep(SELECT_SETTLE);
+                }
+                synth.send_edit_buffer(program).str_err()
+            })
         })
     }
 
@@ -1192,15 +1369,23 @@ impl Backend {
             })
             .collect();
         write_syx(&backup, &previous)?;
-        // The synth loads every program it receives into the edit buffer.
-        let before = self.sound_generation();
-        let edited = synth.fetch_edit_buffer().str_err()?;
-
         let all_current: BTreeMap<Location, Program> = current.iter().cloned().collect();
         let plan = current
             .iter()
             .map(|(location, program)| Ok((*location, make(*location, program, &all_current)?)))
             .collect::<CmdResult<Vec<_>>>()?;
+        // The synth loads every program it receives into the edit buffer. The
+        // sound there is sent back afterwards; the copy is in case it can't be.
+        let before = self.sound_generation();
+        lock(&self.reports).late = Some(Vec::new());
+        let known: Vec<&Program> = all_current.values().collect();
+        let edited = match self.keep_unstored(synth, &known) {
+            Ok((edited, _)) => edited,
+            Err(e) => {
+                lock(&self.reports).late = None;
+                return Err(format!("{e} Nothing was written."));
+            }
+        };
         // From here on the synth may have changed, so carry on as far as
         // possible and keep the first thing that went wrong.
         let mut failure = None;
@@ -1216,6 +1401,8 @@ impl Backend {
             );
         }
         let after = self.sound_generation();
+        // Loaded by the last write, for telling whether it was edited since.
+        let written_last = synth.fetch_edit_buffer().ok();
 
         let mut read_back = BTreeMap::new();
         let checked = self.fetch(synth, targets, "Verifying", |location, program| {
@@ -1235,7 +1422,15 @@ impl Backend {
             .collect();
         let selected = lock(&self.reports).on_panel.filter(|_| after != before);
         let mut loaded = false;
-        let put_back = if self.sound_generation() != after {
+        let still_loaded = self.sound_generation() != after;
+        if !still_loaded
+            && let Some(last) = written_last
+            && let Ok(now) = synth.fetch_edit_buffer()
+            && !same_sound(&last, &now)
+        {
+            self.keep_changed(&now);
+        }
+        let put_back = if still_loaded {
             // Selected on the synth since the last write, so still loaded.
             Ok(())
         } else if let Some(slot) = selected {
@@ -1252,6 +1447,17 @@ impl Backend {
             synth.send_edit_buffer(next)
         };
         loaded &= put_back.is_ok();
+        if !still_loaded {
+            thread::sleep(LATE_REPORTS);
+        }
+        let late = lock(&self.reports).late.take().unwrap_or_default();
+        if !still_loaded && selected.is_none() {
+            let changed = with_changes(&edited, &late);
+            if !same_sound(&changed, &edited) {
+                self.keep_changed(&changed);
+            }
+        }
+        lock(&self.reports).first = None;
 
         let mut written = Vec::new();
         let mut mismatches = Vec::new();
@@ -1354,6 +1560,7 @@ impl Backend {
                         .into(),
                 );
             }
+            let unnamed = sound.clone();
             if name != was {
                 sound.set_name(name).str_err()?;
             }
@@ -1366,7 +1573,9 @@ impl Backend {
             // So that the sound being edited carries the name it was saved under.
             // It is stored by now, so a failure here isn't one of saving.
             if name != was && report.failure.is_none() && self.sound_generation() == generation {
-                let _ = synth.send_edit_buffer(&sound);
+                let _ = self.replacing(synth, &[&unnamed, &sound], |synth| {
+                    synth.send_edit_buffer(&sound).str_err()
+                });
             }
             Ok((report, sound))
         })
@@ -1843,21 +2052,61 @@ mod tests {
         let mut program = Program::from_bytes(&[0; 1024]).unwrap();
         for second in 10..22 {
             program.set_value(90, second);
-            keep_in(&dir, &program, &format!("20261230-1200{second}")).unwrap();
+            keep_in(&dir, &program, &format!("20261230-1200{second}"), 10).unwrap();
         }
         // The same sound again takes the place of its earlier copy.
-        keep_in(&dir, &program, "20261230-120030").unwrap();
+        keep_in(&dir, &program, "20261230-120030", 10).unwrap();
         let mut names: Vec<String> = fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         names.sort();
         fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(names.len(), RECOVERED_KEPT + 1);
+        assert_eq!(names.len(), 11);
         assert!(names[0].starts_with("20261230-120012"));
-        assert!(names[RECOVERED_KEPT - 1].starts_with("20261230-120030"));
+        assert!(names[9].starts_with("20261230-120030"));
         assert!(!names.iter().any(|n| n.starts_with("20261230-120021")));
         assert_eq!(names.last().unwrap(), "my own.syx");
+    }
+
+    #[test]
+    fn changes_still_waiting_are_in_the_copy() {
+        let mut outbox = Outbox::default();
+        let pattern = arp::Pattern {
+            steps: vec![arp::Step::new(60, 100); 3],
+        };
+        outbox.patterns[1] = Some(pattern.clone());
+        outbox.set(90, 33);
+        outbox.set(global::NRPN, 1);
+        let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
+        outbox.finish(&mut sound);
+        assert_eq!(sound.value(90), Some(33));
+        assert_eq!(sound.arp_pattern(Layer::B), pattern);
+        // Global settings aren't part of the sound, and are still sent.
+        assert!(matches!(
+            outbox.next(),
+            Some(Outgoing::Parameter(global::NRPN, 1))
+        ));
+        assert!(outbox.next().is_none());
+    }
+
+    #[test]
+    fn late_changes_are_in_the_copy() {
+        let sound = Program::from_bytes(&[0; 1024]).unwrap();
+        assert!(same_sound(&with_changes(&sound, &[]), &sound));
+        let turned = nrpn::Change {
+            channel: 0,
+            number: 90,
+            value: 33,
+        };
+        let changed = with_changes(&sound, &[turned]);
+        assert_eq!(changed.value(90), Some(33));
+        assert!(!same_sound(&changed, &sound));
+        // The byte that slots don't keep, whichever way round.
+        let mut data = [0; 1024];
+        data[440] = 127;
+        let held = Program::from_bytes(&data).unwrap();
+        assert!(same_sound(&held, &sound) && same_sound(&sound, &held));
     }
 
     #[test]

@@ -369,9 +369,14 @@ buffer, so it is as you left it; nothing is stored until you use #ui[Save to slo
 replaced with unsaved changes while it is open, it is offered after the first. After
 #ui[Continue without saving], where you have already chosen, the app only says so at the bottom of the window.
 
-The last 10 copies are also kept as `.syx` files in _Recovered sounds_ in the backup folder, which can be opened
-in the _File_ pane. A copy needs the app to be running and connected while you edit. The last change before
-switching programs can be missed if the synth doesn't report it, such as some made in its menus.
+Whichever way the app replaces the sound, it first reads it from the synth and keeps a copy unless the sound is
+stored. That also covers changes made before the app connected, and those the synth doesn't report, such as some made
+in its menus. The synth alters some programs as it loads them, so there can be copies of sounds you haven't changed.
+If the sound can't be read or the copy can't be saved, the sound isn't replaced.
+
+The last 1000 copies are kept as `.syx` files in _Recovered sounds_ in the backup folder, which can be opened
+in the _File_ pane. When a program is selected on the synth itself, a copy needs the app to be running and connected,
+and a change made in the last two seconds can be missed if the synth doesn't report it.
 
 == Modulation <modulation>
 
@@ -617,9 +622,8 @@ aren't saved (@unsaved).
 To browse on the synth from the app, turn on #ui[Select a patch on the synth when you pick it in the Prophet 12 pane]
 in #ui[File → Preferences…], under #ui[Audition]. A click on a patch, or moving to it with #key("↑") and #key("↓"),
 then selects it on the synth too; selecting several, dragging and right-clicking don't. Each time, the app first reads
-the sound being edited again, and asks if it has changes that aren't saved. If the app can't tell, as with the sound
-that was there when it connected, or only something that the Controls page doesn't show has changed, it keeps a copy in
-_Recovered sounds_.
+the sound being edited again, and asks if it has changes that aren't saved. As always, it keeps a copy
+of a sound that isn't stored (@unsaved).
 
 All of this needs *MIDI Program Change* to be on in the synth's Global settings.
 

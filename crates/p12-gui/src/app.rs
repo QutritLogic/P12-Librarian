@@ -97,7 +97,7 @@ struct Picked {
     slot: Location,
     at: Instant,
     /// The sound on the synth has been checked for changes since.
-    checked: Option<Program>,
+    checked: bool,
 }
 
 /// A sound that was replaced before it was stored.
@@ -120,9 +120,6 @@ pub struct App {
     /// Whether that was worked out by comparing sounds, not told by the synth.
     slot_guessed: bool,
     picked: Option<Picked>,
-    /// The sound being edited was there when the app connected, or came from the
-    /// synth's own menus, so it may have changes that the app doesn't know of.
-    origin_unknown: bool,
     /// Look for the slot of the sound when it has next been read.
     find_sound: bool,
     search: Option<find::Search>,
@@ -259,7 +256,6 @@ impl App {
             synth_selected: None,
             slot_guessed: false,
             picked: None,
-            origin_unknown: false,
             find_sound: false,
             search: None,
             polled_at: Instant::now(),
@@ -418,13 +414,27 @@ impl App {
         {
             self.keep_lost(true);
             self.brought_back = None;
-            self.origin_unknown = true;
         }
         if let Some(globals) = self.backend.take_globals() {
             self.controls.load_globals(&globals);
         }
         for change in changes {
             self.controls.received(change);
+        }
+        if let Some(name) = self.backend.take_kept().pop() {
+            self.info(format!(
+                "\"{name}\" had changes. A copy is in Recovered sounds."
+            ));
+        }
+        if let Some(e) = self.backend.take_not_kept() {
+            self.error(e);
+        }
+        if let Some((e, slot)) = self.backend.take_refused() {
+            // Still the sound from before.
+            self.synth_selected = slot;
+            self.controls.read_again();
+            self.controls.mark_unsaved();
+            self.error(e);
         }
         self.go_to_picked(ctx);
         // Not under a dialog, menu or drag, which act on what is shown.
@@ -826,7 +836,6 @@ impl App {
                     app.connected = true;
                     // Where the sound being edited is stored, for the patch lists.
                     app.find_sound = true;
-                    app.origin_unknown = true;
                     app.picked = None;
                     app.auditioned = None;
                     app.auto_connect = true;
@@ -1425,7 +1434,6 @@ impl App {
         self.synth_selected = Some(location);
         self.slot_guessed = false;
         self.picked = None;
-        self.origin_unknown = false;
         self.find_sound = false;
         // Its message would stay as if it were still looking.
         if self.search.take().is_some_and(|search| search.asked > 1) {
@@ -1530,19 +1538,20 @@ impl App {
             self.picked = None;
             return;
         }
-        let checking = self.picked.as_ref().is_some_and(|p| p.checked.is_none());
+        let checking = self.picked.as_ref().is_some_and(|p| !p.checked);
         self.picked = Some(Picked {
             slot,
             at: Instant::now(),
-            checked: None,
+            checked: false,
         });
         if !checking {
             self.backend.check_sound();
         }
     }
 
-    /// Goes to the slot picked once the sound it replaces has been read. The
-    /// synth doesn't report every change, and nothing should be lost by a click.
+    /// Goes to the slot picked once the sound it replaces has been read, to ask
+    /// about changes that the synth didn't report too. What can't be asked about
+    /// is copied by the backend, as whenever a sound is replaced.
     fn go_to_picked(&mut self, ctx: &egui::Context) {
         if let Some(outcome) = self.backend.take_checked() {
             if let Some(sound) = &outcome
@@ -1550,34 +1559,23 @@ impl App {
             {
                 self.keep_lost(true);
                 self.brought_back = None;
-                self.origin_unknown = true;
             }
             match (&mut self.picked, outcome) {
-                (Some(picked), Some(sound)) => picked.checked = Some(sound),
+                (Some(picked), Some(_)) => picked.checked = true,
                 _ => self.picked = None,
             }
         }
-        let Some(picked) = &self.picked else { return };
-        let Some(sound) = &picked.checked else { return };
-        let unsaved = self.controls.unsaved();
-        if unsaved && picked.at.elapsed() < DOUBLE_CLICK {
+        let Some(picked) = self.picked.as_ref().filter(|p| p.checked) else {
+            return;
+        };
+        if self.controls.unsaved() && picked.at.elapsed() < DOUBLE_CLICK {
             ctx.request_repaint_after(DOUBLE_CLICK);
             return;
         }
-        let (slot, sound) = (picked.slot, sound.clone());
+        let slot = picked.slot;
         self.picked = None;
         if self.busy.is_some() || self.dialog.is_some() || self.drag.is_some() {
             return;
-        }
-        let unsure = self.origin_unknown || self.controls.changed_unseen(&sound);
-        if unsure && !unsaved {
-            if let Err(e) = backend::keep_recovered(&sound) {
-                return self.error(e);
-            }
-            self.info(format!(
-                "Kept a copy of \"{}\" in Recovered sounds, in case it had changes.",
-                sound.name()
-            ));
         }
         self.select_on_synth(slot);
     }
@@ -2167,7 +2165,7 @@ impl App {
                 if !self.connected || self.busy.is_some() {
                     return;
                 }
-                self.controls.set_aside();
+                self.controls.leave();
                 // Asked about already, if there was anything to lose.
                 self.keep_lost(false);
                 self.follow_synth(target);
@@ -2222,15 +2220,23 @@ impl App {
             return;
         }
         self.picked = None;
-        self.origin_unknown = false;
         let settings = self.settings.audition;
+        let unsaved = self.controls.unsaved();
         self.controls.replaced();
         self.keep_lost(false);
         self.brought_back = None;
         self.backend.replacing_sound();
         self.run("Auditioning", false, move |b| {
-            b.audition(patch.id, settings)?;
+            let sent = b.audition(patch.id, settings);
             Ok(Box::new(move |app: &mut App| {
+                if let Err(e) = sent {
+                    app.controls.read_again();
+                    if unsaved {
+                        app.controls.mark_unsaved();
+                    }
+                    app.error(e);
+                    return;
+                }
                 let note = if settings.play_note {
                     format!(", playing {}", plan::note_name(settings.note))
                 } else {
