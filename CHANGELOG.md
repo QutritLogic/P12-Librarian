@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- A dot in the Prophet 12 pane marks the slot of the program selected on the synth, apart from the
+  patches selected in the list.
+
 ### Fixed
 
 - A knob turned on the Controls page while the sound was being saved counted as saved, though the
