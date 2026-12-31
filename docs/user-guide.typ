@@ -863,7 +863,8 @@ Every operation that changes the synth (writing, renaming, initializing and Laye
   Two bytes that the synth always stores as 0 may be 0 there.
 + The sound being edited is *sent back*. The synth loads every program it receives into its edit buffer, so
   without this, unsaved edits would be lost. If the sound had no edits and was a copy of one of the slots just
-  written, the synth gets that slot's new program instead. If you select another program on the synth during
+  written, the synth gets that slot's new program instead. Some stored sounds are altered by the synth as it
+  loads them, which the app can't tell from edits; such a sound is sent back as it was. If you select another program on the synth during
   the write, that one is loaded.
 
 If something goes wrong after writing has started, such as a failed check or the synth being unplugged, the

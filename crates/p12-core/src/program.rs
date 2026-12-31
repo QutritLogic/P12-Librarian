@@ -32,9 +32,9 @@ const ARP_VELOCITIES: usize = 338;
 const MIRRORED_OFFSETS: [usize; 2] = [23, 293];
 
 /// An offset (within a layer) that the synth stores as 0 whatever it is sent
-/// (OS 1.4.2, tried with 0, 1, 64 and 127), while its edit buffer keeps the
-/// value and can hold 127 once a program has been selected. What it is for
-/// isn't known.
+/// (OS 1.4.2, tried with 0, 1, 64 and 127). Its edit buffer keeps the value
+/// sent, also when another program is selected, and has been seen to hold 127.
+/// What it is for isn't known.
 const UNSTORED_OFFSET: usize = 440;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -93,7 +93,7 @@ impl Program {
     pub fn edit_buffer_after<'a>(&'a self, slots: &[(&Program, &'a Program)]) -> &'a Program {
         let mut new = slots
             .iter()
-            .filter(|(held, _)| *held == self)
+            .filter(|(held, _)| self.is_stored_as(held))
             .map(|&(_, holds)| holds);
         match new.next() {
             // Copies that now differ: no telling which one was being played.
@@ -288,6 +288,14 @@ mod tests {
         // A slot that wasn't the one being played doesn't matter.
         assert_eq!(a.edit_buffer_after(&[(&b, &c)]), &a);
         assert_eq!(a.edit_buffer_after(&[]), &a);
+        // The byte that slots don't keep is no edit; any other is.
+        let with = |offset: usize| {
+            let mut data = *a.as_bytes();
+            data[offset] = 127;
+            Program::from_bytes(&data).unwrap()
+        };
+        assert_eq!(with(440).edit_buffer_after(&[(&a, &b)]), &b);
+        assert_eq!(with(441).edit_buffer_after(&[(&a, &b)]), &with(441));
     }
 
     #[test]

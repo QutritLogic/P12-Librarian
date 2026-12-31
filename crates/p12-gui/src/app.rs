@@ -13,7 +13,7 @@ use eframe::egui;
 use p12_core::Location;
 use p12_core::Program;
 
-use crate::backend::{self, Backend, Patch, Ports};
+use crate::backend::{self, Backend, Patch, Ports, WriteReport};
 use crate::control::Controls;
 use crate::dialogs::{self, Dialog, Pending, Replace};
 use crate::find;
@@ -705,7 +705,7 @@ impl App {
         self.run_write("Restoring", move |b| {
             let report = b.restore(&path)?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written, &report.unread);
+                app.stored(&report);
                 let count = plan::count(report.written.len(), "slot", "slots");
                 app.changed(
                     &format!("{what}: restored and verified {count}."),
@@ -733,6 +733,19 @@ impl App {
         }
         for p in written {
             self.synth_patches.insert(p.slot().to_string(), p.clone());
+        }
+    }
+
+    /// Takes in what a write of slots changed. If the sound being edited was
+    /// replaced too, the page starts from the new one, as when a program is
+    /// selected: it isn't the old one with unsaved changes.
+    fn stored(&mut self, report: &WriteReport) {
+        self.absorb(&report.written, &report.unread);
+        if report.loaded {
+            self.backend.replacing_sound();
+            self.controls.replaced();
+            self.keep_lost(true);
+            self.brought_back = None;
         }
     }
 
@@ -2215,7 +2228,7 @@ impl App {
         self.run_write("Writing", move |b| {
             let report = b.write_programs(&writes)?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written, &report.unread);
+                app.stored(&report);
                 app.changed(
                     &format!(
                         "Wrote and verified {}.",
@@ -2320,7 +2333,7 @@ impl App {
             self.run_write("Swapping", move |b| {
                 let report = b.swap_programs(&pairs)?;
                 Ok(Box::new(move |app: &mut App| {
-                    app.absorb(&report.written, &report.unread);
+                    app.stored(&report);
                     let what = if pairs.len() == 1 {
                         format!("{} and {}", pairs[0].0, pairs[0].1)
                     } else {
@@ -2337,7 +2350,7 @@ impl App {
             self.run_write("Moving", move |b| {
                 let report = b.move_programs(&pairs)?;
                 Ok(Box::new(move |app: &mut App| {
-                    app.absorb(&report.written, &report.unread);
+                    app.stored(&report);
                     app.changed(
                         &format!(
                             "Moved and verified {}.",
@@ -2356,7 +2369,7 @@ impl App {
             let report = b.copy_to_layer_b(source.id, &target)?;
             Ok(Box::new(move |app: &mut App| {
                 let before = app.synth_patches.get(&target).cloned();
-                app.absorb(&report.written, &report.unread);
+                app.stored(&report);
                 // The new Layer B changes the program's sound, and so its fingerprint; it's
                 // still the same patch, so it keeps its tags and favourite mark.
                 if let Some(after) = report.written.iter().find(|p| p.slot() == target)
@@ -2480,7 +2493,7 @@ impl App {
         self.run_write("Initializing", move |b| {
             let report = b.init_programs(&locations)?;
             Ok(Box::new(move |app: &mut App| {
-                app.absorb(&report.written, &report.unread);
+                app.stored(&report);
                 let count = plan::count(report.written.len(), "slot", "slots");
                 app.changed(
                     &format!("Initialized and verified {count}."),
