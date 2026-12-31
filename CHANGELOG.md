@@ -21,8 +21,17 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A dot in the Prophet 12 pane marks the slot of the program selected on the synth, apart from the
   patches selected in the list.
 
+### Changed
+
+- Before the app replaces the sound being edited, in any way, it now reads it from the synth and keeps
+  a copy in _Recovered sounds_ unless it is stored. If that can't be done, the sound isn't replaced.
+- _Recovered sounds_ keeps the last 1000 copies instead of 10.
+
 ### Fixed
 
+- Changes that the synth doesn't report, such as some made in its menus, could be lost without a copy
+  when the app selected or auditioned another patch, or during a write. So could a knob turned on the
+  Controls page right after choosing another program.
 - A knob turned on the Controls page while the sound was being saved counted as saved, though the
   slot didn't have it. It is now an unsaved change, which the app asks about and keeps a copy of.
 - Selecting a program on the synth during a write left the sound from before the write loaded under
