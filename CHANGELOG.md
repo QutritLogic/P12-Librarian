@@ -14,6 +14,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-31
+
 ### Added
 
 - Right-click a patch in the Prophet 12 pane and choose "Select on synth" to go to its bank and
@@ -500,7 +502,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.2...v3.0.0
 [2.2.2]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.1...v2.2.2
