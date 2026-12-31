@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- Right-click a patch in the Prophet 12 pane and choose "Select on synth" to go to its bank and
+  program on the synth. If the sound being edited has unsaved changes, the app asks first.
+
 ### Fixed
 
 - A knob turned on the Controls page while the sound was being saved counted as saved, though the
