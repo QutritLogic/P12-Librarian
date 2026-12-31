@@ -186,10 +186,25 @@ fn path() -> Option<PathBuf> {
 
 /// The saved settings, or the defaults.
 pub fn load() -> Settings {
-    let mut settings: Settings = path()
+    let saved = path()
         .and_then(|p| fs::read_to_string(p).ok())
-        .and_then(|json| serde_json::from_str(&json).ok())
-        .unwrap_or_default();
+        .and_then(|json| serde_json::from_str(&json).ok());
+    checked(saved.unwrap_or_default())
+}
+
+/// As `load`, but a file that can't be read is set aside, and what to tell the
+/// user is returned too.
+pub fn load_or_set_aside() -> (Settings, Option<String>) {
+    let Some(path) = path() else {
+        return Default::default();
+    };
+    let (saved, problem) = files::read_own(&path, |json| {
+        serde_json::from_str(json).map_err(|e| e.to_string())
+    });
+    (checked(saved.unwrap_or_default()), problem)
+}
+
+fn checked(mut settings: Settings) -> Settings {
     settings.zoom = settings
         .zoom
         .clamp(ZOOM_STEPS[0], ZOOM_STEPS[ZOOM_STEPS.len() - 1]);

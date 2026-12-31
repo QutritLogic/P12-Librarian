@@ -26,6 +26,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   favourite mark. The new version now has them too, as after an edit saved on the synth.
 - Notes and velocities drawn in the arpeggiator's pattern right after adding or removing steps could
   be lost if the synth was busy, such as during a write.
+- If the file with your tags and favourites, or your settings, couldn't be read, the app started
+  without them and wrote over the file at the next change. The file is now kept under another name,
+  and the app says so.
 
 ## [3.1.0] - 2026-12-30
 

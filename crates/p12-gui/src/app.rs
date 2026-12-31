@@ -194,6 +194,8 @@ pub struct App {
     pub status: Option<Status>,
     pub backup_dir: String,
     pub dialog: Option<Dialog>,
+    /// What to say about the app's own files that couldn't be read at start.
+    pub unreadable: Vec<String>,
     pub context_menu: Option<ContextMenu>,
     /// True until the user accepts the disclaimer; nothing touches the synth before that.
     pub must_accept: bool,
@@ -226,7 +228,8 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = cc.egui_ctx.clone();
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        let settings = settings::load();
+        let (settings, settings_problem) = settings::load_or_set_aside();
+        let (tags, tags_problem) = tags::load();
         style::hover_help(&ctx, settings.hover_help);
         let themes_changed = Arc::new(AtomicBool::new(false));
         let fonts_changed = Arc::new(AtomicBool::new(false));
@@ -255,7 +258,7 @@ impl App {
             _theme_watcher: watcher,
             palette: Palette::built_in("system", true).expect("built-in theme"),
             font_shown: None,
-            tags: tags::load(),
+            tags,
             ports: Ports {
                 inputs: Vec::new(),
                 outputs: Vec::new(),
@@ -299,6 +302,7 @@ impl App {
                 .map(|d| d.display().to_string())
                 .unwrap_or_default(),
             dialog: None,
+            unreadable: settings_problem.into_iter().chain(tags_problem).collect(),
             context_menu: None,
             drag: None,
             tab_hover: None,
@@ -576,6 +580,10 @@ impl App {
         }
         if !self.must_accept {
             self.sync_keyboard();
+            // After the disclaimer, which comes back when the settings are gone.
+            if self.dialog.is_none() && !self.unreadable.is_empty() {
+                self.dialog = Some(Dialog::Unreadable);
+            }
         }
         ctx.request_repaint_after(Duration::from_millis(500));
     }

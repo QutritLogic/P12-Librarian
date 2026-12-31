@@ -974,6 +974,9 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   [Init template], [`~/.local/share/app.p12librarian/init-template.syx`], [`%APPDATA%\app.p12librarian\init-template.syx`],
 )
 
+If the settings or tags file can't be read when the app starts, it is kept as `settings-unreadable.json` or
+`tags-unreadable.json` in the same folder, and the app says so and starts without it.
+
 = Keyboard shortcuts
 
 #table(

@@ -2,7 +2,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Writes a file through a temporary one beside it, so a failure part way (a
@@ -40,6 +40,47 @@ pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     result
 }
 
+/// A file of the app's own, as `parse` makes it out: `None` if there isn't one
+/// or it can't be read. In that case it is renamed, so that saving doesn't
+/// replace what it holds, and the message says so.
+pub fn read_own<T>(
+    path: &Path,
+    parse: impl FnOnce(&str) -> Result<T, String>,
+) -> (Option<T>, Option<String>) {
+    let read = match fs::read(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (None, None),
+        Err(e) => Err(e.to_string()),
+        Ok(bytes) => std::str::from_utf8(&bytes)
+            .map_err(|e| e.to_string())
+            .and_then(parse),
+    };
+    let why = match read {
+        Ok(held) => return (Some(held), None),
+        Err(why) => why,
+    };
+    let aside = unreadable_path(path);
+    let kept = match fs::rename(path, &aside) {
+        Ok(()) => format!("It is kept as {}.", aside.display()),
+        Err(e) => format!("It couldn't be renamed to keep it: {e}."),
+    };
+    let message = format!("{} can't be read ({why}). {kept}", path.display());
+    (None, Some(message))
+}
+
+/// `tags-unreadable.json` for `tags.json`, or with `-2`, `-3`… if there is one.
+fn unreadable_path(path: &Path) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = path.extension().unwrap_or_default().to_string_lossy();
+    let named = |more: &str| path.with_file_name(format!("{stem}-unreadable{more}.{extension}"));
+    let mut aside = named("");
+    let mut n = 2;
+    while aside.exists() {
+        aside = named(&format!("-{n}"));
+        n += 1;
+    }
+    aside
+}
+
 /// An empty folder for one test.
 #[cfg(test)]
 pub fn test_dir(name: &str) -> std::path::PathBuf {
@@ -75,6 +116,31 @@ mod tests {
         fs::create_dir(dir.join("b")).unwrap();
         assert!(write(&dir.join("b"), b"three").is_err());
         assert_eq!(names(&dir), ["a.syx", "b"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_file_is_set_aside() {
+        let dir = test_dir("unreadable");
+        let path = dir.join("tags.json");
+        let number = |text: &str| text.parse::<u8>().map_err(|e| e.to_string());
+        assert_eq!(read_own(&path, number), (None, None));
+        fs::write(&path, "7").unwrap();
+        assert_eq!(read_own(&path, number), (Some(7), None));
+        for bad in [&b"seven"[..], b"\xff"] {
+            fs::write(&path, bad).unwrap();
+            let (held, message) = read_own(&path, number);
+            assert_eq!(held, None);
+            assert!(message.unwrap().contains("tags-unreadable"));
+        }
+        assert_eq!(
+            names(&dir),
+            ["tags-unreadable-2.json", "tags-unreadable.json"]
+        );
+        assert_eq!(
+            fs::read(dir.join("tags-unreadable.json")).unwrap(),
+            b"seven"
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

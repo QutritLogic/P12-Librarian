@@ -92,6 +92,8 @@ pub enum Dialog {
     Tags(TagsState),
     Renumber(RenumberState),
     ConfirmDiscard(Pending),
+    /// Says which of the app's own files couldn't be read (`App::unreadable`).
+    Unreadable,
     /// Says that unsaved changes were replaced, and offers `App::recovered`.
     Recovered,
     /// Asks before unsaved changes to the sound being edited are lost.
@@ -399,6 +401,7 @@ impl Dialog {
             Self::Tags(state) => tags(ctx, app, state),
             Self::Renumber(state) => renumber(ctx, app, state),
             Self::ConfirmDiscard(then) => confirm_discard(ctx, app, then),
+            Self::Unreadable => unreadable(ctx, app),
             Self::Recovered => recovered(ctx, app),
             Self::ReplaceSound { then, generation } => replace_sound(ctx, app, then, *generation),
         }
@@ -1133,6 +1136,33 @@ fn confirm_discard(ctx: &egui::Context, app: &mut App, then: &Pending) -> bool {
         Some(false) => false,
         None => !close,
     }
+}
+
+fn unreadable(ctx: &egui::Context, app: &mut App) -> bool {
+    let p = app.palette;
+    let mut done = false;
+    let (_, close) = modal(ctx, &p, "A file couldn't be read", 520.0, |ui| {
+        ui.add(
+            egui::Label::new(
+                "The app started without what was in it: your settings, or your tags and \
+                 favourites. Nothing on the synth or in your .syx files is affected.",
+            )
+            .wrap(),
+        );
+        for problem in &app.unreadable {
+            style::note(ui, problem, &p);
+        }
+        buttons(
+            ui,
+            |_| {},
+            |ui| done = ui.button("Close").on_hover_text("Close (Esc)").clicked(),
+        );
+    });
+    if done || close {
+        app.unreadable.clear();
+        return false;
+    }
+    true
 }
 
 fn replace_sound(ctx: &egui::Context, app: &mut App, then: &Replace, generation: u64) -> bool {
