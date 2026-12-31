@@ -1237,13 +1237,14 @@ impl Backend {
     /// Stores the sound being edited on the synth in a User slot under `name`,
     /// with backup and verification. `was` and `generation` are the sound's
     /// name and `sound_generation` when saving was asked for; nothing is
-    /// written if another sound is on the synth by now.
+    /// written if another sound is on the synth by now. Also returns the sound
+    /// as stored, which changes made meanwhile aren't in.
     pub fn save_sound(
         &self,
         target: Location,
         name: &str,
         (was, generation): (&str, u64),
-    ) -> CmdResult<WriteReport> {
+    ) -> CmdResult<(WriteReport, Program)> {
         if !target.is_user() {
             return Err(read_only_error(target));
         }
@@ -1273,7 +1274,7 @@ impl Backend {
             if name != was && report.failure.is_none() {
                 let _ = synth.send_edit_buffer(&sound);
             }
-            Ok(report)
+            Ok((report, sound))
         })
     }
 

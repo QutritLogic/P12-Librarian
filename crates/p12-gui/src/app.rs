@@ -2142,13 +2142,13 @@ impl App {
         then: Option<Replace>,
     ) {
         self.run_write("Saving", move |b| {
-            let report = b.save_sound(target, &name, (&was.0, was.1))?;
+            let (report, stored) = b.save_sound(target, &name, (&was.0, was.1))?;
             Ok(Box::new(move |app: &mut App| {
                 app.absorb(&report.written, &report.unread);
                 let saved = report.failure.is_none();
                 if saved {
                     app.controls.name = Some(name.clone());
-                    app.controls.mark_saved();
+                    app.controls.mark_saved(&stored);
                     if app.brought_back.is_some() {
                         app.brought_back = Some(Some(target));
                     }

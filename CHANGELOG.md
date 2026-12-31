@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Fixed
+
+- A knob turned on the Controls page while the sound was being saved counted as saved, though the
+  slot didn't have it. It is now an unsaved change, which the app asks about and keeps a copy of.
+
 ## [3.1.0] - 2026-12-30
 
 ### Added

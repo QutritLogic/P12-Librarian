@@ -237,6 +237,21 @@ struct Saved {
     patterns: [Option<arp::Pattern>; 2],
 }
 
+impl Saved {
+    /// Those of `sound`, as `Controls::load` shows them.
+    fn of(sound: &Program) -> Self {
+        let values = param::parameters()
+            .iter()
+            .flat_map(|p| [Layer::A, Layer::B].map(|layer| p.number_in(layer)))
+            .filter_map(|n| Some((n, sound.value(n)?)))
+            .collect();
+        Self {
+            values,
+            patterns: [Layer::A, Layer::B].map(|layer| Some(sound.arp_pattern(layer))),
+        }
+    }
+}
+
 /// The settings above the source bar, as they slide.
 #[derive(Default)]
 struct Drawer {
@@ -354,9 +369,10 @@ impl Controls {
             })
     }
 
-    /// The sound as it is now is stored.
-    pub fn mark_saved(&mut self) {
-        self.saved = Some(self.snapshot());
+    /// The sound is stored, as in `stored`. What has been changed here since is
+    /// still unsaved.
+    pub fn mark_saved(&mut self, stored: &Program) {
+        self.saved = Some(Saved::of(stored));
         self.turned = false;
     }
 
@@ -1593,7 +1609,11 @@ mod tests {
         // Reading the same sound again doesn't make it saved.
         controls.load(&sound(90));
         assert!(controls.unsaved());
-        controls.mark_saved();
+        // Turned while it was being saved, so not in what was stored.
+        controls.mark_saved(&sound(50));
+        assert!(controls.unsaved());
+        let now = controls.copy().unwrap();
+        controls.mark_saved(&now);
         assert!(!controls.unsaved());
 
         controls.replaced();
