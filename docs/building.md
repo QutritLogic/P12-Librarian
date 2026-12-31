@@ -196,6 +196,6 @@ It stops and says which font is missing.
 - SysEx bank numbering matches Bank Select: 0-3 User, 4-7 Factory. Verified by
   reading all 396 Factory programs; the replies carry banks 4-7 and F1:01 is
   "It's a Prophet!".
-- Bytes 440 (Layer A) and 952 (Layer B) are stored as 0 whatever is sent, though the edit buffer keeps
-  them and can hold 127 there after a program is selected. Their purpose isn't known. The check after
-  a write (`Program::is_stored_as`) accepts 0 there. Seen with OS 1.4.2.
+- Bytes 440 (Layer A) and 952 (Layer B) are stored as 0 whatever is sent. The edit buffer keeps the
+  value sent, also when another program is selected, and has been seen to hold 127. Their purpose
+  isn't known. The check after a write (`Program::is_stored_as`) accepts 0 there. Seen with OS 1.4.2.

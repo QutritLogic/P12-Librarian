@@ -32,9 +32,9 @@ const ARP_VELOCITIES: usize = 338;
 const MIRRORED_OFFSETS: [usize; 2] = [23, 293];
 
 /// An offset (within a layer) that the synth stores as 0 whatever it is sent
-/// (OS 1.4.2, tried with 0, 1, 64 and 127), while its edit buffer keeps the
-/// value and can hold 127 once a program has been selected. What it is for
-/// isn't known.
+/// (OS 1.4.2, tried with 0, 1, 64 and 127). Its edit buffer keeps the value
+/// sent, also when another program is selected, and has been seen to hold 127.
+/// What it is for isn't known.
 const UNSTORED_OFFSET: usize = 440;
 
 #[derive(Clone, PartialEq, Eq)]
