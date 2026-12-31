@@ -618,7 +618,8 @@ To browse on the synth from the app, turn on #ui[Select a patch on the synth whe
 in #ui[File → Preferences…], under #ui[Audition]. A click on a patch, or moving to it with #key("↑") and #key("↓"),
 then selects it on the synth too; selecting several, dragging and right-clicking don't. Each time, the app first reads
 the sound being edited again, and asks if it has changes that aren't saved. If the app can't tell, as with the sound
-that was there when it connected, it keeps a copy in _Recovered sounds_.
+that was there when it connected, or only something that the Controls page doesn't show has changed, it keeps a copy in
+_Recovered sounds_.
 
 All of this needs *MIDI Program Change* to be on in the synth's Global settings.
 

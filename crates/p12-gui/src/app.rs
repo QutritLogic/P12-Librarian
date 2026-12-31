@@ -1569,7 +1569,8 @@ impl App {
         if self.busy.is_some() || self.dialog.is_some() || self.drag.is_some() {
             return;
         }
-        if self.origin_unknown && !unsaved {
+        let unsure = self.origin_unknown || self.controls.changed_unseen(&sound);
+        if unsure && !unsaved {
             if let Err(e) = backend::keep_recovered(&sound) {
                 return self.error(e);
             }

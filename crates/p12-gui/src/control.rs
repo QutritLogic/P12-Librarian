@@ -235,6 +235,8 @@ pub struct Controls {
 struct Saved {
     values: HashMap<u16, i16>,
     patterns: [Option<arp::Pattern>; 2],
+    /// All of it, with what the page doesn't show.
+    program: Option<Program>,
 }
 
 impl Saved {
@@ -248,6 +250,7 @@ impl Saved {
         Self {
             values,
             patterns: [Layer::A, Layer::B].map(|layer| Some(sound.arp_pattern(layer))),
+            program: Some(sound.clone()),
         }
     }
 }
@@ -356,6 +359,7 @@ impl Controls {
         Saved {
             values: self.sound_values(),
             patterns: self.pattern.patterns().clone(),
+            program: None,
         }
     }
 
@@ -367,6 +371,20 @@ impl Controls {
             || self.saved.as_ref().is_some_and(|saved| {
                 saved.values != self.sound_values() || saved.patterns != *self.pattern.patterns()
             })
+    }
+
+    /// Whether `sound`, just read from the synth, has changes that `unsaved`
+    /// doesn't see: a few settings that aren't on the page, and Layer B's name.
+    /// Also if there is nothing to compare it with, unless that is because the
+    /// sound was selected a moment ago and is still being read. Copies of every
+    /// patch passed on the way would push out the older ones.
+    pub fn changed_unseen(&self, sound: &Program) -> bool {
+        if self.stale {
+            return false;
+        }
+        let first = self.saved.as_ref().and_then(|saved| saved.program.as_ref());
+        // Either way round, as one of them may have come from a slot.
+        first.is_none_or(|first| !first.is_stored_as(sound) && !sound.is_stored_as(first))
     }
 
     /// The sound is stored, as in `stored`. What has been changed here since is
@@ -493,7 +511,10 @@ impl Controls {
         self.name_b = sound.layer_b_name();
         self.pattern.load(sound);
         if self.saved.is_none() {
-            self.saved = Some(self.snapshot());
+            self.saved = Some(Saved {
+                program: Some(sound.clone()),
+                ..self.snapshot()
+            });
         }
         self.base = Some(sound.clone());
     }
@@ -1622,6 +1643,36 @@ mod tests {
         controls.received(turn(50));
         controls.load(&sound(50));
         assert!(controls.unsaved());
+    }
+
+    #[test]
+    fn changes_not_on_the_page_are_noticed() {
+        let first = sound(20);
+        let with = |offset: usize| {
+            let mut data = *first.as_bytes();
+            data[offset] = 7;
+            Program::from_bytes(&data).unwrap()
+        };
+        let mut controls = Controls::default();
+        assert!(controls.changed_unseen(&first));
+        controls.load(&first);
+        assert!(!controls.changed_unseen(&first));
+        // Settings that aren't known, and a letter of Layer B's name.
+        for offset in [20, 293, 426, 532, 938, 914] {
+            controls.load(&with(offset));
+            assert!(!controls.unsaved(), "{offset}");
+            assert!(controls.changed_unseen(&with(offset)), "{offset}");
+        }
+        // The byte that slots don't keep is no change.
+        assert!(!controls.changed_unseen(&with(440)));
+        controls.mark_saved(&with(426));
+        assert!(!controls.changed_unseen(&with(426)));
+        assert!(controls.changed_unseen(&first));
+        // Another was selected and is being read; then it couldn't be.
+        controls.replaced();
+        assert!(!controls.changed_unseen(&with(20)));
+        controls.unread();
+        assert!(controls.changed_unseen(&with(20)));
     }
 
     #[test]
