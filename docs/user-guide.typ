@@ -597,7 +597,8 @@ same patch in any `.syx` file. Patches that sound exactly the same share them, s
 
 Editing a patch on the synth changes its sound. When the app reads that slot again (#key("R"), or reading the
 bank), it sees that the slot changed since it last read it and gives the new version the old one's tags and
-favourite mark; the old version keeps them too, for your backups. This works for slots read since the app was
+favourite mark; the old version keeps them too, for your backups. So does #ui[Save to slot…] when it replaces a
+patch with the name the sound had. Reading a slot again works for slots read since the app was
 started; a change made while the app was closed gives an untagged patch.
 
 == Following the synth <follow>
@@ -857,7 +858,8 @@ Every operation that changes the synth (writing, renaming, initializing and Laye
 + Every slot is *read back* and compared with what was sent. A mismatch is reported, with the backup's location.
 + The sound being edited is *sent back*. The synth loads every program it receives into its edit buffer, so
   without this, unsaved edits would be lost. If the sound had no edits and was a copy of one of the slots just
-  written, the synth gets that slot's new program instead.
+  written, the synth gets that slot's new program instead. If you select another program on the synth during
+  the write, that one is loaded.
 
 If something goes wrong after writing has started, such as a failed check or the synth being unplugged, the
 status bar says what, names the backup and offers #ui[Undo]. The Prophet 12 pane shows what the slots hold now;
@@ -971,6 +973,9 @@ with what is wrong, and isn't used; while the theme you chose can't be used, the
   [Your themes], [`~/.config/app.p12librarian/themes/`], [`%APPDATA%\app.p12librarian\themes\`],
   [Init template], [`~/.local/share/app.p12librarian/init-template.syx`], [`%APPDATA%\app.p12librarian\init-template.syx`],
 )
+
+If the settings or tags file can't be read when the app starts, it is kept as `settings-unreadable.json` or
+`tags-unreadable.json` in the same folder, and the app says so and starts without it.
 
 = Keyboard shortcuts
 

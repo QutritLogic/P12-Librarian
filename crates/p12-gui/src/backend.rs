@@ -81,6 +81,9 @@ pub struct Backend {
 #[derive(Default)]
 struct Reports {
     selected: Option<Location>,
+    /// The program that last took over the edit buffer, if it was selected on
+    /// the synth's panel. Unlike `selected` it stays once asked for.
+    on_panel: Option<Location>,
     /// The edit buffer, as last read for the Controls page.
     /// The sound read, or `None` if it couldn't be.
     sound: Option<Option<Program>>,
@@ -110,6 +113,7 @@ fn sound_replaced(outbox: &Mutex<Outbox>, reports: &Mutex<Reports>, selected: Op
         reports.before = changes;
     }
     reports.selected = selected;
+    reports.on_panel = selected;
     reports.replaced = true;
     reports.generation += 1;
     reports.sound = None;
@@ -145,6 +149,26 @@ impl Outbox {
         // Global settings aren't part of the sound.
         self.queued.retain(|&n, _| n >= global::NRPN);
         self.patterns = Default::default();
+    }
+
+    /// Queues a value. A note or velocity of a pattern that is itself still
+    /// waiting goes into that, as `next` drops those queued before it.
+    fn set(&mut self, number: u16, value: u16) {
+        if let Some(place) = arp::place(number)
+            && let Some(pattern) = &mut self.patterns[place.layer as usize]
+        {
+            if let (Some(step), Ok(value)) =
+                (pattern.steps.get_mut(place.step), u8::try_from(value))
+            {
+                *step = if place.velocity {
+                    arp::Step::from_bytes(step.note_byte(), value)
+                } else {
+                    arp::Step::from_bytes(value, step.velocity)
+                };
+            }
+            return;
+        }
+        self.queued.insert(number, value);
     }
 
     fn next(&mut self) -> Option<Outgoing> {
@@ -766,8 +790,8 @@ impl Backend {
     /// sounding.
     pub fn read_sound(self: &Arc<Self>) {
         let backend = Arc::clone(self);
+        let generation = self.sound_generation();
         thread::spawn(move || {
-            let generation = lock(&backend.reports).generation;
             let (sound, globals) = match lock(&backend.synth).as_mut() {
                 // Another program was selected while waiting, and is read in its turn.
                 Some(_) if lock(&backend.reports).generation != generation => return,
@@ -798,8 +822,8 @@ impl Backend {
             return;
         }
         let backend = Arc::clone(self);
+        let generation = self.sound_generation();
         thread::spawn(move || {
-            let generation = lock(&backend.reports).generation;
             let idle = !lock(&backend.outbox).sending;
             let sound = backend
                 .synth
@@ -835,7 +859,7 @@ impl Backend {
     /// once: a thread sends what is queued, when the synth is free, leaving out
     /// values already replaced by newer ones.
     pub fn set_parameter(self: &Arc<Self>, number: u16, value: u16) {
-        lock(&self.outbox).queued.insert(number, value);
+        lock(&self.outbox).set(number, value);
         self.send_queued();
     }
 
@@ -1132,6 +1156,7 @@ impl Backend {
             .collect();
         write_syx(&backup, &previous)?;
         // The synth loads every program it receives into the edit buffer.
+        let before = self.sound_generation();
         let edited = synth.fetch_edit_buffer().str_err()?;
 
         let all_current: BTreeMap<Location, Program> = current.iter().cloned().collect();
@@ -1153,6 +1178,7 @@ impl Backend {
                 plan.len(),
             );
         }
+        let after = self.sound_generation();
 
         let mut read_back = BTreeMap::new();
         let checked = self.fetch(synth, targets, "Verifying", |location, program| {
@@ -1170,7 +1196,21 @@ impl Backend {
             .iter()
             .map(|(location, now)| (&all_current[location], now))
             .collect();
-        let put_back = synth.send_edit_buffer(edited.edit_buffer_after(&slots));
+        let selected = lock(&self.reports).on_panel.filter(|_| after != before);
+        let put_back = if self.sound_generation() != after {
+            // Selected on the synth since the last write, so still loaded.
+            Ok(())
+        } else if let Some(slot) = selected {
+            // Selected between two writes, the second of which took its place.
+            match read_back.get(&slot) {
+                Some(program) => synth.send_edit_buffer(program),
+                None => synth
+                    .fetch_program(slot)
+                    .and_then(|program| synth.send_edit_buffer(&program)),
+            }
+        } else {
+            synth.send_edit_buffer(edited.edit_buffer_after(&slots))
+        };
 
         let mut written = Vec::new();
         let mut mismatches = Vec::new();
@@ -1229,6 +1269,15 @@ impl Backend {
         })
     }
 
+    /// The app is about to put another sound in the edit buffer: what is still
+    /// being read is of the old one, and isn't reported.
+    pub fn replacing_sound(&self) {
+        let mut reports = lock(&self.reports);
+        reports.generation += 1;
+        reports.sound = None;
+        reports.polled = None;
+    }
+
     /// How many times another program has taken over the edit buffer.
     pub fn sound_generation(&self) -> u64 {
         lock(&self.reports).generation
@@ -1237,13 +1286,14 @@ impl Backend {
     /// Stores the sound being edited on the synth in a User slot under `name`,
     /// with backup and verification. `was` and `generation` are the sound's
     /// name and `sound_generation` when saving was asked for; nothing is
-    /// written if another sound is on the synth by now.
+    /// written if another sound is on the synth by now. Also returns the sound
+    /// as stored, which changes made meanwhile aren't in.
     pub fn save_sound(
         &self,
         target: Location,
         name: &str,
         (was, generation): (&str, u64),
-    ) -> CmdResult<WriteReport> {
+    ) -> CmdResult<(WriteReport, Program)> {
         if !target.is_user() {
             return Err(read_only_error(target));
         }
@@ -1270,10 +1320,10 @@ impl Backend {
             )?;
             // So that the sound being edited carries the name it was saved under.
             // It is stored by now, so a failure here isn't one of saving.
-            if name != was && report.failure.is_none() {
+            if name != was && report.failure.is_none() && self.sound_generation() == generation {
                 let _ = synth.send_edit_buffer(&sound);
             }
-            Ok(report)
+            Ok((report, sound))
         })
     }
 
@@ -1702,6 +1752,36 @@ mod tests {
         assert!(outbox.next().is_none());
     }
     use p12_core::pack::PROGRAM_SIZE;
+
+    #[test]
+    fn notes_drawn_in_a_waiting_pattern_are_sent_with_it() {
+        let number = |step, velocity| {
+            let layer = Layer::A;
+            let place = arp::Place {
+                layer,
+                step,
+                velocity,
+            };
+            place.number()
+        };
+        let mut outbox = Outbox::default();
+        // For the old steps, so not to be sent after the new ones.
+        outbox.set(number(0, false), 40);
+        let steps = vec![arp::Step::new(60, 100); 3];
+        outbox.patterns[0] = Some(arp::Pattern { steps });
+        outbox.set(number(1, false), 48);
+        outbox.set(number(2, true), 30);
+        let Some(Outgoing::Pattern(Layer::A, sent)) = outbox.next() else {
+            panic!("the pattern goes first");
+        };
+        assert_eq!(sent.steps[0], arp::Step::new(60, 100));
+        assert_eq!(sent.steps[1], arp::Step::new(48, 100));
+        assert_eq!(sent.steps[2], arp::Step::new(60, 30));
+        assert!(outbox.next().is_none());
+        // Once it is on its way, they follow it.
+        outbox.set(number(1, false), 50);
+        assert!(matches!(outbox.next(), Some(Outgoing::Parameter(_, 50))));
+    }
 
     fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
         list.iter()

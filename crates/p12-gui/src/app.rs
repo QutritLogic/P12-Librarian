@@ -194,6 +194,8 @@ pub struct App {
     pub status: Option<Status>,
     pub backup_dir: String,
     pub dialog: Option<Dialog>,
+    /// What to say about the app's own files that couldn't be read at start.
+    pub unreadable: Vec<String>,
     pub context_menu: Option<ContextMenu>,
     /// True until the user accepts the disclaimer; nothing touches the synth before that.
     pub must_accept: bool,
@@ -226,7 +228,8 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = cc.egui_ctx.clone();
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        let settings = settings::load();
+        let (settings, settings_problem) = settings::load_or_set_aside();
+        let (tags, tags_problem) = tags::load();
         style::hover_help(&ctx, settings.hover_help);
         let themes_changed = Arc::new(AtomicBool::new(false));
         let fonts_changed = Arc::new(AtomicBool::new(false));
@@ -255,7 +258,7 @@ impl App {
             _theme_watcher: watcher,
             palette: Palette::built_in("system", true).expect("built-in theme"),
             font_shown: None,
-            tags: tags::load(),
+            tags,
             ports: Ports {
                 inputs: Vec::new(),
                 outputs: Vec::new(),
@@ -299,6 +302,7 @@ impl App {
                 .map(|d| d.display().to_string())
                 .unwrap_or_default(),
             dialog: None,
+            unreadable: settings_problem.into_iter().chain(tags_problem).collect(),
             context_menu: None,
             drag: None,
             tab_hover: None,
@@ -490,10 +494,12 @@ impl App {
         self.controls.set_aside();
         self.keep_lost(true);
         let slot = self.return_slot(&recovered);
+        self.backend.replacing_sound();
         self.run("Bringing it back", false, move |b| {
             let sent = b.load_sound(&recovered.program, slot);
             Ok(Box::new(move |app: &mut App| {
                 if let Err(e) = sent {
+                    app.controls.read_again();
                     if unsaved {
                         app.controls.mark_unsaved();
                     }
@@ -574,6 +580,10 @@ impl App {
         }
         if !self.must_accept {
             self.sync_keyboard();
+            // After the disclaimer, which comes back when the settings are gone.
+            if self.dialog.is_none() && !self.unreadable.is_empty() {
+                self.dialog = Some(Dialog::Unreadable);
+            }
         }
         ctx.request_repaint_after(Duration::from_millis(500));
     }
@@ -2072,10 +2082,12 @@ impl App {
         let unsaved = self.controls.unsaved();
         self.controls.set_aside();
         self.keep_lost(false);
+        self.backend.replacing_sound();
         self.run("Initializing", false, move |b| {
             let sent = b.init_sound();
             Ok(Box::new(move |app: &mut App| {
                 if let Err(e) = sent {
+                    app.controls.read_again();
                     if unsaved {
                         app.controls.mark_unsaved();
                     }
@@ -2099,6 +2111,7 @@ impl App {
         self.controls.replaced();
         self.keep_lost(false);
         self.brought_back = None;
+        self.backend.replacing_sound();
         self.run("Auditioning", false, move |b| {
             b.audition(patch.id, settings)?;
             Ok(Box::new(move |app: &mut App| {
@@ -2142,13 +2155,26 @@ impl App {
         then: Option<Replace>,
     ) {
         self.run_write("Saving", move |b| {
-            let report = b.save_sound(target, &name, (&was.0, was.1))?;
+            let (report, stored) = b.save_sound(target, &name, (&was.0, was.1))?;
             Ok(Box::new(move |app: &mut App| {
+                let slot = target.to_string();
+                let before = app.synth_patches.get(&slot).cloned();
                 app.absorb(&report.written, &report.unread);
                 let saved = report.failure.is_none();
-                if saved {
+                // Over a patch of the name it had, it is that patch edited, which
+                // keeps its tags and favourite mark. Another patch's stay with that.
+                if saved
+                    && let Some(before) = before.filter(|b| b.name == was.0)
+                    && let Some(after) = report.written.iter().find(|p| p.slot() == slot)
+                    && let Some(change) = app.carry_tags(Some(&before), after)
+                {
+                    app.update_tags(vec![change]);
+                }
+                // Unless another program was selected on the synth meanwhile.
+                let there = app.backend.sound_generation() == was.1;
+                if saved && there {
                     app.controls.name = Some(name.clone());
-                    app.controls.mark_saved();
+                    app.controls.mark_saved(&stored);
                     if app.brought_back.is_some() {
                         app.brought_back = Some(Some(target));
                     }
@@ -2158,7 +2184,7 @@ impl App {
                     report.backup_path,
                     report.failure,
                 );
-                if let Some(then) = then.filter(|_| saved) {
+                if let Some(then) = then.filter(|_| saved && there) {
                     app.replace_now(then);
                 }
             }))

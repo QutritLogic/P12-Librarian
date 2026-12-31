@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths;
+use crate::{files, paths};
 
 /// Longest tag kept; longer ones are cut.
 const MAX_TAG_LENGTH: usize = 32;
@@ -54,16 +54,19 @@ fn path() -> Option<PathBuf> {
     paths::config_dir().map(|dir| dir.join("tags.json"))
 }
 
-/// The tags in tags.json; none if it is missing or can't be read.
-pub fn load() -> Tags {
-    path()
-        .and_then(|p| fs::read_to_string(p).ok())
-        .and_then(|json| serde_json::from_str::<TagFile>(&json).ok())
-        .map(|file| file.patches)
-        .unwrap_or_default()
+/// The tags in tags.json; none if it is missing. If it can't be read it is set
+/// aside, and what to tell the user is returned too.
+pub fn load() -> (Tags, Option<String>) {
+    let Some(path) = path() else {
+        return Default::default();
+    };
+    let (file, problem) = files::read_own(&path, |json| {
+        serde_json::from_str::<TagFile>(json).map_err(|e| e.to_string())
+    });
+    (file.map(|file| file.patches).unwrap_or_default(), problem)
 }
 
-/// Writes tags.json through a temporary file, so a crash can't leave half a file.
+/// Writes tags.json.
 fn save(tags: &Tags) -> Result<(), String> {
     let path = path().ok_or("No folder for the tags file")?;
     if let Some(dir) = path.parent() {
@@ -74,9 +77,7 @@ fn save(tags: &Tags) -> Result<(), String> {
         patches: tags.clone(),
     };
     let json = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
-    let temp = path.with_extension("json.tmp");
-    fs::write(&temp, json)
-        .and_then(|()| fs::rename(&temp, &path))
+    files::write(&path, json.as_bytes())
         .map_err(|e| format!("Saving tags to {}: {e}", path.display()))
 }
 

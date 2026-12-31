@@ -14,6 +14,22 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Fixed
+
+- A knob turned on the Controls page while the sound was being saved counted as saved, though the
+  slot didn't have it. It is now an unsaved change, which the app asks about and keeps a copy of.
+- Selecting a program on the synth during a write left the sound from before the write loaded under
+  the new program's number. The program selected is now loaded.
+- Auditioning two patches quickly, such as with the arrow keys, could make the app ask about unsaved
+  changes to the second when there were none, and keep needless copies in _Recovered sounds_.
+- Saving an edited sound over the patch it came from with "Save to slot…" lost the patch's tags and
+  favourite mark. The new version now has them too, as after an edit saved on the synth.
+- Notes and velocities drawn in the arpeggiator's pattern right after adding or removing steps could
+  be lost if the synth was busy, such as during a write.
+- If the file with your tags and favourites, or your settings, couldn't be read, the app started
+  without them and wrote over the file at the next change. The file is now kept under another name,
+  and the app says so.
+
 ## [3.1.0] - 2026-12-30
 
 ### Added
