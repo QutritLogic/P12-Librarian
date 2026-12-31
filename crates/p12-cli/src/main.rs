@@ -656,7 +656,7 @@ fn send(synth: &mut Synth, plan: &[PlannedWrite], options: &SendOptions) -> Resu
             read_back
                 .iter()
                 .flatten()
-                .any(|(l, p)| *l == w.target && *p != w.program)
+                .any(|(l, p)| *l == w.target && !w.program.is_stored_as(p))
         })
         .map(|w| w.target.to_string())
         .collect();

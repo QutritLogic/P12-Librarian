@@ -1215,7 +1215,10 @@ impl Backend {
         let mut written = Vec::new();
         let mut mismatches = Vec::new();
         for (location, program) in read_back {
-            if plan.iter().any(|(t, p)| *t == location && *p != program) {
+            if plan
+                .iter()
+                .any(|(t, p)| *t == location && !p.is_stored_as(&program))
+            {
                 mismatches.push(location.to_string());
             }
             written.push(lock(&self.library).insert(Origin::Synth, Some(location), program));
