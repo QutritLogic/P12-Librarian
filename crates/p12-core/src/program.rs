@@ -31,6 +31,12 @@ const ARP_VELOCITIES: usize = 338;
 /// target's own values here so the two copies stay in step.
 const MIRRORED_OFFSETS: [usize; 2] = [23, 293];
 
+/// An offset (within a layer) that the synth stores as 0 whatever it is sent
+/// (OS 1.4.2, tried with 0, 1, 64 and 127), while its edit buffer keeps the
+/// value and can hold 127 once a program has been selected. What it is for
+/// isn't known.
+const UNSTORED_OFFSET: usize = 440;
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct Program {
     data: Box<[u8; PROGRAM_SIZE]>,
@@ -56,6 +62,16 @@ impl Program {
 
     pub fn as_bytes(&self) -> &[u8; PROGRAM_SIZE] {
         &self.data
+    }
+
+    /// Whether a slot that was sent this program and now holds `held` stored it.
+    /// Every byte has to match, but the one per layer that the synth doesn't
+    /// store may also be 0.
+    pub fn is_stored_as(&self, held: &Program) -> bool {
+        let pairs = self.data.iter().zip(held.data.iter());
+        pairs.enumerate().all(|(offset, (sent, held))| {
+            sent == held || (offset % LAYER_SIZE == UNSTORED_OFFSET && *held == 0)
+        })
     }
 
     /// The program name as shown on the panel (Layer A).
@@ -272,6 +288,25 @@ mod tests {
         // A slot that wasn't the one being played doesn't matter.
         assert_eq!(a.edit_buffer_after(&[(&b, &c)]), &a);
         assert_eq!(a.edit_buffer_after(&[]), &a);
+    }
+
+    #[test]
+    fn only_the_byte_the_synth_does_not_store_may_differ() {
+        let with = |offset: usize, value| {
+            let mut data = [5; PROGRAM_SIZE];
+            data[offset] = value;
+            Program::from_bytes(&data).unwrap()
+        };
+        let sent = with(0, 5);
+        assert!(sent.is_stored_as(&sent));
+        for offset in 0..PROGRAM_SIZE {
+            let unstored = [440, 952].contains(&offset);
+            assert_eq!(sent.is_stored_as(&with(offset, 0)), unstored, "{offset}");
+            // Neither what was sent nor 0.
+            assert!(!sent.is_stored_as(&with(offset, 6)), "{offset}");
+            // 0 was sent, so it is what has to be there.
+            assert!(!with(offset, 0).is_stored_as(&sent), "{offset}");
+        }
     }
 
     #[test]

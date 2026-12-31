@@ -198,6 +198,15 @@ fn select(synth: &mut Synth, location: Location) -> ([u8; 3], [u8; 2]) {
 
 // ───────────────────────────── Answering the app ─────────────────────────────
 
+/// `program` as OS 1.4.2 stores it: with 0 in a byte of each layer, which the
+/// edit buffer keeps (see `Program::is_stored_as`).
+fn stored(program: &Program) -> Program {
+    let mut data = *program.as_bytes();
+    data[440] = 0;
+    data[952] = 0;
+    Program::from_bytes(&data).expect("the same size")
+}
+
 /// One byte per Global parameter, as OS 1.4.2.3 sends them (26 bytes). Only
 /// the MIDI channel (1) and MIDI Param Send and Receive (NRPN) are used.
 fn globals() -> Vec<u8> {
@@ -341,7 +350,7 @@ fn answer(synth: &mut Synth, cli: &Cli, bytes: &[u8]) -> Option<Message> {
                 );
             } else {
                 println!("Wrote {location} {}", program.name());
-                synth.programs.insert(location, program);
+                synth.programs.insert(location, stored(&program));
                 if let Some(path) = &cli.state
                     && let Err(e) = save(&synth.programs, path)
                 {
@@ -594,7 +603,9 @@ mod tests {
 
         // Writes: the first is stored, the second dropped (--fail-every 2),
         // and Factory banks are never written.
-        let mut new = program.clone();
+        let mut data = *program.as_bytes();
+        data[440] = 127;
+        let mut new = Program::from_bytes(&data).unwrap();
         new.set_name("Written").unwrap();
         let u1 = Location::new(0, 0).unwrap();
         assert_eq!(
@@ -608,6 +619,8 @@ mod tests {
             None
         );
         assert_eq!(synth.programs[&u1].name(), "Written");
+        assert_ne!(synth.programs[&u1], new);
+        assert!(new.is_stored_as(&synth.programs[&u1]));
         // The synth loads what it receives into the edit buffer.
         assert_eq!(synth.edit_buffer.name(), "Written");
         assert_eq!(

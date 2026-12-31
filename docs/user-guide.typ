@@ -856,6 +856,7 @@ Every operation that changes the synth (writing, renaming, initializing and Laye
 + The sound being edited is read too.
 + The new programs are written, one at a time, with a short pause after each so the synth can store it.
 + Every slot is *read back* and compared with what was sent. A mismatch is reported, with the backup's location.
+  Two bytes that the synth always stores as 0 may be 0 there.
 + The sound being edited is *sent back*. The synth loads every program it receives into its edit buffer, so
   without this, unsaved edits would be lost. If the sound had no edits and was a copy of one of the slots just
   written, the synth gets that slot's new program instead. If you select another program on the synth during

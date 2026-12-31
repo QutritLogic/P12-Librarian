@@ -29,6 +29,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - If the file with your tags and favourites, or your settings, couldn't be read, the app started
   without them and wrote over the file at the next change. The file is now kept under another name,
   and the app says so.
+- "Save to slot…" could say "Verification failed" though the sound was stored, and leave it marked as
+  unsaved; `p12 send --verify` could fail in the same way. The synth never stores two of a program's
+  1024 bytes, whose purpose isn't known, and the check now accepts 0 there. All others must still match.
 
 ## [3.1.0] - 2026-12-30
 
