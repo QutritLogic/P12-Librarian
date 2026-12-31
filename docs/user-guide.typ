@@ -597,7 +597,8 @@ same patch in any `.syx` file. Patches that sound exactly the same share them, s
 
 Editing a patch on the synth changes its sound. When the app reads that slot again (#key("R"), or reading the
 bank), it sees that the slot changed since it last read it and gives the new version the old one's tags and
-favourite mark; the old version keeps them too, for your backups. This works for slots read since the app was
+favourite mark; the old version keeps them too, for your backups. So does #ui[Save to slot…] when it replaces a
+patch with the name the sound had. Reading a slot again works for slots read since the app was
 started; a change made while the app was closed gives an untagged patch.
 
 == Following the synth <follow>

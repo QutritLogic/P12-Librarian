@@ -2149,8 +2149,19 @@ impl App {
         self.run_write("Saving", move |b| {
             let (report, stored) = b.save_sound(target, &name, (&was.0, was.1))?;
             Ok(Box::new(move |app: &mut App| {
+                let slot = target.to_string();
+                let before = app.synth_patches.get(&slot).cloned();
                 app.absorb(&report.written, &report.unread);
                 let saved = report.failure.is_none();
+                // Over a patch of the name it had, it is that patch edited, which
+                // keeps its tags and favourite mark. Another patch's stay with that.
+                if saved
+                    && let Some(before) = before.filter(|b| b.name == was.0)
+                    && let Some(after) = report.written.iter().find(|p| p.slot() == slot)
+                    && let Some(change) = app.carry_tags(Some(&before), after)
+                {
+                    app.update_tags(vec![change]);
+                }
                 // Unless another program was selected on the synth meanwhile.
                 let there = app.backend.sound_generation() == was.1;
                 if saved && there {
