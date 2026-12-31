@@ -1485,11 +1485,25 @@ impl App {
 
     /// Selects the previous (-1) or next (1) program on the synth.
     pub fn step_program(&mut self, by: isize) {
-        if !self.connected || self.busy.is_some() {
-            return;
+        self.select_on_synth(self.step_target(by));
+    }
+
+    /// Selects a program on the synth, after asking if that would lose changes.
+    pub fn select_on_synth(&mut self, target: Location) {
+        if self.select_blocked().is_none() && self.busy.is_none() {
+            self.replace_sound(Replace::Step(target));
         }
-        let target = self.step_target(by);
-        self.replace_sound(Replace::Step(target));
+    }
+
+    /// Why the app can't select programs on the synth, if so.
+    pub fn select_blocked(&self) -> Option<&'static str> {
+        if !self.connected {
+            Some("Connect to the Prophet 12 to change programs")
+        } else if !self.backend.midi_setup().takes_program_change {
+            Some("Set MIDI Program Change to On in the synth's Global settings")
+        } else {
+            None
+        }
     }
 
     /// Opens the previous (-1) or next (+1) bank tab.
