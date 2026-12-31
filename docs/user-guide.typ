@@ -351,8 +351,8 @@ slot. #ui[Write] on the synth keeps the sound too.
 
 == Unsaved changes <unsaved>
 
-Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶], #ui[Select on synth], #ui[Initialize] or by
-auditioning, it asks.
+Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶], #ui[Select on synth], #ui[Initialize], by
+auditioning or by picking a patch in the list (@follow), it asks.
 #ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
 #ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
 Changes made before it connected don't: the synth alters some stored sounds as it loads them, so the app can't
@@ -619,7 +619,13 @@ Selecting a patch in the app doesn't change the program on the synth. To go to i
 Prophet 12 pane and choose #ui[Select on synth]. The app asks first if the sound being edited has changes that
 aren't saved (@unsaved).
 
-Both need *MIDI Program Change* to be on in the synth's Global settings.
+To browse on the synth from the app, turn on #ui[Select a patch on the synth when you pick it in the Prophet 12 pane]
+in #ui[File → Preferences…], under #ui[Audition]. A click on a patch, or moving to it with #key("↑") and #key("↓"),
+then selects it on the synth too; selecting several, dragging and right-clicking don't. Each time, the app first reads
+the sound being edited again, and asks if it has changes that aren't saved. As always, it keeps a copy
+of a sound that isn't stored (@unsaved).
+
+All of this needs *MIDI Program Change* to be on in the synth's Global settings.
 
 = Backing up
 

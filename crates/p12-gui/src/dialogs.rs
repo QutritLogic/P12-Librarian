@@ -1309,6 +1309,7 @@ const SECTION_HEIGHT: f32 = 610.0;
 fn preferences(ctx: &egui::Context, app: &mut App, state: &mut PreferencesState) -> bool {
     let p = app.palette;
     let mut audition = app.settings.audition;
+    let mut follow_list = app.settings.follow_list;
     let mut smooth_knobs = app.settings.smooth_knobs;
     let mut thickness = app.settings.cable_thickness;
     let mut hover_help = app.settings.hover_help;
@@ -1343,7 +1344,7 @@ fn preferences(ctx: &egui::Context, app: &mut App, state: &mut PreferencesState)
                             });
                     }
                     Some(&"Help") => help_preferences(ui, &mut hover_help, &p),
-                    _ => audition_preferences(ui, &mut audition, &p),
+                    _ => audition_preferences(ui, &mut audition, &mut follow_list, &p),
                 }
             });
         });
@@ -1368,6 +1369,9 @@ fn preferences(ctx: &egui::Context, app: &mut App, state: &mut PreferencesState)
     // Saved at once, as each choice is made.
     if audition != app.settings.audition {
         app.update_settings(|s| s.audition = audition);
+    }
+    if follow_list != app.settings.follow_list {
+        app.update_settings(|s| s.follow_list = follow_list);
     }
     if smooth_knobs != app.settings.smooth_knobs {
         app.update_settings(|s| s.smooth_knobs = smooth_knobs);
@@ -1416,7 +1420,12 @@ fn section_list(ui: &mut Ui, section: &mut usize, height: f32, p: &Palette) {
     }
 }
 
-fn audition_preferences(ui: &mut Ui, audition: &mut crate::settings::Audition, p: &Palette) {
+fn audition_preferences(
+    ui: &mut Ui,
+    audition: &mut crate::settings::Audition,
+    follow_list: &mut bool,
+    p: &Palette,
+) {
     ui.add(egui::Label::new(style::muted(
         "Auditioning (double-click or Space) loads a patch into the synth's edit buffer without storing it.",
         p,
@@ -1424,6 +1433,15 @@ fn audition_preferences(ui: &mut Ui, audition: &mut crate::settings::Audition, p
     ui.checkbox(
         &mut audition.on_move,
         "Audition each patch as you move with the arrow keys",
+    );
+    ui.checkbox(
+        follow_list,
+        "Select a patch on the synth when you pick it in the Prophet 12 pane",
+    )
+    .on_hover_text(
+        "With a click or the arrow keys, which then don't audition there. The app asks first if \
+         the sound being edited has unsaved changes. Needs MIDI Program Change on in the synth's \
+         Global settings.",
     );
     ui.checkbox(
         &mut audition.play_note,

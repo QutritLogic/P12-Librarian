@@ -106,6 +106,8 @@ pub struct Settings {
     /// `.syx` files opened or saved in the File pane, newest first.
     pub recent_files: Vec<String>,
     pub rearrange: Rearrange,
+    /// Whether a patch picked in the Prophet 12 pane is selected on the synth.
+    pub follow_list: bool,
     /// Whether the Controls page's knobs move to a new sound's values rather
     /// than jump.
     pub smooth_knobs: bool,
@@ -147,6 +149,7 @@ impl Default for Settings {
             recent_files: Vec::new(),
             rearrange: Rearrange::Swap,
             hover_help: true,
+            follow_list: false,
             smooth_knobs: true,
             cables: false,
             cable_thickness: 1.0,
