@@ -32,6 +32,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - "Save to slot…" could say "Verification failed" though the sound was stored, and leave it marked as
   unsaved; `p12 send --verify` could fail in the same way. The synth never stores two of a program's
   1024 bytes, whose purpose isn't known, and the check now accepts 0 there. All others must still match.
+- Writing another patch to the slot being played left the old sound playing, though it had no unsaved
+  changes. The slot's new patch is now loaded, also after `p12 send`, unless the old one is among
+  those the synth alters as it loads them, which can't be told from edits.
 
 ## [3.1.0] - 2026-12-30
 
