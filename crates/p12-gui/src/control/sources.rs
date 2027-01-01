@@ -1076,7 +1076,7 @@ mod tests {
         crate::style::apply(&ctx, &palette);
         // Too low for all four LFOs.
         let frame = |ctx: &egui::Context, controls: &mut Controls, events| {
-            frame_of_height(ctx, controls, events, 600.0)
+            frame_of_height(ctx, controls, events, 450.0)
         };
         for _ in 0..3 {
             frame(&ctx, &mut controls, Vec::new());
@@ -1114,6 +1114,10 @@ mod tests {
     /// knobs stays above them, however the envelope's tab and settings were opened.
     #[test]
     fn an_opened_envelope_stays_in_view_above_its_picture() {
+        // Too low for all four envelopes and the picture.
+        let frame = |ctx: &egui::Context, controls: &mut Controls, events| {
+            frame_of_height(ctx, controls, events, 650.0)
+        };
         for from_another_tab in [false, true] {
             let mut controls = Controls::default();
             controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());

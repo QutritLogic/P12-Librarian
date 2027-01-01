@@ -29,6 +29,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A selected slot that hasn't been read is outlined rather than filled, as there is nothing in it to
   rename, save or audition.
 - A Layer B with the same name as its patch is less faint in the patch lists.
+- The panels on the Controls page stand side by side where they fit, and take less height, so that
+  there is less to scroll. Switches and lists stand two in a column, and the mod matrix is in two
+  halves. In a window of 1280 × 820, all four oscillators, envelopes, LFOs or delays show at once.
 - A cable is dotted whenever it has no effect: also when its amount is 0, and not only when it was
   disabled in the app.
 - The status bar no longer says "Connected to the Prophet 12."; the green light does.
