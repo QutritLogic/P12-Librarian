@@ -14,6 +14,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+## [3.4.0] - 2027-01-01
+
 ### Changed
 
 - The light at the right of the menu bar is now a small LED display that says P12. It flickers on, in
@@ -552,7 +554,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.3.0...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.4.0...HEAD
+[3.4.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.0.0...v3.1.0
