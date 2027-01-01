@@ -582,28 +582,20 @@ fn stood_for(cables: &[&Cable]) -> Vec<usize> {
     paths
 }
 
-/// Whether Delete removes these: only those with their knobs on the page, so
-/// that it is seen what goes.
-fn removable(cables: &[&Cable]) -> bool {
-    cables.iter().all(|c| matches!(c.key.1, End::Knob(_)))
-}
-
 /// What the keys do to the cables clicked on.
 fn hint(controls: &Controls, cables: &[&Cable]) -> Option<&'static str> {
     if cables.is_empty() {
         return None;
     }
-    let off = modulation::all_off(controls, &stood_for(cables));
-    Some(match (off, removable(cables)) {
-        (true, true) => "D enables, Del removes.",
-        (false, true) => "D disables, Del removes.",
-        (true, false) => "D enables.",
-        (false, false) => "D disables.",
+    Some(if modulation::all_off(controls, &stood_for(cables)) {
+        "D enables, Del removes."
+    } else {
+        "D disables, Del removes."
     })
 }
 
-/// Delete or Backspace ends the modulations of the cables that were clicked,
-/// and D disables or enables them.
+/// Delete or Backspace ends the modulations that the cables clicked on stand
+/// for, on this tab or another, and D disables or enables them.
 fn cable_keys(
     ui: &Ui,
     controls: &mut Controls,
@@ -621,15 +613,12 @@ fn cable_keys(
     let (delete, disable) = ui.input_mut(|i| {
         let mut pressed = |key| i.consume_key(Modifiers::NONE, key);
         (
-            removable(&cables) && (pressed(Key::Delete) || pressed(Key::Backspace)),
+            pressed(Key::Delete) || pressed(Key::Backspace),
             pressed(Key::D),
         )
     });
     if delete {
-        let mut paths: Vec<usize> = cables.iter().map(|cable| cable.paths[0]).collect();
-        paths.sort_unstable();
-        paths.dedup();
-        for path in paths {
+        for path in stood_for(&cables) {
             modulation::remove(controls, path, sent);
         }
         controls.pinned.clear();
@@ -1347,26 +1336,38 @@ mod tests {
         let (ctx, mut controls) = patched(&knobs, Section::Lfos);
         let dc = paths::source("DC");
         let tab = (dc, End::Tab(Section::Delay));
-        let at = along(&controls, tab)
-            .into_iter()
-            .step_by(4)
-            .find(|&at| !clickable(&ctx, &mut controls, at))
-            .expect("a clear place");
+        // What the keys do is said in the bar, which can move the cable.
+        let clear = |controls: &mut Controls| {
+            along(controls, tab)
+                .into_iter()
+                .step_by(4)
+                .find(|&at| !clickable(&ctx, controls, at))
+                .expect("a clear place")
+        };
+        let at = clear(&mut controls);
 
-        // One click stays on the tab, where D is for both; Delete for none.
+        // One click stays on the tab, where the keys are for both.
         click(&ctx, &mut controls, at, Modifiers::NONE, 1);
         assert_eq!(
             (controls.section, &controls.pinned[..]),
             (Section::Lfos, &[tab][..])
         );
-        assert_eq!(controls.hint, Some("D disables."));
+        assert_eq!(controls.hint, Some("D disables, Del removes."));
         frame(&ctx, &mut controls, typed(Key::Delete, Modifiers::NONE));
+        assert!(modulation::assignments(&controls).is_empty());
+        frame(&ctx, &mut controls, typed(Key::Z, Modifiers::COMMAND));
         assert_eq!(modulation::assignments(&controls).len(), 2);
+        assert_eq!(amounts(&controls, 2), [40, 40]);
+        settle(&ctx, &mut controls);
+        click(&ctx, &mut controls, at, Modifiers::NONE, 1);
+        assert_eq!(controls.pinned, [tab]);
         frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
         assert_eq!(amounts(&controls, 2), [0, 0]);
         frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
         assert_eq!(amounts(&controls, 2), [40, 40]);
 
+        settle(&ctx, &mut controls);
+        let at = clear(&mut controls);
         settle(&ctx, &mut controls);
         click(&ctx, &mut controls, at, Modifiers::NONE, 1);
         // The cable moves from under the mouse before the second click.

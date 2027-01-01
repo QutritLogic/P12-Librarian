@@ -22,7 +22,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   selected.
 - Ctrl-click or Shift-click selects several cables, to disable or remove them together, as one step
   to undo.
-- D also disables a cable to another tab: everything that it stands for.
+- D and Delete also work on a cable to another tab, for everything that it stands for.
 
 ### Changed
 
@@ -38,7 +38,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The hint in the search boxes was cut short.
 - The knobs in the Mod matrix tab weren't level with the lists beside them.
 - A click could select a cable that wasn't shown.
-- D disabled only one modulation at a time where a source modulates the same knob twice.
+- D and Delete took only one modulation at a time where a source modulates the same knob twice.
 
 ## [3.2.0] - 2026-12-31
 
