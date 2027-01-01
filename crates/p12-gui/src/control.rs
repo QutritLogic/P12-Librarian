@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Color32, Id, Key, Layout, Modifiers, PointerButton, Popup, PopupCloseBehavior,
-    Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
+    Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2,
 };
 use p12_core::param::{self, Layer, Parameter};
 use p12_core::{Program, arp, global, nrpn};
@@ -924,7 +924,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                         let (title, prefixes) = &panels[i];
                         let edge = opened.as_ref().filter(|(t, _)| t == title);
                         let shown = edged_panel(ui, p, edge.map(|&(_, colour)| colour), |ui| {
-                            let text = RichText::new(title).font(style::bold(style::BODY));
+                            let text = style::panel_title(title, p);
                             if i >= four {
                                 ui.label(text);
                                 cells(ui, controls, &contents[i], p, &mut sent);
@@ -1078,7 +1078,7 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
             let edge = sources::colour(source, p);
             edged_panel(&mut inside, p, Some(edge), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&title).font(style::bold(style::BODY)));
+                    ui.label(style::panel_title(&title, p));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.small_button("×").on_hover_text("Close").clicked() {
                             controls.opened = None;
@@ -1134,18 +1134,11 @@ fn edged_panel(
     edge: Option<Color32>,
     content: impl FnOnce(&mut Ui),
 ) -> egui::Response {
-    let stroke = edge.map_or(Stroke::new(1.0, p.border), |c| Stroke::new(2.0, c));
-    egui::Frame::new()
-        .fill(p.surface)
-        .stroke(stroke)
-        .corner_radius(6)
-        // What is in it stays in place, however thick the outline.
-        .inner_margin(PANEL_MARGIN - stroke.width)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            content(ui);
-        })
-        .response
+    style::panel(ui, p, edge, PANEL_MARGIN, |ui| {
+        ui.set_width(ui.available_width());
+        content(ui);
+    })
+    .response
 }
 
 /// The Global settings' panels: a title and the dump positions in it.
@@ -1158,7 +1151,7 @@ const GLOBAL_PANELS: [(&str, &[usize]); 3] = [
 fn globals(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent>) {
     for (title, positions) in GLOBAL_PANELS {
         panel(ui, p, |ui| {
-            ui.label(RichText::new(title).font(style::bold(style::BODY)))
+            ui.label(style::panel_title(title, p))
                 .on_hover_text(
                     "These are the synth's own settings: they change at once and stay changed. \
                      The greyed ones could cut the app off from the synth; change them on its panel.",
@@ -1230,7 +1223,7 @@ fn matrix_slots(
                             });
                         } else {
                             let value = value_of(controls, parameter);
-                            let new = list(ui, parameter, value, 180.0);
+                            let new = list(ui, parameter, value, 180.0, p);
                             change(controls, parameter, new, sent);
                         }
                     }
@@ -1453,16 +1446,23 @@ fn sized_cell(
                 ui.multiply_opacity(0.3);
             }
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(label(parameter)).size(style::SMALL));
+            ui.label(style::muted(label(parameter), p).size(style::SMALL));
             if is_switch {
                 ui.add_space(gap);
                 let on = value == Some(1);
                 let text = match value {
-                    Some(1) => RichText::new("On").color(p.on_accent),
+                    Some(1) => RichText::new("On").color(style::title_colour(p)),
                     Some(_) => RichText::new("Off").color(p.text),
                     None => RichText::new("–").color(p.muted),
                 };
-                let clicked = ui.add(style::toggle(text, on, p)).clicked();
+                // As wide on as off.
+                let button = egui::Button::new(text).min_size(Vec2::new(46.0, 0.0));
+                let mut clicked = false;
+                style::field(ui, on, p, |ui| {
+                    let response = ui.add(button);
+                    clicked = response.clicked();
+                    response
+                });
                 clicked.then_some(i16::from(!on))
             } else if parameter.values.is_empty() {
                 let text = dial(ui, controls, parameter, p, KNOB, sent);
@@ -1470,7 +1470,7 @@ fn sized_cell(
                 None
             } else {
                 ui.add_space(gap);
-                list(ui, parameter, value, size.x - 10.0)
+                list(ui, parameter, value, size.x - 10.0, p)
             }
         })
         .inner;
@@ -1478,19 +1478,28 @@ fn sized_cell(
 }
 
 /// A drop-down of a parameter's named values. Returns the one chosen.
-fn list(ui: &mut Ui, parameter: &Parameter, value: Option<i16>, width: f32) -> Option<i16> {
+fn list(
+    ui: &mut Ui,
+    parameter: &Parameter,
+    value: Option<i16>,
+    width: f32,
+    p: &Palette,
+) -> Option<i16> {
     let mut chosen = None;
-    egui::ComboBox::from_id_salt(&parameter.name)
-        .width(width)
-        .truncate()
-        .selected_text(value_text(parameter, value))
-        .show_ui(ui, |ui| {
-            for (v, name) in (parameter.min..).zip(parameter.values) {
-                if ui.selectable_label(value == Some(v), shown(name)).clicked() {
-                    chosen = Some(v);
+    style::field(ui, false, p, |ui| {
+        egui::ComboBox::from_id_salt(&parameter.name)
+            .width(width)
+            .truncate()
+            .selected_text(value_text(parameter, value))
+            .show_ui(ui, |ui| {
+                for (v, name) in (parameter.min..).zip(parameter.values) {
+                    if ui.selectable_label(value == Some(v), shown(name)).clicked() {
+                        chosen = Some(v);
+                    }
                 }
-            }
-        });
+            })
+            .response
+    });
     chosen
 }
 
@@ -1801,14 +1810,14 @@ fn knob(
         } else {
             p.border
         };
-        painter.add(CircleShape::filled(centre, radius - 4.0, p.surface_2));
-        painter.add(arc(angle(min), angle(max), radius, Stroke::new(3.0, rim)));
+        style::cap(ui, centre, radius - 4.5, p);
+        painter.add(arc(angle(min), angle(max), radius, Stroke::new(2.0, rim)));
         if let Some(v) = new.map(f32::from).or(at) {
             let from = if both_ways { angle(0.0) } else { angle(min) };
             let to = angle(v);
-            painter.add(arc(from, to, radius, Stroke::new(3.0, p.accent)));
+            painter.add(arc(from, to, radius, Stroke::new(2.5, p.accent)));
             painter.line_segment(
-                [point(to, 2.0), point(to, radius - 4.0)],
+                [point(to, (radius - 5.5) * 0.25), point(to, radius - 5.5)],
                 Stroke::new(2.0, p.text),
             );
         }

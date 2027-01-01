@@ -5,8 +5,9 @@
 use std::sync::Arc;
 
 use eframe::egui::{
-    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Response,
-    RichText, Stroke, TextStyle, Ui, Vec2,
+    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Pos2, Rect,
+    Response, RichText, Shape, Stroke, StrokeKind, TextStyle, TextureId, Ui, Vec2,
+    epaint::RectShape,
 };
 
 use crate::settings::Font;
@@ -280,6 +281,143 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     });
 }
 
+/// How far apart two colours are, as the WCAG contrast ratio, from 1 to 21.
+fn contrast(a: Color32, b: Color32) -> f32 {
+    let luminance = |c: Color32| {
+        let c = egui::Rgba::from(c);
+        0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
+    };
+    let (a, b) = (luminance(a) + 0.05, luminance(b) + 0.05);
+    a.max(b) / a.min(b)
+}
+
+/// The colour of a panel's title: the accent, nearer that of text in a theme
+/// where the accent is too faint to read.
+pub fn title_colour(p: &Palette) -> Color32 {
+    (0..=10)
+        .map(|i| p.accent.lerp_to_gamma(p.text, i as f32 / 10.0))
+        .find(|&c| contrast(c, p.surface) >= 4.5)
+        .unwrap_or(p.text)
+}
+
+/// The title of a panel on the Controls page.
+pub fn panel_title(text: &str, p: &Palette) -> RichText {
+    RichText::new(text).font(bold(15.0)).color(title_colour(p))
+}
+
+/// A texture to fill a shape with, that leaves its top as it is and darkens it
+/// towards the bottom; less so in a light theme, where it shows more.
+fn shade(ctx: &egui::Context, dark: bool) -> TextureId {
+    const STEPS: u8 = 64;
+    let id = egui::Id::unique(("shade", dark));
+    if let Some(texture) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+        return texture.id();
+    }
+    let depth = if dark { 0.2 } else { 0.05 };
+    let grey = |i: u8| 255.0 * (1.0 - depth * f32::from(i) / f32::from(STEPS - 1));
+    let pixels = (0..STEPS)
+        .map(|i| Color32::from_gray(grey(i).round() as u8))
+        .collect();
+    let image = egui::ColorImage::new([1, usize::from(STEPS)], pixels);
+    let texture = ctx.load_texture("shade", image, egui::TextureOptions::LINEAR);
+    let shade = texture.id();
+    ctx.data_mut(|d| d.insert_temp(id, texture));
+    shade
+}
+
+/// A rounded rectangle, darker towards the bottom.
+fn shaded(ctx: &egui::Context, rect: Rect, radius: u8, fill: Color32, p: &Palette) -> RectShape {
+    // Half a step in from the ends, where the texture would repeat.
+    let all = Rect::from_min_max(Pos2::new(0.5, 0.01), Pos2::new(0.5, 0.99));
+    RectShape::filled(rect, radius, fill).with_texture(shade(ctx, p.dark), all)
+}
+
+/// The colour as where light falls on it.
+fn lit(colour: Color32, by: f32) -> Color32 {
+    colour.lerp_to_gamma(Color32::WHITE, by)
+}
+
+/// A panel: shaded, with a light upper edge and a soft shadow rather than an
+/// outline. One that has a source's settings is outlined in its colour.
+pub fn panel<R>(
+    ui: &mut Ui,
+    p: &Palette,
+    edge: Option<Color32>,
+    margin: f32,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    const RADIUS: u8 = 9;
+    // Drawn once its size is known, behind what is in it.
+    let behind = ui.painter().add(Shape::Noop);
+    let shown = egui::Frame::new().inner_margin(margin).show(ui, content);
+    let rect = shown.response.rect;
+    let shadow = egui::Shadow {
+        offset: [0, 2],
+        blur: 8,
+        spread: 0,
+        color: Color32::from_black_alpha(if p.dark { 90 } else { 30 }),
+    };
+    let light = lit(p.surface, if p.dark { 0.17 } else { 1.0 });
+    let face = lit(p.surface, if p.dark { 0.035 } else { 0.0 });
+    let mut shapes: Vec<Shape> = vec![
+        shadow.as_shape(rect, RADIUS).into(),
+        // Shows as an edge above the face, which starts a point lower.
+        RectShape::filled(rect, RADIUS, light).into(),
+        shaded(ui.ctx(), rect.with_min_y(rect.top() + 1.0), RADIUS, face, p).into(),
+    ];
+    if let Some(colour) = edge {
+        let stroke = Stroke::new(2.0, colour);
+        shapes.push(RectShape::stroke(rect, RADIUS, stroke, StrokeKind::Inside).into());
+    }
+    ui.painter().set(behind, Shape::Vec(shapes));
+    shown
+}
+
+/// The cap of a knob, in a dark well.
+pub fn cap(ui: &Ui, centre: Pos2, radius: f32, p: &Palette) {
+    let painter = ui.painter();
+    let depth = Color32::from_black_alpha(if p.dark { 34 } else { 12 });
+    for i in 0..5 {
+        let well = radius + 4.0 - 0.9 * i as f32;
+        painter.circle_filled(centre + Vec2::new(0.0, 0.6), well, depth);
+    }
+    let round = |radius: f32, fill: Color32| {
+        let rect = Rect::from_center_size(centre, Vec2::splat(2.0 * radius));
+        shaded(ui.ctx(), rect, radius.ceil() as u8, fill, p)
+    };
+    let (rim, face) = if p.dark { (0.22, 0.06) } else { (0.66, 0.18) };
+    painter.add(round(radius, lit(p.hover, rim)));
+    painter.add(round(radius - 1.0, lit(p.hover, face)));
+}
+
+/// A list or a switch as a flat field with a line below it, in the accent
+/// colour for a switch that is on.
+pub fn field(ui: &mut Ui, on: bool, p: &Palette, add: impl FnOnce(&mut Ui) -> Response) {
+    let response = ui
+        .scope(|ui| {
+            let w = &mut ui.visuals_mut().widgets;
+            let black = Color32::from_black_alpha(if p.dark { 46 } else { 14 });
+            let fill = if on {
+                p.accent.gamma_multiply(0.2)
+            } else {
+                black
+            };
+            w.inactive.weak_bg_fill = fill;
+            w.inactive.bg_fill = fill;
+            // The one with the keyboard keeps its outline.
+            for state in [&mut w.inactive, &mut w.hovered, &mut w.open] {
+                state.bg_stroke = Stroke::NONE;
+                state.corner_radius = CornerRadius::same(2);
+            }
+            add(ui)
+        })
+        .inner;
+    let rect = response.rect;
+    let line = Stroke::new(1.5, if on { p.accent } else { p.border });
+    ui.painter()
+        .hline(rect.x_range(), rect.bottom() - 0.75, line);
+}
+
 /// Whether tooltips appear when something is pointed at.
 pub fn hover_help(ctx: &egui::Context, on: bool) {
     let usual = egui::style::Interaction::default();
@@ -393,16 +531,6 @@ pub fn focus_ring(ui: &Ui, response: &egui::Response, p: &Palette) {
 mod tests {
     use super::*;
 
-    /// The WCAG contrast ratio, from 1 to 21.
-    fn contrast(a: Color32, b: Color32) -> f32 {
-        let luminance = |c: Color32| {
-            let c = egui::Rgba::from(c);
-            0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
-        };
-        let (a, b) = (luminance(a) + 0.05, luminance(b) + 0.05);
-        a.max(b) / a.min(b)
-    }
-
     #[test]
     fn help_stands_out_from_the_panels_in_every_theme() {
         for (id, _) in crate::themes::BUILT_IN {
@@ -412,6 +540,17 @@ mod tests {
                 assert!(contrast(p.text, fill) >= 4.5, "{id}: text");
                 assert!(contrast(p.muted, p.surface) >= 2.0, "{id}: border");
                 assert!(contrast(fill, p.surface) >= 1.1, "{id}: fill");
+            }
+        }
+    }
+
+    #[test]
+    fn titles_and_labels_can_be_read_in_every_theme() {
+        for (id, _) in crate::themes::BUILT_IN {
+            for system_dark in [true, false] {
+                let p = Palette::built_in(id, system_dark).expect("built-in theme");
+                assert!(contrast(title_colour(&p), p.surface) >= 4.5, "{id}: title");
+                assert!(contrast(p.muted, p.surface) >= 4.5, "{id}: label");
             }
         }
     }

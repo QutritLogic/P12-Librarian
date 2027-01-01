@@ -35,6 +35,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The top of the Controls page takes two rows instead of three. The layers' names are on the buttons
   that choose the layer, and "Read again" is in the View menu, with the key F5.
 - Help, menus and lists that open are darker than the panels behind them and have a clearer edge.
+- The Controls page has a softer look: shaded panels without outlines, titles in the accent colour,
+  knobs with caps, and lists and switches as flat fields with a line below. It uses the theme's
+  colours.
 - A cable is dotted whenever it has no effect: also when its amount is 0, and not only when it was
   disabled in the app.
 - The status bar no longer says "Connected to the Prophet 12."; the green light does.

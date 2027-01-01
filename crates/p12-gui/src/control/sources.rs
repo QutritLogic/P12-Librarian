@@ -136,14 +136,9 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
     for assignment in modulation::assignments(controls) {
         *count.entry(assignment.source).or_default() += 1;
     }
-    let bar = egui::Frame::new()
-        .fill(p.surface)
-        .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(6)
-        .inner_margin(8)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
+    let bar = style::panel(ui, p, None, 9.0, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                 for group in GROUPS {
                     for source in group.iter().map(|name| paths::source(name)) {
@@ -182,7 +177,7 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                     label.on_hover_text(tip);
                 }
             });
-        });
+    });
     controls.drawn.bar = Some(bar.response.rect);
 }
 
