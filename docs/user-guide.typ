@@ -304,9 +304,9 @@ Layer B.
 
 #shot("controls.png", [The Oscillators tab. The bar along the bottom holds the modulation sources.])
 
-The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B,
-and whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of
-that name that has them.
+The top of the page says which sound this is: the slot selected on the synth, the sound's name, and whether the
+layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name that has
+them. The buttons #ui[A] and #ui[B] below, with the names of the two layers, choose which layer the tabs show.
 
 == Choosing a sound
 
@@ -332,7 +332,7 @@ Selecting another program starts afresh. They don't undo a sound saved to a slot
 
 The page shows the values read from the synth when it is opened and when a program is selected. The synth doesn't
 report every change, such as loading a basic patch or one made in its menus, so the page also reads the sound
-every two seconds; #ui[Read again] reads it at once, with the Global settings.
+every two seconds; #ui[View → Read again] (#key("F5")) reads it at once, with the Global settings.
 
 When another sound is selected, the knobs move to its values. To have them jump instead, turn off
 #ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
@@ -1041,6 +1041,7 @@ If the settings or tags file can't be read when the app starts, it is kept as `s
   [#key("Ctrl", ",")], [Preferences (audition, controls, appearance, help)],
   [#key("Ctrl", "Shift", "A")], [Preferences at Appearance (theme and font)],
   [#key("Ctrl", "K")], [Show or hide the keyboard panel],
+  [#key("F5")], [Read the sound and the Global settings from the synth again],
   [#key("F11")], [Zen mode on or off],
   [#key("F1")], [Open this guide],
   [#key("Ctrl", "+") #key("Ctrl", "−") #key("Ctrl", "0")], [Zoom in, out, actual size],

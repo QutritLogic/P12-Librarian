@@ -32,6 +32,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The panels on the Controls page stand side by side where they fit, and take less height, so that
   there is less to scroll. Switches and lists stand two in a column, and the mod matrix is in two
   halves. In a window of 1280 × 820, all four oscillators, envelopes, LFOs or delays show at once.
+- The top of the Controls page takes two rows instead of three. The layers' names are on the buttons
+  that choose the layer, and "Read again" is in the View menu, with the key F5.
 - Help, menus and lists that open are darker than the panels behind them and have a clearer edge.
 - A cable is dotted whenever it has no effect: also when its amount is 0, and not only when it was
   disabled in the app.
@@ -44,6 +46,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The hint in the search boxes was cut short.
 - The knobs in the Mod matrix tab weren't level with the lists beside them.
 - A click could select a cable that wasn't shown.
+- Selecting a cable could add a row to the bar of sources, which moved the cables. What the keys do
+  is now shown above the bar.
+- The bar of sources lost its right edge in a narrow window.
 - D and Delete took only one modulation at a time where a source modulates the same knob twice.
 
 ## [3.2.0] - 2026-12-31

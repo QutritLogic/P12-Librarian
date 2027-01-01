@@ -72,6 +72,8 @@ pub struct Drawn {
     pub settings: Option<Rect>,
     hovered_source: Option<i16>,
     pub hovered_knob: Option<u16>,
+    /// The bar itself.
+    bar: Option<Rect>,
     /// The bar's buttons, where a click is theirs and not a cable's.
     chip_rects: Vec<Rect>,
 }
@@ -134,7 +136,7 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
     for assignment in modulation::assignments(controls) {
         *count.entry(assignment.source).or_default() += 1;
     }
-    egui::Frame::new()
+    let bar = egui::Frame::new()
         .fill(p.surface)
         .stroke(Stroke::new(1.0, p.border))
         .corner_radius(6)
@@ -148,7 +150,10 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                         let uses = count.get(&source).copied().unwrap_or(0);
                         chip(ui, controls, source, uses, p, ready);
                     }
-                    ui.add_space(12.0);
+                    // At the end of a row it would widen the bar.
+                    if ui.available_size_before_wrap().x > 12.0 {
+                        ui.add_space(12.0);
+                    }
                 }
                 let text = RichText::new("Cables")
                     .size(style::SMALL)
@@ -175,15 +180,10 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                     let label = ui.label(RichText::new(text).size(style::SMALL).color(colour));
                     let tip = "Mod matrix slots in use on the layer shown. An LFO’s or envelope’s own destination doesn’t take one.";
                     label.on_hover_text(tip);
-                    ui.add_space(8.0);
-                }
-                if let Some(hint) = controls.hint {
-                    // Moved to the next row whole, rather than broken across two.
-                    let hint = RichText::new(hint).size(style::SMALL).color(p.muted);
-                    ui.add(egui::Label::new(hint).extend());
                 }
             });
         });
+    controls.drawn.bar = Some(bar.response.rect);
 }
 
 /// One source: its colour, name, and how many things it modulates, written in
@@ -814,6 +814,27 @@ pub fn cables(
     }
 }
 
+/// Says what the keys do to the cables clicked on, over the page at the bar's
+/// right end: room for it in the bar would move the cables.
+pub fn say_keys(ui: &Ui, controls: &Controls, p: &Palette) {
+    let (Some(hint), Some(bar)) = (controls.hint, controls.drawn.bar) else {
+        return;
+    };
+    egui::Area::new(egui::Id::unique("what the keys do"))
+        .order(egui::Order::Middle)
+        .pivot(Align2::RIGHT_BOTTOM)
+        .fixed_pos(bar.right_top() - Vec2::new(0.0, 4.0))
+        .interactable(false)
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style())
+                .inner_margin(egui::Margin::symmetric(8, 3))
+                .show(ui, |ui| {
+                    let text = RichText::new(hint).size(style::SMALL).color(p.text);
+                    ui.add(egui::Label::new(text).extend());
+                });
+        });
+}
+
 /// A source dropped with every matrix slot in use.
 #[derive(Clone, Copy)]
 pub struct Refused {
@@ -1380,12 +1401,37 @@ mod tests {
     }
 
     #[test]
+    fn what_the_keys_do_is_said_without_moving_the_cables() {
+        let (ctx, mut controls) = patched(&["delay1.pan", "delay2.pan"], Section::Lfos);
+        let places = |controls: &Controls| (controls.drawn.bar, assigned(controls)[0].from);
+        let before = places(&controls);
+        controls.pinned = vec![(paths::source("DC"), End::Tab(Section::Delay))];
+        frame(&ctx, &mut controls, Vec::new());
+        frame(&ctx, &mut controls, Vec::new());
+        assert!(controls.hint.is_some());
+        assert_eq!(places(&controls), before);
+    }
+
+    #[test]
+    fn the_tabs_stay_put_whatever_the_layers_are_called() {
+        let (ctx, mut controls) = patched(&["delay1.pan"], Section::Lfos);
+        let mut tabs = Vec::new();
+        for (a, b) in [("", ""), ("I", "I"), ("WWWWWWWWWWWWWWWWWWWW", "Pad")] {
+            controls.name = Some(a.to_string());
+            controls.name_b = b.to_string();
+            frame(&ctx, &mut controls, Vec::new());
+            tabs.push(controls.drawn.tabs[&Section::Oscillators]);
+        }
+        assert_eq!(tabs[0], tabs[1]);
+        assert_eq!(tabs[0], tabs[2]);
+    }
+
+    #[test]
     fn a_double_click_goes_to_the_knobs_a_cable_to_a_tab_stands_for() {
         let knobs = ["delay1.pan", "delay2.pan"];
         let (ctx, mut controls) = patched(&knobs, Section::Lfos);
         let dc = paths::source("DC");
         let tab = (dc, End::Tab(Section::Delay));
-        // What the keys do is said in the bar, which can move the cable.
         let clear = |controls: &mut Controls| {
             along(controls, tab)
                 .into_iter()

@@ -2713,6 +2713,7 @@ impl App {
             M::RestorePoints => self.dialog = Some(Dialog::restore()),
             M::UserGuide => self.open_user_guide(),
             M::Zen => self.set_zen(self.zen.is_none()),
+            M::ReadAgain => self.read_again(),
             M::ZoomIn => self.zoom(1),
             M::ZoomOut => self.zoom(-1),
             M::ZoomReset => self.zoom(0),

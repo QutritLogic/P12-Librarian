@@ -55,6 +55,8 @@ const PANEL_MARGIN: f32 = 11.0;
 /// The width of a title at the left of its panel: "Amplifier envelope" takes
 /// two lines.
 const SIDE_TITLE: f32 = 102.0;
+/// The width of a layer's button: for a name of 19 or 20 characters.
+const LAYER_BUTTON: f32 = 160.0;
 /// What the mod matrix needs for a slot's row, with the panel's edges.
 const MATRIX_WIDTH: f32 = 590.0;
 /// The most either way an amount can be.
@@ -364,7 +366,7 @@ pub struct Controls {
     restored: Option<history::Deleted>,
     /// Something was undone or done again this frame.
     stepped: bool,
-    /// What the keys do to them, as said in the bar.
+    /// What the keys do to them, as said above the bar.
     hint: Option<&'static str>,
     /// A knob to be scrolled into view, by its NRPN number on Layer A.
     reveal_knob: Option<u16>,
@@ -822,10 +824,8 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
     let mut over = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        for (layer, name) in [(Layer::A, "Layer A"), (Layer::B, "Layer B")] {
-            let on = controls.layer() == layer;
-            let text = RichText::new(name).color(if on { p.on_accent } else { p.text });
-            if ui.add(style::toggle(text, on, p)).clicked() {
+        for layer in [Layer::A, Layer::B] {
+            if layer_button(ui, controls, layer, p).clicked() {
                 controls.layer = Some(layer);
                 controls.typing = None;
             }
@@ -961,6 +961,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         });
     sources::cables(ui, controls, p, ready, &mut sent);
     sources::notice(ui, controls, p);
+    sources::say_keys(ui, controls, p);
     // Everything changed while the button is down is one step.
     if !ui.input(|i| i.pointer.any_down()) {
         controls.history.close();
@@ -970,6 +971,49 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
     }
     sent
+}
+
+/// The button that shows a layer, with the layer's name. Always as wide, so
+/// that the tabs after it stay put.
+fn layer_button(ui: &mut Ui, controls: &Controls, layer: Layer, p: &Palette) -> egui::Response {
+    let on = controls.layer() == layer;
+    let letter = match layer {
+        Layer::A => "A",
+        Layer::B => "B",
+    };
+    let name = match layer {
+        Layer::A => controls.name.as_deref().unwrap_or_default(),
+        Layer::B => &controls.name_b,
+    };
+    let ink = if on { p.on_accent } else { p.text };
+    let size = Vec2::new(LAYER_BUTTON, ui.spacing().interact_size.y);
+    let button = if name.is_empty() {
+        style::toggle(RichText::new(format!("Layer {letter}")).color(ink), on, p)
+    } else {
+        let quiet = if on { p.on_accent } else { p.muted };
+        // One text, as egui adds the gaps between several to the width.
+        let mut text = egui::text::LayoutJob::default();
+        let bold = egui::TextFormat::simple(style::bold(style::BODY), ink);
+        text.append(letter, 0.0, bold);
+        let small = egui::TextFormat::simple(style::body(style::SMALL), quiet);
+        text.append(name, 8.0, small);
+        let button = egui::Button::new(text);
+        if on {
+            button.fill(p.accent).stroke(Stroke::new(1.0, p.accent))
+        } else {
+            button
+        }
+    };
+    let response = ui
+        .allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+            ui.add(button.truncate().min_size(size))
+        })
+        .inner;
+    response.on_hover_text(if name.is_empty() {
+        format!("Show Layer {letter}")
+    } else {
+        format!("Show Layer {letter}: {name}")
+    })
 }
 
 /// The settings of the LFO or envelope clicked in the bar, above it: its knobs,

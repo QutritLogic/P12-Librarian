@@ -58,6 +58,7 @@ pub enum MenuItem {
     Keyboard,
     Quit,
     Zen,
+    ReadAgain,
     ZoomIn,
     ZoomOut,
     ZoomReset,
