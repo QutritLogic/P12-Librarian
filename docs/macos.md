@@ -69,7 +69,7 @@ cd P12-Studio
 cargo run --release -p p12-gui
 ```
 
-Accept the disclaimer. The light at the top right should turn green; clicking it shows **"Prophet 12,
+Accept the disclaimer. The P12 display at the top right should light up in red; clicking it shows **"Prophet 12,
 OS 1.4.2"**: the app found the ports named "Prophet 12 Simulator". Things to try (the user guide, F1 or
 `docs/user-guide.pdf`, describes each):
 

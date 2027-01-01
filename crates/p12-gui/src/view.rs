@@ -15,6 +15,7 @@ use crate::backend::Patch;
 use crate::control::{self, Sent};
 use crate::dialogs::{Dialog, MenuItem};
 use crate::keyboard;
+use crate::led;
 use crate::plan::{self, ALL_BANKS};
 use crate::settings;
 use crate::style::{self, add_button, add_primary, button};
@@ -325,8 +326,8 @@ impl App {
 
     // ───────────────────────────── Connection ─────────────────────────────
 
-    /// At the right of the menu bar: the patch last auditioned, and a light for
-    /// the connection, which opens what there is to know and do about it.
+    /// At the right of the menu bar: the patch last auditioned, and a display lit
+    /// while connected, which opens what there is to know and do about it.
     fn connection_status(&mut self, ui: &mut Ui) {
         let p = self.palette;
         let busy = self.busy.is_some();
@@ -335,12 +336,15 @@ impl App {
         let (colour, state, tip) = if connected {
             let state = format!("{}, OS {}", self.model(), self.os_version);
             let tip = format!("Connected: {state}. Click for the MIDI ports and Disconnect.");
-            (p.ok, state, tip)
+            (p.text, state, tip)
         } else {
             let tip = "Not connected. Click for the MIDI ports and Connect.".to_string();
-            (p.danger, "Not connected".to_string(), tip)
+            (p.muted, "Not connected".to_string(), tip)
         };
-        ui.menu_button(RichText::new("●").size(16.0).color(colour), |ui| {
+        let space = egui::Atom::custom(egui::IdSalt::new("display"), led::SIZE);
+        let button = egui::Button::new(space).frame(false);
+        let menu = egui::containers::menu::MenuButton::from_button(button);
+        let (display, _) = menu.ui(ui, |ui| {
             ui.set_width(340.0);
             ui.label(RichText::new(state).color(colour));
             let more = if connected {
@@ -374,9 +378,17 @@ impl App {
                     self.connect(false);
                 }
             }
-        })
-        .response
-        .on_hover_text(tip);
+        });
+        led::show(ui, display.rect, connected);
+        display.widget_info(|| {
+            let state = if connected {
+                "Connected"
+            } else {
+                "Not connected"
+            };
+            egui::WidgetInfo::labeled(egui::Role::Button, true, state)
+        });
+        display.on_hover_text(tip);
         if let Some(name) = self.auditioned.as_ref().filter(|_| connected) {
             ui.label(RichText::new(format!("▶ {name}")).color(p.text))
                 .on_hover_text(
@@ -496,7 +508,7 @@ impl App {
                     }
                 }
             } else if !self.connected {
-                let text = "Not connected. The red light at the top right has the MIDI ports.";
+                let text = "Not connected. Click P12 at the top right for the MIDI ports.";
                 ui.add(egui::Label::new(style::muted(text, &p).size(13.0)).truncate());
             }
         });
@@ -657,7 +669,7 @@ impl App {
         self.patch_info(&mut left);
     }
 
-    /// Saves and undoes, from the right; in zen mode, after the connection light
+    /// Saves and undoes, from the right; in zen mode, after the P12 display
     /// and the way out.
     fn sound_buttons(&mut self, ui: &mut Ui) {
         let p = self.palette;
