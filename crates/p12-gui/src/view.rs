@@ -1510,69 +1510,63 @@ impl App {
             .fixed_pos(pos)
             .constrain(true)
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(p.surface)
-                    .stroke(Stroke::new(1.0, p.border))
-                    .corner_radius(6)
-                    .inner_margin(4)
-                    .shadow(ctx.global_style().visuals.popup_shadow)
-                    .show(ui, |ui| {
-                        ui.set_width(MENU_WIDTH);
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        for item in items {
-                            let Some((label, shortcut, enabled, tip, act)) = item else {
-                                ui.add_space(4.0);
-                                let (rect, _) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), 1.0),
-                                    Sense::hover(),
-                                );
-                                ui.painter().rect_filled(
-                                    rect.shrink2(Vec2::new(6.0, 0.0)),
-                                    0.0,
-                                    p.border,
-                                );
-                                ui.add_space(4.0);
-                                continue;
-                            };
-                            let (rect, response) =
-                                ui.allocate_exact_size(Vec2::new(MENU_WIDTH, 26.0), Sense::click());
-                            let hovered = response.hovered() && enabled;
-                            if hovered {
-                                ui.painter().rect_filled(rect, 4.0, p.accent);
-                            }
-                            let colour = if hovered {
-                                p.on_accent
-                            } else if enabled {
-                                p.text
-                            } else {
-                                p.text.gamma_multiply(0.5)
-                            };
-                            ui.painter().text(
-                                rect.left_center() + Vec2::new(10.0, 0.0),
-                                Align2::LEFT_CENTER,
-                                &label,
-                                style::body(style::TABLE),
-                                colour,
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_width(MENU_WIDTH);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for item in items {
+                        let Some((label, shortcut, enabled, tip, act)) = item else {
+                            ui.add_space(4.0);
+                            let (rect, _) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), 1.0),
+                                Sense::hover(),
                             );
-                            if !shortcut.is_empty() {
-                                ui.painter().text(
-                                    rect.right_center() - Vec2::new(10.0, 0.0),
-                                    Align2::RIGHT_CENTER,
-                                    shortcut,
-                                    style::mono(style::TINY),
-                                    colour.gamma_multiply(0.7),
-                                );
-                            }
-                            let response = if tip.is_empty() {
-                                response
-                            } else {
-                                response.on_hover_text(&tip)
-                            };
-                            if response.clicked() && enabled {
-                                chosen = Some(act);
-                            }
+                            ui.painter().rect_filled(
+                                rect.shrink2(Vec2::new(6.0, 0.0)),
+                                0.0,
+                                p.border,
+                            );
+                            ui.add_space(4.0);
+                            continue;
+                        };
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::new(MENU_WIDTH, 26.0), Sense::click());
+                        let hovered = response.hovered() && enabled;
+                        if hovered {
+                            ui.painter().rect_filled(rect, 4.0, p.accent);
                         }
-                    });
+                        let colour = if hovered {
+                            p.on_accent
+                        } else if enabled {
+                            p.text
+                        } else {
+                            p.text.gamma_multiply(0.5)
+                        };
+                        ui.painter().text(
+                            rect.left_center() + Vec2::new(10.0, 0.0),
+                            Align2::LEFT_CENTER,
+                            &label,
+                            style::body(style::TABLE),
+                            colour,
+                        );
+                        if !shortcut.is_empty() {
+                            ui.painter().text(
+                                rect.right_center() - Vec2::new(10.0, 0.0),
+                                Align2::RIGHT_CENTER,
+                                shortcut,
+                                style::mono(style::TINY),
+                                colour.gamma_multiply(0.7),
+                            );
+                        }
+                        let response = if tip.is_empty() {
+                            response
+                        } else {
+                            response.on_hover_text(&tip)
+                        };
+                        if response.clicked() && enabled {
+                            chosen = Some(act);
+                        }
+                    }
+                });
             });
         let clicked_outside = ctx.input(|i| i.pointer.any_pressed())
             && !ctx

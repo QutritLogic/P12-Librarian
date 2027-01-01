@@ -32,6 +32,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The panels on the Controls page stand side by side where they fit, and take less height, so that
   there is less to scroll. Switches and lists stand two in a column, and the mod matrix is in two
   halves. In a window of 1280 × 820, all four oscillators, envelopes, LFOs or delays show at once.
+- Help, menus and lists that open are darker than the panels behind them and have a clearer edge.
 - A cable is dotted whenever it has no effect: also when its amount is 0, and not only when it was
   disabled in the app.
 - The status bar no longer says "Connected to the Prophet 12."; the green light does.

@@ -196,6 +196,12 @@ pub fn fonts(font: Font, desktop: Option<&DesktopFont>, use_desktop: bool) -> Fo
     defs
 }
 
+/// Behind help, menus and lists that open: darker than the window, as they are
+/// shown over panels and have to stand out from them.
+pub fn popup_fill(p: &Palette) -> Color32 {
+    p.bg.lerp_to_gamma(Color32::BLACK, if p.dark { 0.4 } else { 0.06 })
+}
+
 /// Puts the theme's colours and the app's spacing on egui's widgets.
 pub fn apply(ctx: &egui::Context, p: &Palette) {
     ctx.all_styles_mut(|style| {
@@ -224,8 +230,9 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
         v.extreme_bg_color = p.surface;
         v.text_edit_bg_color = Some(p.surface);
         v.panel_fill = p.bg;
-        v.window_fill = p.surface;
-        v.window_stroke = Stroke::new(1.0, p.border);
+        // Help, menus and lists that open; dialogs have `dialog_frame`.
+        v.window_fill = popup_fill(p);
+        v.window_stroke = Stroke::new(1.0, p.muted);
         v.window_corner_radius = CornerRadius::same(8);
         v.menu_corner_radius = CornerRadius::same(6);
         v.window_shadow = egui::Shadow {
@@ -379,5 +386,33 @@ pub fn focus_ring(ui: &Ui, response: &egui::Response, p: &Palette) {
             Stroke::new(1.0, p.accent),
             egui::StrokeKind::Inside,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The WCAG contrast ratio, from 1 to 21.
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let luminance = |c: Color32| {
+            let c = egui::Rgba::from(c);
+            0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
+        };
+        let (a, b) = (luminance(a) + 0.05, luminance(b) + 0.05);
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn help_stands_out_from_the_panels_in_every_theme() {
+        for (id, _) in crate::themes::BUILT_IN {
+            for system_dark in [true, false] {
+                let p = Palette::built_in(id, system_dark).expect("built-in theme");
+                let fill = popup_fill(&p);
+                assert!(contrast(p.text, fill) >= 4.5, "{id}: text");
+                assert!(contrast(p.muted, p.surface) >= 2.0, "{id}: border");
+                assert!(contrast(fill, p.surface) >= 1.1, "{id}: fill");
+            }
+        }
     }
 }
