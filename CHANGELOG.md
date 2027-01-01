@@ -14,6 +14,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- A dot after the sound's name on the Controls page shows that it has changes that aren't saved, and
+  "Save to slot…" is then in the accent colour.
+
 ## [3.2.0] - 2026-12-31
 
 ### Added

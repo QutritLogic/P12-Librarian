@@ -351,6 +351,9 @@ slot. #ui[Write] on the synth keeps the sound too.
 
 == Unsaved changes <unsaved>
 
+While the sound has changes that aren't saved, there is a dot after its name and #ui[Save to slot…] is in the
+accent colour.
+
 Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶], #ui[Select on synth], #ui[Initialize], by
 auditioning or by picking a patch in the list (@follow), it asks.
 #ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and

@@ -566,6 +566,20 @@ impl App {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text("Show the patch lists. Right-click to start a new sound.");
             show = title.clicked();
+            // Always the same room, so that the names after it stay put.
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (mark, response) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+            if self.controls.unsaved() {
+                ui.painter().circle_filled(mark.center(), 4.0, p.accent);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, "Unsaved changes")
+                });
+                response.on_hover_text(
+                    "Not saved: this sound is only in the synth's edit buffer. Save to slot… stores it.",
+                );
+            }
+            ui.add_space(4.0);
+            ui.spacing_mut().item_spacing.x = 16.0;
             title.context_menu(|ui| {
                 if style::add_button(
                     ui,
@@ -655,8 +669,8 @@ impl App {
                 let ready = self.connected && self.busy.is_none() && self.controls.name.is_some();
                 let tip = "Store the sound being edited in a User slot, after a backup. Until \
                            then, changes here are only in the synth's edit buffer.";
-                let button = egui::Button::new("Save to slot…");
-                if style::add_button(ui, ready, button, tip).clicked() {
+                let save = style::button("Save to slot…", ready && self.controls.unsaved(), &p);
+                if style::add_button(ui, ready, save, tip).clicked() {
                     self.start_save_sound(None);
                 }
             }
