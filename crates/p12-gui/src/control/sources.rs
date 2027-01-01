@@ -2,7 +2,7 @@
 //! which one is dragged onto a knob, and the cables from there to what each
 //! modulates.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -153,7 +153,9 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                     .size(style::SMALL)
                     .color(if controls.cables { p.on_accent } else { p.text });
                 let tip =
-                    "Show every cable, faintly. What you point at or click always shows its own.";
+                    "Show every cable, faintly. What you point at or click always shows its own.\n\
+                     Click a cable to select it, or Ctrl-click to select several. Double-click one \
+                     to go to the knobs it ends at.";
                 let switch = ui
                     .add(style::toggle(text, controls.cables, p))
                     .on_hover_text(tip);
@@ -174,12 +176,7 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                     label.on_hover_text(tip);
                     ui.add_space(8.0);
                 }
-                let hint = match controls.pinned {
-                    Some((_, End::Knob(_))) if controls.pinned_off => Some("D enables, Del removes."),
-                    Some((_, End::Knob(_))) => Some("D disables, Del removes."),
-                    _ => None,
-                };
-                if let Some(hint) = hint {
+                if let Some(hint) = controls.hint {
                     // Moved to the next row whole, rather than broken across two.
                     let hint = RichText::new(hint).size(style::SMALL).color(p.muted);
                     ui.add(egui::Label::new(hint).extend());
@@ -285,32 +282,45 @@ struct Cable {
     key: CableKey,
     from: Pos2,
     to: Pos2,
-    /// The modulation it stands for; none while dragged or to a tab.
-    path: Option<usize>,
+    /// The modulations it stands for, each once and a working one first; none
+    /// while dragged.
+    paths: Vec<usize>,
     /// Through a destination shared with other knobs.
     shared: bool,
     /// The knob is scrolled out of view.
     away: bool,
-    /// Disabled, and so drawn dotted.
+    /// All it stands for is disabled, and so it is drawn dotted.
     off: bool,
+}
+
+/// Has the cable that is already there, if one is, stand for this modulation too.
+fn joined(cables: &mut [Cable], key: CableKey, path: usize, off: bool) -> bool {
+    let Some(cable) = cables.iter_mut().find(|cable| cable.key == key) else {
+        return false;
+    };
+    if !cable.paths.contains(&path) {
+        cable.paths.push(path);
+        cable.off &= off;
+    }
+    true
 }
 
 /// The cables to the knobs on this tab, and to the tabs with the others.
 fn assigned(controls: &Controls) -> Vec<Cable> {
     let drawn = &controls.drawn;
     let mut cables: Vec<Cable> = Vec::new();
-    let mut found = HashSet::new();
     for jack in &drawn.knobs {
         let own = paths::destinations(jack.parameter).first().copied();
         let mut on = modulation::on(controls, jack.parameter);
-        // One cable for a source and knob: that of a working one, if any.
+        // One cable for a source and knob, with a working one first, if any.
         on.sort_by_key(|m| m.off.is_some());
         for modulation in on {
             let Some(&from) = drawn.chips.get(&modulation.source) else {
                 continue;
             };
             let key = (modulation.source, End::Knob(jack.parameter.number));
-            if !found.insert(key) {
+            let off = modulation.off.is_some();
+            if joined(&mut cables, key, modulation.path, off) {
                 continue;
             }
             // A knob scrolled out of view has its cable end at the edge.
@@ -322,18 +332,16 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
                 key,
                 from,
                 to,
-                path: Some(modulation.path),
+                paths: vec![modulation.path],
                 shared: own != Some(modulation.destination),
                 away: away.is_some(),
-                off: modulation.off.is_some(),
+                off,
             });
         }
     }
     for assignment in modulation::assignments(controls) {
-        let amount = paths::paths()[assignment.path].amount.number;
         for parameter in param::parameters() {
-            if parameter.number == amount
-                || !paths::destinations(parameter).contains(&assignment.destination)
+            if !assignment.reaches(parameter)
                 // Its cable goes to the knob itself.
                 || drawn.knobs.iter().any(|j| j.parameter.number == parameter.number)
             {
@@ -348,16 +356,12 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
             };
             let key = (assignment.source, End::Tab(section));
             let off = modulation::disabled(controls, assignment.path).is_some();
-            // Dotted only if everything it stands for is disabled.
-            if let Some(cable) = cables.iter_mut().find(|cable| cable.key == key) {
-                cable.off &= off;
-            }
-            if found.insert(key) {
+            if !joined(&mut cables, key, assignment.path, off) {
                 cables.push(Cable {
                     key,
                     from,
                     to: tab.center_bottom(),
-                    path: None,
+                    paths: vec![assignment.path],
                     shared: false,
                     away: false,
                     off,
@@ -444,23 +448,49 @@ fn draw(painter: &egui::Painter, curve: [Pos2; 4], width: f32, colour: Color32, 
     painter.circle_filled(curve[3], width + 1.0, colour);
 }
 
-/// A click on a cable keeps it lit, and has its knob's ring set it; a click
-/// elsewhere lets go.
+/// A click on a cable keeps it lit, and has its knob's ring set it; with Ctrl or
+/// Shift, the others clicked stay lit too. A click elsewhere lets go of them. A
+/// double click goes to the knobs at the cable's end.
 fn clicked(ui: &Ui, controls: &mut Controls, curves: &[(Cable, [Pos2; 4])]) {
-    let Some(at) = ui.input(|i| {
-        i.pointer
+    let (at, several, twice) = ui.input(|i| {
+        let at = i
+            .pointer
             .primary_clicked()
-            .then(|| i.pointer.interact_pos())
-            .flatten()
-    }) else {
+            .then(|| i.pointer.interact_pos());
+        let twice = i
+            .pointer
+            .button_double_clicked(egui::PointerButton::Primary);
+        let several = i.modifiers.command || i.modifiers.shift;
+        (at.flatten(), several, twice)
+    });
+    let Some(at) = at else {
         return;
     };
     // Not a click on a menu over the page, nor on a knob or a source.
     if ui.ctx().layer_id_at(at) != Some(ui.layer_id()) || controls.drawn.takes(at) {
         return;
     }
+    // The first click took the cable, which may have moved since. Not for a
+    // switch or a list that it passes over.
+    let on_widget = ui.ctx().interaction_snapshot(|i| i.clicked.is_some());
+    if twice
+        && !several
+        && !on_widget
+        && let [key] = controls.pinned[..]
+        && let Some((cable, _)) = curves.iter().find(|(cable, _)| cable.key == key)
+    {
+        follow(controls, cable);
+        ui.ctx().request_repaint();
+        return;
+    }
     let near = curves
         .iter()
+        // Only one that is shown.
+        .filter(|(cable, _)| {
+            controls.cables
+                || controls.pinned.contains(&cable.key)
+                || controls.focus == Some(cable.key.0)
+        })
         // A click on the settings isn't one on a cable behind them.
         .filter(|(cable, _)| {
             !controls
@@ -473,59 +503,138 @@ fn clicked(ui: &Ui, controls: &mut Controls, curves: &[(Cable, [Pos2; 4])]) {
         .filter(|(distance, _)| *distance < 6.0_f32.max(2.5 * controls.thickness()))
         .min_by(|a, b| a.0.total_cmp(&b.0));
     let Some((_, cable)) = near else {
-        controls.pinned = None;
+        // A near miss while picking several doesn't lose them.
+        if !several {
+            controls.pinned.clear();
+        }
         return;
     };
-    controls.pinned = Some(cable.key);
     controls.focus = None;
-    if let (End::Knob(number), Some(path)) = (cable.key.1, cable.path) {
-        let number = controls
-            .drawn
-            .knobs
-            .iter()
-            .find(|jack| jack.parameter.number == number)
-            .map(|jack| jack.parameter.number_in(controls.layer()));
-        if let Some(number) = number {
-            controls.chosen.insert(number, path);
+    if several {
+        if let Some(at) = controls.pinned.iter().position(|key| *key == cable.key) {
+            controls.pinned.remove(at);
+            return;
+        }
+    } else {
+        controls.pinned.clear();
+    }
+    controls.pinned.push(cable.key);
+    if let End::Knob(number) = cable.key.1 {
+        choose(controls, number, cable.paths[0]);
+    }
+}
+
+/// Has the ring of a knob, by its NRPN number on Layer A, set this modulation.
+fn choose(controls: &mut Controls, knob: u16, path: usize) {
+    if let Some((parameter, _)) = param::by_number(knob) {
+        let number = parameter.number_in(controls.layer());
+        controls.chosen.insert(number, path);
+    }
+}
+
+/// Goes to the knobs at the end of a cable: opens the tab it goes to, with its
+/// cables to the knobs there clicked, and scrolls to the first.
+fn follow(controls: &mut Controls, cable: &Cable) {
+    let section = match cable.key.1 {
+        End::Tab(section) => section,
+        End::Knob(number) => {
+            controls.reveal_knob = cable.away.then_some(number);
+            return;
+        }
+        End::Pointer => return,
+    };
+    controls.section = section;
+    controls.typing = None;
+    controls.pinned.clear();
+    let mut assignments = modulation::assignments(controls);
+    assignments.retain(|a| cable.paths.contains(&a.path));
+    for parameter in param::parameters() {
+        let Some(path) = cable.paths.iter().copied().find(|path| {
+            let mut assignments = assignments.iter();
+            assignments.any(|a| a.path == *path && a.reaches(parameter))
+        }) else {
+            continue;
+        };
+        if section_of(parameter) == Some(section) {
+            let number = parameter.number;
+            controls.pinned.push((cable.key.0, End::Knob(number)));
+            controls.reveal_knob.get_or_insert(number);
+            choose(controls, number, path);
         }
     }
 }
 
-/// Delete or Backspace ends the modulation of the cable that was clicked, and
-/// D disables or enables it.
+/// The cables clicked on.
+fn picked<'a>(controls: &Controls, curves: &'a [(Cable, [Pos2; 4])]) -> Vec<&'a Cable> {
+    curves
+        .iter()
+        .map(|(cable, _)| cable)
+        .filter(|cable| controls.pinned.contains(&cable.key))
+        .collect()
+}
+
+/// The modulations some cables stand for, each once: several cables can be of
+/// one, through a shared destination.
+fn stood_for(cables: &[&Cable]) -> Vec<usize> {
+    let mut paths: Vec<usize> = cables.iter().flat_map(|c| c.paths.clone()).collect();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+}
+
+/// Whether Delete removes these: only those with their knobs on the page, so
+/// that it is seen what goes.
+fn removable(cables: &[&Cable]) -> bool {
+    cables.iter().all(|c| matches!(c.key.1, End::Knob(_)))
+}
+
+/// What the keys do to the cables clicked on.
+fn hint(controls: &Controls, cables: &[&Cable]) -> Option<&'static str> {
+    if cables.is_empty() {
+        return None;
+    }
+    let off = modulation::all_off(controls, &stood_for(cables));
+    Some(match (off, removable(cables)) {
+        (true, true) => "D enables, Del removes.",
+        (false, true) => "D disables, Del removes.",
+        (true, false) => "D enables.",
+        (false, false) => "D disables.",
+    })
+}
+
+/// Delete or Backspace ends the modulations of the cables that were clicked,
+/// and D disables or enables them.
 fn cable_keys(
     ui: &Ui,
     controls: &mut Controls,
     curves: &[(Cable, [Pos2; 4])],
     sent: &mut Vec<super::Sent>,
 ) {
-    let Some(pinned) = controls.pinned else {
-        return;
-    };
-    let Some((cable, _)) = curves.iter().find(|(cable, _)| cable.key == pinned) else {
-        // It has gone, or its knob is no longer on the page.
-        controls.pinned = None;
-        return;
-    };
+    let cables = picked(controls, curves);
     // Not the key of a value being typed, nor one meant for a dialog.
     let elsewhere = ui
         .ctx()
         .memory(|m| m.focused().is_some() || m.top_modal_layer().is_some());
-    let Some(path) = cable.path.filter(|_| !elsewhere) else {
+    if cables.is_empty() || elsewhere {
         return;
-    };
+    }
     let (delete, disable) = ui.input_mut(|i| {
         let mut pressed = |key| i.consume_key(Modifiers::NONE, key);
         (
-            pressed(Key::Delete) || pressed(Key::Backspace),
+            removable(&cables) && (pressed(Key::Delete) || pressed(Key::Backspace)),
             pressed(Key::D),
         )
     });
     if delete {
-        modulation::remove(controls, path, sent);
-        controls.pinned = None;
+        let mut paths: Vec<usize> = cables.iter().map(|cable| cable.paths[0]).collect();
+        paths.sort_unstable();
+        paths.dedup();
+        for path in paths {
+            modulation::remove(controls, path, sent);
+        }
+        controls.pinned.clear();
     } else if disable {
-        modulation::toggle(controls, path, sent);
+        modulation::toggle_all(controls, &stood_for(&cables), sent);
     }
     if delete || disable {
         ui.ctx().request_repaint();
@@ -554,7 +663,7 @@ pub fn cables(
             key: (source, End::Pointer),
             from,
             to,
-            path: None,
+            paths: Vec::new(),
             shared: false,
             away: false,
             off: false,
@@ -583,13 +692,16 @@ pub fn cables(
     if moving {
         ui.ctx().request_repaint();
     }
+    if ready {
+        // Some may have gone, or their knobs may no longer be on the page.
+        let there = |key: &CableKey| curves.iter().any(|(cable, _)| cable.key == *key);
+        controls.pinned.retain(there);
+    }
     clicked(ui, controls, &curves);
-    controls.pinned_off = curves
-        .iter()
-        .any(|(cable, _)| cable.off && controls.pinned == Some(cable.key));
     if ready && dragging.is_none() {
         cable_keys(ui, controls, &curves, sent);
     }
+    controls.hint = hint(controls, &picked(controls, &curves));
 
     let drawn = &controls.drawn;
     let pointed = |key: &CableKey| {
@@ -599,9 +711,9 @@ pub fn cables(
                 .is_some_and(|knob| key.1 == End::Knob(knob))
     };
     let pointing = curves.iter().any(|(c, _)| pointed(&c.key));
-    // A clicked one stays lit, so that it is seen what Delete would remove.
+    // Clicked ones stay lit, so that it is seen what Delete would remove.
     let lit = |key: &CableKey| {
-        controls.pinned == Some(*key)
+        controls.pinned.contains(key)
             || if pointing {
                 pointed(key)
             } else {
@@ -738,6 +850,8 @@ pub fn dropped(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use super::*;
 
     #[test]
@@ -860,7 +974,7 @@ mod tests {
         frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(at)]);
         frame(&ctx, &mut controls, vec![button(true)]);
         frame(&ctx, &mut controls, vec![button(false)]);
-        assert_eq!(controls.pinned, None);
+        assert_eq!(controls.pinned, []);
 
         // The tabs without knobs have them too, to the tab with the knob.
         for section in [Section::Matrix, Section::Pattern] {
@@ -1095,7 +1209,7 @@ mod tests {
         frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(at)]);
         frame(&ctx, &mut controls, vec![button(true)]);
         frame(&ctx, &mut controls, vec![button(false)]);
-        assert_eq!(controls.pinned, Some(key));
+        assert_eq!(controls.pinned, [key]);
 
         let value = |controls: &Controls| controls.values[&amount.number];
         let none = Modifiers::NONE;
@@ -1112,7 +1226,7 @@ mod tests {
 
         let sent = frame(&ctx, &mut controls, typed(Key::Delete, none));
         assert!(modulation::assignments(&controls).is_empty());
-        assert_eq!((controls.pinned, controls.disabled()), (None, 0));
+        assert_eq!((controls.pinned.len(), controls.disabled()), (0, 0));
         assert!(!sent.is_empty(), "nothing went to the synth");
 
         // Back disabled, as it was when deleted; then enabled, then gone again.
@@ -1125,6 +1239,243 @@ mod tests {
         frame(&ctx, &mut controls, typed(Key::Z, ctrl | Modifiers::SHIFT));
         frame(&ctx, &mut controls, typed(Key::Z, ctrl | Modifiers::SHIFT));
         assert!(modulation::assignments(&controls).is_empty());
+    }
+
+    /// A page with `cables` on and DC modulating these knobs by 40, drawn until
+    /// the cables hang still.
+    fn patched(knobs: &[&str], section: Section) -> (egui::Context, Controls) {
+        let mut controls = Controls::default();
+        controls.load(&p12_core::Program::from_bytes(&[0; 1024]).unwrap());
+        for path in paths::paths() {
+            controls.values.insert(path.amount.number, 0);
+        }
+        for (path, knob) in paths::paths().iter().zip(knobs) {
+            let knob = param::find(knob).unwrap();
+            let source = paths::source("DC");
+            dropped(&mut controls, knob, Pos2::ZERO, source, &mut Vec::new());
+            controls.values.insert(path.amount.number, 40);
+        }
+        controls.history = Default::default();
+        controls.cables = true;
+        controls.section = section;
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::style::fonts(
+            crate::settings::Font::Fira,
+            None,
+            false,
+        ));
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        crate::style::apply(&ctx, &palette);
+        ctx.options_mut(|o| o.input_options.max_double_click_delay = 0.1);
+        settle(&ctx, &mut controls);
+        (ctx, controls)
+    }
+
+    /// Draws the page with its cables hanging still, for long enough that the next
+    /// click isn't the second of two.
+    fn settle(ctx: &egui::Context, controls: &mut Controls) {
+        for _ in 0..8 {
+            frame(ctx, controls, Vec::new());
+        }
+        let still = |cable: Cable| {
+            let belly = rest(cable.from, cable.to);
+            let speed = Vec2::ZERO;
+            (cable.key, Swing { belly, speed })
+        };
+        controls.swings = assigned(controls).into_iter().map(still).collect();
+        frame(ctx, controls, Vec::new());
+    }
+
+    /// Whether the mouse here is over something to click on.
+    fn clickable(ctx: &egui::Context, controls: &mut Controls, at: Pos2) -> bool {
+        frame(ctx, controls, vec![egui::Event::PointerMoved(at)]);
+        frame(ctx, controls, Vec::new());
+        let hovered = ctx.interaction_snapshot(|i| i.hovered.iter().copied().collect::<Vec<_>>());
+        let mut responses = hovered.into_iter().filter_map(|id| ctx.read_response(id));
+        responses.any(|r| r.sense.senses_click())
+    }
+
+    /// Places on a cable and on no other, clear of knobs and the bar.
+    fn along(controls: &Controls, key: CableKey) -> Vec<Pos2> {
+        let curves: Vec<_> = assigned(controls)
+            .into_iter()
+            .map(|c| (c.key, curve(c.from, c.to, controls.swings[&c.key].belly)))
+            .collect();
+        let (_, own) = curves.iter().find(|(k, _)| *k == key).expect("the cable");
+        let shape =
+            CubicBezierShape::from_points_stroke(*own, false, Color32::TRANSPARENT, Stroke::NONE);
+        (0..=200)
+            .map(|i| shape.sample(i as f32 / 200.0))
+            .filter(|&at| !controls.drawn.takes(at))
+            .filter(|&at| {
+                let mut others = curves.iter().filter(|(k, _)| *k != key);
+                others.all(|(_, other)| distance(*other, at) > 8.0)
+            })
+            .collect()
+    }
+
+    fn click(
+        ctx: &egui::Context,
+        controls: &mut Controls,
+        at: Pos2,
+        modifiers: Modifiers,
+        times: usize,
+    ) {
+        frame(ctx, controls, vec![egui::Event::PointerMoved(at)]);
+        for pressed in [true, false].repeat(times) {
+            let button = egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            };
+            let held = egui::Event::ModifiersChanged(modifiers);
+            frame(ctx, controls, vec![held, button]);
+        }
+        let released = egui::Event::ModifiersChanged(Modifiers::NONE);
+        frame(ctx, controls, vec![released]);
+    }
+
+    fn amounts(controls: &Controls, count: usize) -> Vec<i16> {
+        let amounts = paths::paths()[..count].iter().map(|p| p.amount.number);
+        amounts.map(|number| controls.values[&number]).collect()
+    }
+
+    #[test]
+    fn a_double_click_goes_to_the_knobs_a_cable_to_a_tab_stands_for() {
+        let knobs = ["delay1.pan", "delay2.pan"];
+        let (ctx, mut controls) = patched(&knobs, Section::Lfos);
+        let dc = paths::source("DC");
+        let tab = (dc, End::Tab(Section::Delay));
+        let at = along(&controls, tab)
+            .into_iter()
+            .step_by(4)
+            .find(|&at| !clickable(&ctx, &mut controls, at))
+            .expect("a clear place");
+
+        // One click stays on the tab, where D is for both; Delete for none.
+        click(&ctx, &mut controls, at, Modifiers::NONE, 1);
+        assert_eq!(
+            (controls.section, &controls.pinned[..]),
+            (Section::Lfos, &[tab][..])
+        );
+        assert_eq!(controls.hint, Some("D disables."));
+        frame(&ctx, &mut controls, typed(Key::Delete, Modifiers::NONE));
+        assert_eq!(modulation::assignments(&controls).len(), 2);
+        frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
+        assert_eq!(amounts(&controls, 2), [0, 0]);
+        frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
+        assert_eq!(amounts(&controls, 2), [40, 40]);
+
+        settle(&ctx, &mut controls);
+        click(&ctx, &mut controls, at, Modifiers::NONE, 1);
+        // The cable moves from under the mouse before the second click.
+        for swing in controls.swings.values_mut() {
+            swing.belly.y += 200.0;
+        }
+        click(&ctx, &mut controls, at, Modifiers::NONE, 1);
+        settle(&ctx, &mut controls);
+        assert_eq!(controls.section, Section::Delay);
+        let pans = knobs.map(|knob| (dc, End::Knob(param::find(knob).unwrap().number)));
+        assert_eq!(controls.pinned, pans);
+        assert_eq!(controls.hint, Some("D disables, Del removes."));
+        frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
+        assert_eq!(amounts(&controls, 2), [0, 0]);
+    }
+
+    #[test]
+    fn several_cables_can_be_clicked_and_disabled_or_deleted_as_one_step() {
+        let knobs = ["delay1.time", "delay1.feedback", "delay1.pan"];
+        let (ctx, mut controls) = patched(&knobs, Section::Delay);
+        let dc = paths::source("DC");
+        let [one, two, three] =
+            knobs.map(|knob| (dc, End::Knob(param::find(knob).unwrap().number)));
+        let middle = |controls: &Controls, key| {
+            let places = along(controls, key);
+            places[places.len() / 2]
+        };
+        let (ctrl, none) = (Modifiers::COMMAND | Modifiers::CTRL, Modifiers::NONE);
+        for key in [one, two, three] {
+            let at = middle(&controls, key);
+            click(&ctx, &mut controls, at, ctrl, 1);
+            settle(&ctx, &mut controls);
+        }
+        assert_eq!(controls.pinned, [one, two, three]);
+        // Again lets go of it; beside them all, of none.
+        let at = middle(&controls, three);
+        click(&ctx, &mut controls, at, ctrl, 1);
+        let beside = Pos2::new(1270.0, 500.0);
+        click(&ctx, &mut controls, beside, ctrl, 1);
+        assert_eq!(controls.pinned, [one, two]);
+
+        // With one of them disabled already, D disables the other.
+        modulation::toggle(&mut controls, 0, &mut Vec::new());
+        frame(&ctx, &mut controls, Vec::new());
+        assert_eq!(amounts(&controls, 3), [0, 40, 40]);
+        frame(&ctx, &mut controls, typed(Key::D, none));
+        assert_eq!(amounts(&controls, 3), [0, 0, 40]);
+        assert_eq!(controls.hint, Some("D enables, Del removes."));
+        frame(&ctx, &mut controls, typed(Key::D, none));
+        assert_eq!(amounts(&controls, 3), [40, 40, 40]);
+
+        frame(&ctx, &mut controls, typed(Key::Delete, none));
+        assert_eq!(modulation::assignments(&controls).len(), 1);
+        frame(&ctx, &mut controls, typed(Key::Z, Modifiers::COMMAND));
+        assert_eq!(modulation::assignments(&controls).len(), 3);
+        assert_eq!(amounts(&controls, 3), [40, 40, 40]);
+
+        // A plain click takes one alone, and elsewhere none.
+        settle(&ctx, &mut controls);
+        for key in [one, two] {
+            let at = middle(&controls, key);
+            click(&ctx, &mut controls, at, none, 1);
+            settle(&ctx, &mut controls);
+            assert_eq!(controls.pinned, [key]);
+        }
+        click(&ctx, &mut controls, beside, none, 1);
+        assert_eq!(controls.pinned, []);
+    }
+
+    #[test]
+    fn cables_of_one_modulation_are_disabled_together() {
+        let (ctx, mut controls) = patched(&["osc1.shape-mod"], Section::Oscillators);
+        // Through the destination that all four oscillators share.
+        let shared = paths::destinations(param::find("osc1.shape-mod").unwrap())[1];
+        let paths::End::Chosen(destination) = paths::paths()[0].destination else {
+            panic!("a matrix slot's destination is chosen");
+        };
+        controls.values.insert(destination.number, shared);
+        settle(&ctx, &mut controls);
+        controls.pinned = assigned(&controls).iter().map(|c| c.key).collect();
+        assert_eq!(controls.pinned.len(), 4);
+        frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
+        assert_eq!((amounts(&controls, 1)[0], controls.disabled()), (0, 1));
+        frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
+        assert_eq!((amounts(&controls, 1)[0], controls.disabled()), (40, 0));
+    }
+
+    #[test]
+    fn only_a_cable_that_shows_is_clicked_and_a_switch_under_one_stays_a_switch() {
+        let (ctx, mut controls) = patched(&["delay1.pan"], Section::Lfos);
+        let tab = (paths::source("DC"), End::Tab(Section::Delay));
+        let places = along(&controls, tab);
+        controls.cables = false;
+        click(&ctx, &mut controls, places[10], Modifiers::NONE, 2);
+        assert_eq!(
+            (controls.section, controls.pinned.len()),
+            (Section::Lfos, 0)
+        );
+
+        controls.cables = true;
+        settle(&ctx, &mut controls);
+        let places = along(&controls, tab);
+        let over = places
+            .into_iter()
+            .step_by(4)
+            .find(|&at| clickable(&ctx, &mut controls, at))
+            .expect("the cable passes over something to click");
+        click(&ctx, &mut controls, over, Modifiers::NONE, 2);
+        assert_eq!(controls.section, Section::Lfos);
     }
 
     #[test]

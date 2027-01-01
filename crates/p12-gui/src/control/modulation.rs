@@ -88,6 +88,15 @@ pub struct Assignment {
     pub destination: i16,
 }
 
+impl Assignment {
+    /// Whether it modulates a parameter, by itself or with others. None
+    /// modulates its own amount.
+    pub fn reaches(&self, parameter: &Parameter) -> bool {
+        parameter.number != modulation::paths()[self.path].amount.number
+            && modulation::destinations(parameter).contains(&self.destination)
+    }
+}
+
 /// Everything modulated on the layer shown that some knob shows.
 pub fn assignments(controls: &Controls) -> Vec<Assignment> {
     let found = |(index, path): (usize, &Path)| {
@@ -97,14 +106,15 @@ pub fn assignments(controls: &Controls) -> Vec<Assignment> {
         if index >= SLOTS && amount == 0 && disabled(controls, index).is_none() {
             return None;
         }
-        let shown = p12_core::param::parameters().iter().any(|p| {
-            p.number != path.amount.number && modulation::destinations(p).contains(&destination)
-        });
-        shown.then_some(Assignment {
+        let assignment = Assignment {
             path: index,
             source,
             destination,
-        })
+        };
+        let shown = p12_core::param::parameters()
+            .iter()
+            .any(|p| assignment.reaches(p));
+        shown.then_some(assignment)
     };
     modulation::paths()
         .iter()
@@ -130,6 +140,35 @@ pub fn toggle(controls: &mut Controls, index: usize, sent: &mut Vec<Sent>) {
     } else if let Some(was) = value_of(controls, amount).filter(|&a| a != 0) {
         change(controls, amount, Some(0), sent);
         set_disabled(controls, amount.number_in(controls.layer()), Some(was));
+    }
+}
+
+/// Those of `paths` that `toggle_all` is to toggle, and whether that enables
+/// them: the ones with an amount, or with none of those, the disabled ones.
+fn to_toggle(controls: &Controls, paths: &[usize]) -> (Vec<usize>, bool) {
+    let works = |&index: &usize| {
+        value_of(controls, modulation::paths()[index].amount).is_some_and(|a| a != 0)
+    };
+    let working: Vec<usize> = paths.iter().copied().filter(works).collect();
+    if !working.is_empty() {
+        return (working, false);
+    }
+    let off = |index: &usize| disabled(controls, *index).is_some();
+    let off: Vec<usize> = paths.iter().copied().filter(off).collect();
+    let enables = !off.is_empty();
+    (off, enables)
+}
+
+/// Whether `toggle_all` would enable these modulations.
+pub fn all_off(controls: &Controls, paths: &[usize]) -> bool {
+    to_toggle(controls, paths).1
+}
+
+/// Disables several modulations, or enables them if none of them is working.
+/// Each is to be in `paths` once.
+pub fn toggle_all(controls: &mut Controls, paths: &[usize], sent: &mut Vec<Sent>) {
+    for index in to_toggle(controls, paths).0 {
+        toggle(controls, index, sent);
     }
 }
 

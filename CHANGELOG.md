@@ -18,6 +18,11 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 - A dot after the sound's name on the Controls page shows that it has changes that aren't saved, and
   "Save to slot…" is then in the accent colour.
+- Double-click a cable that goes to another tab to open that tab, with its cables to the knobs there
+  selected.
+- Ctrl-click or Shift-click selects several cables, to disable or remove them together, as one step
+  to undo.
+- D also disables a cable to another tab: everything that it stands for.
 
 ### Changed
 
@@ -32,6 +37,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - The right and bottom edges of the patch lists' outlines were cut off.
 - The hint in the search boxes was cut short.
 - The knobs in the Mod matrix tab weren't level with the lists beside them.
+- A click could select a cable that wasn't shown.
+- D disabled only one modulation at a time where a source modulates the same knob twice.
 
 ## [3.2.0] - 2026-12-31
 

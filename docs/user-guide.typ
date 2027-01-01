@@ -408,8 +408,14 @@ others, faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them
 through a shared destination. Cables pass behind an LFO's or envelope's settings above the bar. On the
 #ui[Mod matrix] and #ui[Arp pattern] tabs, which have no knobs for them, they go to the tabs.
 
-Click a cable to keep it lit and have the ring of its knob set it. Then press #key("Delete") or
-#key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it. A disabled
+Double-click a cable that goes to a tab to open that tab, with its cables to the knobs there selected: one cable
+to a tab can stand for several modulations.
+
+Click a cable to select it: it stays lit, and the ring of its knob sets it. #key("Ctrl")-click or
+#key("Shift")-click selects more, or lets go of one; click beside the cables to let go of all. Then press #key("Delete") or
+#key("Backspace") to remove the modulations selected, or #key("D") to disable them and again to enable them. On a
+cable to a tab, #key("D") works on everything it stands for; #key("Delete") only works on cables to knobs on the
+page, so that you see what you remove. A disabled
 modulation has its amount at none until it is enabled, which gives the amount back; its cable is dotted. It can
 also be done from the knob's right-click menu. The synth itself only has the amount at none, so a sound saved to
 a slot keeps it that way, and the amount to give back is forgotten when another program is selected or the app

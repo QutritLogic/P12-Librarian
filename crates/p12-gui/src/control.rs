@@ -211,10 +211,12 @@ pub struct Controls {
     drawn: sources::Drawn,
     /// How each cable is swinging.
     swings: HashMap<sources::CableKey, sources::Swing>,
-    /// The cable clicked on, which stays lit.
-    pinned: Option<sources::CableKey>,
-    /// Whether that cable's modulation is disabled.
-    pinned_off: bool,
+    /// The cables clicked on, which stay lit.
+    pinned: Vec<sources::CableKey>,
+    /// What the keys do to them, as said in the bar.
+    hint: Option<&'static str>,
+    /// A knob to be scrolled into view, by its NRPN number on Layer A.
+    reveal_knob: Option<u16>,
     /// Disabled modulations: the amounts to give back, by the NRPN number of
     /// the amount, which is at none meanwhile.
     disabled: HashMap<u16, i16>,
@@ -292,7 +294,7 @@ impl Controls {
         self.glide = None;
         self.chosen.clear();
         self.typing = None;
-        self.pinned = None;
+        self.pinned.clear();
         self.disabled.clear();
         self.history.forget_sound();
     }
@@ -383,7 +385,7 @@ impl Controls {
         self.asked = false;
         self.stale = true;
         self.typing = None;
-        self.pinned = None;
+        self.pinned.clear();
         self.disabled.clear();
         self.history.forget_sound();
         self.set_aside();
@@ -742,6 +744,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             }
             // Only for the page shown at the click.
             let reveal = std::mem::take(&mut controls.reveal);
+            let knob = controls.reveal_knob.take();
             ui.add_enabled_ui(ready, |ui| {
                 match controls.section {
                     Section::Matrix => return matrix(ui, controls, p, &mut sent),
@@ -764,7 +767,8 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                             }
                         });
                     });
-                    if reveal && edge.is_some() {
+                    let has_knob = knob.is_some_and(|n| in_panel(&prefixes).any(|q| q.number == n));
+                    if has_knob || (reveal && edge.is_some()) {
                         shown.scroll_to_me(None);
                     }
                 }
