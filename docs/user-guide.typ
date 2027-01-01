@@ -274,9 +274,9 @@ version without the last part; the Global screen shows all of it), the #ui[In] a
 #shot("connection.png", [The P12 display, clicked.], width: 45%)
 
 If the synth is unplugged or switched off, the app notices within a few seconds and says so. When it comes
-back, the app connects again by itself, unless you clicked #ui[Disconnect]; #ui[Connect] turns this back on.
+back, the app connects again by itself, unless you clicked #ui[Disconnect]\; #ui[Connect] turns this back on.
 
-If it doesn't connect, click the P12 display, choose the ports under #ui[In] and #ui[Out] and click #ui[Connect];
+If it doesn't connect, click the P12 display, choose the ports under #ui[In] and #ui[Out] and click #ui[Connect]\;
 #ui[Rescan MIDI ports] looks for them again. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
 
 #note[
@@ -323,7 +323,7 @@ slot isn't found. Until the synth has said which program it is on, the arrows st
 == Knobs and values
 
 Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways
-to 0. To type a value, click the number under a knob, type it and press #key("Enter"); #key("Esc") leaves it as
+to 0. To type a value, click the number under a knob, type it and press #key("Enter")\; #key("Esc") leaves it as
 it was. Each change is sent to the sound being edited on the synth as you make it.
 
 #ui[Undo] and #ui[Redo] above the page (#key("Ctrl", "Z") and #key("Ctrl", "Shift", "Z")) take back and repeat
