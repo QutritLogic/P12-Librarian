@@ -481,7 +481,8 @@ the MIDI keyboard's symbol and #ui[Hold], and the same arrow brings them back.
   #ui[+] move them.
 - The computer's keys #key("A") to #key("P") also play, laid out as on a piano, with the black keys in the row
   above the white. #key("Z") and #key("X") go down and up an octave, #key("C") and #key("V") change the velocity.
-  While the keys are out, these play instead of their other shortcuts. Which key plays which letter, and where
+  While the keys are out, these play instead of their other shortcuts, except that #key("D") disables or enables
+  the cables selected on the Controls page, if there are any. Which key plays which letter, and where
   each C is, shows while the pointer is over the keys.
 - #ui[PW] bends the pitch and springs back when let go. #ui[MW] is the mod wheel, which stays where it is left.
   Both follow a keyboard passed through.
