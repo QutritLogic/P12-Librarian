@@ -266,17 +266,17 @@ The Controls page says so if the two #ui[Param] settings are not NRPN.
 == Connecting
 
 Connect the Prophet 12 by USB and start the app. It looks for MIDI ports with “Prophet 12” in the name and
-connects automatically. The light at the right-hand end of the menu bar is then green, and red while no synth is
-connected. Click it for the model and OS version, e.g. Prophet 12 Keyboard, OS 1.4.2 (the synth reports its OS
+connects automatically. The P12 display at the right-hand end of the menu bar then lights up in red; it is grey
+while no synth is connected. Click it for the model and OS version, e.g. Prophet 12 Keyboard, OS 1.4.2 (the synth reports its OS
 version without the last part; the Global screen shows all of it), the #ui[In] and #ui[Out] ports,
 #ui[Rescan MIDI ports], and #ui[Disconnect] or #ui[Connect].
 
-#shot("connection.png", [The connection light, clicked.], width: 45%)
+#shot("connection.png", [The P12 display, clicked.], width: 45%)
 
 If the synth is unplugged or switched off, the app notices within a few seconds and says so. When it comes
-back, the app connects again by itself, unless you clicked #ui[Disconnect]; #ui[Connect] turns this back on.
+back, the app connects again by itself, unless you clicked #ui[Disconnect]\; #ui[Connect] turns this back on.
 
-If it doesn't connect, click the red light, choose the ports under #ui[In] and #ui[Out] and click #ui[Connect];
+If it doesn't connect, click the P12 display, choose the ports under #ui[In] and #ui[Out] and click #ui[Connect]\;
 #ui[Rescan MIDI ports] looks for them again. Connecting checks that a Prophet 12 really answers; if it doesn't, see @troubleshooting.
 
 #note[
@@ -290,7 +290,7 @@ The app opens on the *Controls* page, showing the sound being edited on the synt
 
 - #ui[Patches] (#key("Ctrl", "1")) and #ui[Controls] (#key("Ctrl", "2")), the two pages;
 - #ui[Keyboard] (#key("Ctrl", "K")), which shows or hides the keyboard panel on either page;
-- the connection light at the right, green or red, which you click for the MIDI ports.
+- the P12 display at the right, lit while the synth is connected, which you click for the MIDI ports.
 
 The status bar at the bottom says what just happened, or how far a running operation has come. Point at a button
 or knob to see what it does; if it is greyed out, this also says why. This help can be turned off under
@@ -323,7 +323,7 @@ slot isn't found. Until the synth has said which program it is on, the arrows st
 == Knobs and values
 
 Drag a knob up or down, holding #key("Shift") for fine steps; a double click returns a knob that goes both ways
-to 0. To type a value, click the number under a knob, type it and press #key("Enter"); #key("Esc") leaves it as
+to 0. To type a value, click the number under a knob, type it and press #key("Enter")\; #key("Esc") leaves it as
 it was. Each change is sent to the sound being edited on the synth as you make it.
 
 #ui[Undo] and #ui[Redo] above the page (#key("Ctrl", "Z") and #key("Ctrl", "Shift", "Z")) take back and repeat
@@ -453,7 +453,7 @@ own.
 == Zen mode
 
 #ui[View → Zen mode] (#key("F11")) shows the Controls page alone on the whole screen, without the menu bar and
-the status bar, for undisturbed editing. The keyboard panel stays if it is shown. The connection light and
+the status bar, for undisturbed editing. The keyboard panel stays if it is shown. The P12 display and
 #ui[×], which leaves it, are on the row with #ui[Save to slot…]. Errors, and the progress of a write, still
 appear at the bottom. #key("F11") or going to the patch lists also leaves it.
 
@@ -1060,12 +1060,12 @@ If the settings or tags file can't be read when the app starts, it is kept as `s
   problems with Native Instruments Maschine MIDI ports, Digidesign Mbox and CME U2MIDI interfaces. Connect the
   synth directly by USB.
 
-/ The app doesn't find the synth after plugging it in: Click the light at the top right, then #ui[Rescan
+/ The app doesn't find the synth after plugging it in: Click P12 at the top right, then #ui[Rescan
   MIDI ports].
 
 / Connecting fails on Windows although the synth is listed: Another program is using the Prophet 12's MIDI
   port; Windows allows only one at a time. Close DAWs, editors and other MIDI software, then click #ui[Connect]
-  under the light at the top right.
+  under P12 at the top right.
 
 / A patch sounds different after auditioning: Auditioning replaced the edit buffer. Select the program on the
   synth again to reload it.

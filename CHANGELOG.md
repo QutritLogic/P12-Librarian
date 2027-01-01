@@ -14,6 +14,12 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Changed
+
+- The light at the right of the menu bar is now a small LED display that says P12. It flickers on, in
+  red, when the synth connects, and is grey while no synth is connected. Clicking it opens the MIDI
+  ports as before.
+
 ## [3.3.0] - 2027-01-01
 
 ### Added

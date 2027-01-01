@@ -9,6 +9,7 @@ mod dialogs;
 mod files;
 mod find;
 mod keyboard;
+mod led;
 mod paths;
 mod plan;
 mod play;
