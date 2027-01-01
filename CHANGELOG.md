@@ -19,6 +19,20 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A dot after the sound's name on the Controls page shows that it has changes that aren't saved, and
   "Save to slot…" is then in the accent colour.
 
+### Changed
+
+- A selected slot that hasn't been read is outlined rather than filled, as there is nothing in it to
+  rename, save or audition.
+- A Layer B with the same name as its patch is less faint in the patch lists.
+- The status bar no longer says "Connected to the Prophet 12."; the green light does.
+
+### Fixed
+
+- The list in the File pane started higher than the one in the Prophet 12 pane, against the buttons above it.
+- The right and bottom edges of the patch lists' outlines were cut off.
+- The hint in the search boxes was cut short.
+- The knobs in the Mod matrix tab weren't level with the lists beside them.
+
 ## [3.2.0] - 2026-12-31
 
 ### Added

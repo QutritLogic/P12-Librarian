@@ -960,7 +960,11 @@ fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent
                     // Source, amount and destination, in the table's order.
                     for parameter in in_panel(&prefixes) {
                         if parameter.values.is_empty() {
-                            ui.horizontal(|ui| {
+                            // As high as the knob from the start: a lower row would be
+                            // centred as such and grow down, out of line with the lists.
+                            let size = Vec2::new(122.0, 28.0 + SMALL_RING);
+                            let layout = Layout::left_to_right(Align::Center);
+                            ui.allocate_ui_with_layout(size, layout, |ui| {
                                 let text = dial(ui, controls, parameter, p, 28.0, sent);
                                 // Wide enough for a source's name, so the columns stay put.
                                 let layout = Layout::left_to_right(Align::Center);

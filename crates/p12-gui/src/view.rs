@@ -806,6 +806,8 @@ impl App {
             Pane::Synth => &mut self.synth_search,
             Pane::File => &mut self.file_search,
         };
+        // Room for the ×, which an empty box doesn't have: its hint needs it.
+        let clear_room = if text.is_empty() { 10 } else { 26 };
         // Right to left: the search box, then the star.
         let edit = egui::TextEdit::singleline(text)
             .id(id)
@@ -813,7 +815,7 @@ impl App {
             .desired_width(180.0 - 10.0 - 26.0)
             .margin(Margin {
                 left: 10,
-                right: 26,
+                right: clear_room,
                 top: 4,
                 bottom: 4,
             });
@@ -1145,6 +1147,8 @@ impl App {
                 };
                 ui.label(style::muted(summary, &p));
             });
+            // As in the other pane, so that the lists start at the same height.
+            ui.add_space(0.0);
         });
         egui::Panel::bottom("file-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
             ui.add_space(8.0);

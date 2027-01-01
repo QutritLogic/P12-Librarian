@@ -840,11 +840,10 @@ impl App {
                     app.auditioned = None;
                     app.auto_connect = true;
                     app.connected_ports = Some(names);
-                    app.info(if quiet {
-                        "The Prophet 12 is back; connected again."
-                    } else {
-                        "Connected to the Prophet 12."
-                    });
+                    // Otherwise the light in the menu bar says it.
+                    if quiet {
+                        app.info("The Prophet 12 is back; connected again.");
+                    }
                 }
                 Err(e) => {
                     app.error(e);

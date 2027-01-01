@@ -363,6 +363,9 @@ fn layer_b_same(name: &str, layer_b: &str) -> bool {
 const DOT_X: f32 = 5.5;
 const DOT_RADIUS: f32 = 3.0;
 
+/// How strongly a Layer B named as its patch is shown, of other text's.
+const SAME: f32 = 0.75;
+
 /// Column widths: star, slot, name, Layer B, compare.
 fn columns(width: f32, compare: bool) -> [f32; 5] {
     let fav = 30.0;
@@ -416,7 +419,8 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
         .inner_margin(1);
     let available = ui.available_rect_before_wrap();
     let frame_response = frame.show(ui, |ui| {
-        ui.set_min_size(available.size() - Vec2::splat(2.0));
+        // Less the outline and the margin on each side.
+        ui.set_min_size(available.size() - Vec2::splat(4.0));
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let width = ui.available_width();
         let cols = columns(width, view.show_compare);
@@ -524,7 +528,9 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
                         Sense::click()
                     },
                 );
-                let selected = state.selected.contains(&row.key);
+                // A slot not read can be gone to, but there is nothing in it to act on.
+                let marked = state.selected.contains(&row.key);
+                let selected = marked && row.id.is_some();
                 let hovered =
                     pointer.is_some_and(|pos| rect.contains(pos)) && ui.rect_contains_pointer(rect);
                 let painter = ui.painter_at(rect);
@@ -555,7 +561,7 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
                 };
                 let on_synth = view.on_synth == Some(row.key.as_str());
                 let mut filled = rect;
-                if on_synth && selected {
+                if on_synth && marked {
                     filled.min.x += 2.0 * DOT_X;
                 }
                 if selected {
@@ -757,9 +763,9 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
                 let same = layer_b_same(&row.name, &row.layer_b);
                 let colour = match (selected, same) {
                     (true, false) => p.on_accent.gamma_multiply(0.8),
-                    (true, true) => p.on_accent.gamma_multiply(0.5),
+                    (true, true) => p.on_accent.gamma_multiply(SAME),
                     (false, false) => p.muted,
-                    (false, true) => p.muted.gamma_multiply(0.45),
+                    (false, true) => p.muted.gamma_multiply(SAME),
                 };
                 painter.with_clip_rect(layer_b).text(
                     Pos2::new(x + PAD, y),
@@ -794,6 +800,11 @@ pub fn show(ui: &mut Ui, state: &mut TableState, view: TableView<'_>) -> TableOu
                         style::body(style::SMALL),
                         colour,
                     );
+                }
+
+                if marked && !selected {
+                    let stroke = Stroke::new(1.0, p.accent);
+                    painter.rect_stroke(filled, 0.0, stroke, StrokeKind::Inside);
                 }
 
                 // The keyboard cursor: a frame in the text colour.
@@ -936,6 +947,35 @@ mod tests {
             favourite: false,
             compare: None,
             duplicates: vec![],
+        }
+    }
+
+    #[test]
+    fn its_outline_fits_where_it_is_put() {
+        let palette = Palette::built_in("system", true).unwrap();
+        let query = Query::default();
+        for rows in [vec![], vec![row("U1:01", "A", true)]] {
+            let ctx = egui::Context::default();
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let space = ui.available_rect_before_wrap();
+                let view = TableView {
+                    id: "test",
+                    rows: &rows,
+                    on_synth: None,
+                    active: true,
+                    show_compare: false,
+                    query: &query,
+                    empty_text: "",
+                    dragging: None,
+                    can_drop: &|_, _| false,
+                    drop_at_end: false,
+                    palette: &palette,
+                };
+                show(ui, &mut TableState::default(), view);
+                let used = ui.min_rect();
+                assert!(space.contains_rect(used), "{used} is outside {space}");
+            });
+            output.textures_delta.clear();
         }
     }
 
