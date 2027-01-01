@@ -542,7 +542,7 @@ fn slider(
 }
 
 /// The pitch bend, which springs back to the middle, and the mod wheel, which
-/// stays. Both also follow the keyboard passed through.
+/// stays. Both also follow the synth's own and the keyboard passed through.
 fn wheels(ui: &mut Ui, app: &mut App, p: &Palette) {
     let (bent, wheel) = app.backend.wheels();
     let live = app.connected && keys_out(app);

@@ -817,6 +817,7 @@ impl Backend {
         let reports = Arc::clone(&self.reports);
         let outbox = Arc::clone(&self.outbox);
         let setup = Arc::clone(&self.setup);
+        let play = Arc::clone(&self.play);
         let ctx = self.ctx.clone();
         let listener = move |event| {
             match event {
@@ -833,6 +834,7 @@ impl Backend {
                     }
                     reports.changes.push(change);
                 }
+                FromSynth::Played(played) => lock(&play).played(played),
             }
             ctx.request_repaint();
         };
@@ -875,12 +877,12 @@ impl Backend {
         lock(&self.play).send(Source::App, message, channel);
     }
 
-    /// The notes being held, from the app or a keyboard.
+    /// The notes being held, from the app, a keyboard or the synth's own keys.
     pub fn held_notes(&self) -> BTreeSet<u8> {
         lock(&self.play).notes()
     }
 
-    /// Where the pitch bend and mod wheel are, as last moved from either.
+    /// Where the pitch bend and mod wheel are, as last moved from any of them.
     pub fn wheels(&self) -> (u16, u8) {
         lock(&self.play).wheels()
     }

@@ -5,8 +5,9 @@
 //! banks. Parameter changes (NRPN) are applied to the edit buffer and printed,
 //! and typing `lpf.frequency=80` sends one as from the synth's knobs. Type a
 //! slot such as `U2:38`, or `+` or `-`, and Enter to select a
-//! program as from the synth's panel, or `init` to load a basic patch, which the
-//! synth says nothing about. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
+//! program as from the synth's panel, `play 90 3C 64` to send any MIDI bytes as
+//! from its keys and wheels, or `init` to load a basic patch, which the synth
+//! says nothing about. Virtual ports exist on macOS (CoreMIDI) and Linux (ALSA), not on
 //! Windows.
 
 // On Windows `run` only reports that, so the simulator itself goes unused.
@@ -234,6 +235,13 @@ fn typed_knob(line: &str) -> Option<[[u8; 3]; 4]> {
         parameter.number,
         parameter.to_wire(value),
     ))
+}
+
+/// The MIDI bytes of a typed line such as `play 90 3C 64`: what the synth sends
+/// when its keys or wheels are played.
+fn typed_bytes(line: &str) -> Option<Vec<u8>> {
+    let bytes = line.trim().strip_prefix("play ")?.split_whitespace();
+    bytes.map(|b| u8::from_str_radix(b, 16).ok()).collect()
 }
 
 /// Takes in a parameter change, to the sound or to a Global setting.
@@ -484,6 +492,10 @@ fn run(cli: Cli) -> Result<()> {
                 }
                 None => println!("Not a parameter and value: {line}"),
             },
+            Event::Typed(line) if line.starts_with("play ") => match typed_bytes(&line) {
+                Some(bytes) => output.send(&bytes)?,
+                None => println!("Not MIDI bytes: {line}"),
+            },
             Event::Typed(line) if line.trim() == "init" => {
                 synth.edit_buffer = basic_program();
                 println!("Loaded a basic patch");
@@ -548,6 +560,13 @@ mod tests {
         assert_eq!(typed_knob("osc1.shape=saw"), Some(nrpn::messages(1, 3, 1)));
         assert_eq!(typed_knob("osc1.shape=nothing"), None);
         assert_eq!(typed_knob("U1:01"), None);
+    }
+
+    #[test]
+    fn typed_lines_play() {
+        assert_eq!(typed_bytes("play 90 3c 64"), Some(vec![0x90, 60, 100]));
+        assert_eq!(typed_bytes("play 90 xx"), None);
+        assert_eq!(typed_bytes("U1:01"), None);
     }
 
     #[test]

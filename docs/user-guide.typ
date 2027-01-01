@@ -485,7 +485,8 @@ the MIDI keyboard's symbol and #ui[Hold], and the same arrow brings them back.
   the cables selected on the Controls page, if there are any. Which key plays which letter, and where
   each C is, shows while the pointer is over the keys.
 - #ui[PW] bends the pitch and springs back when let go. #ui[MW] is the mod wheel, which stays where it is left.
-  Both follow a keyboard passed through.
+  Both follow the synth's own wheels and a keyboard passed through.
+- What is played on the synth's keys lights up here too, as far as the keys shown reach.
 - #ui[Hold] keeps notes sounding after their keys are let go, until it is turned off again. It carries on when
   the panel is folded or closed; closed, the button in the menu bar reads #ui[Keyboard (Hold)]. It is the app's
   own: it is separate from the synth's Hold button, and doesn't hold notes played on the synth's keys.
