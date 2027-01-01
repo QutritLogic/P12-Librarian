@@ -290,7 +290,7 @@ struct Cable {
     shared: bool,
     /// The knob is scrolled out of view.
     away: bool,
-    /// All it stands for is disabled, and so it is drawn dotted.
+    /// Nothing it stands for has any effect now, and so it is drawn dotted.
     off: bool,
 }
 
@@ -314,13 +314,13 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
         let own = paths::destinations(jack.parameter).first().copied();
         let mut on = modulation::on(controls, jack.parameter);
         // One cable for a source and knob, with a working one first, if any.
-        on.sort_by_key(|m| m.off.is_some());
+        on.sort_by_key(|m| modulation::idle(controls, m.path));
         for modulation in on {
             let Some(&from) = drawn.chips.get(&modulation.source) else {
                 continue;
             };
             let key = (modulation.source, End::Knob(jack.parameter.number));
-            let off = modulation.off.is_some();
+            let off = modulation::idle(controls, modulation.path);
             if joined(&mut cables, key, modulation.path, off) {
                 continue;
             }
@@ -356,7 +356,7 @@ fn assigned(controls: &Controls) -> Vec<Cable> {
                 continue;
             };
             let key = (assignment.source, End::Tab(section));
-            let off = modulation::disabled(controls, assignment.path).is_some();
+            let off = modulation::idle(controls, assignment.path);
             if !joined(&mut cables, key, assignment.path, off) {
                 cables.push(Cable {
                     key,
@@ -620,11 +620,13 @@ fn hint(controls: &Controls, cables: &[&Cable]) -> Option<&'static str> {
     if cables.is_empty() {
         return None;
     }
-    Some(if modulation::all_off(controls, &stood_for(cables)) {
-        "D enables, Del removes."
-    } else {
-        "D disables, Del removes."
-    })
+    Some(
+        match modulation::would_enable(controls, &stood_for(cables)) {
+            Some(true) => "D enables, Del removes.",
+            Some(false) => "D disables, Del removes.",
+            None => "Del removes.",
+        },
+    )
 }
 
 /// Delete or Backspace ends the modulations that the cables clicked on stand
@@ -1546,6 +1548,40 @@ mod tests {
         frame(&ctx, &mut controls, typed(Key::Z, Modifiers::COMMAND));
         assert!(controls.swings.contains_key(&tab));
         assert_eq!(controls.pinned, []);
+    }
+
+    #[test]
+    fn a_cable_at_no_amount_is_dotted_unless_something_moves_that() {
+        let (ctx, mut controls) = patched(&["delay1.pan", "delay2.pan"], Section::Lfos);
+        let tab = (paths::source("DC"), End::Tab(Section::Delay));
+        let [first, second] = [0, 1].map(|i| paths::paths()[i].amount);
+        let dotted = |controls: &Controls| {
+            let cables = assigned(controls);
+            let cable = cables.iter().find(|c| c.key == tab);
+            cable.expect("the cable to the tab").off
+        };
+        // Solid while anything it stands for has an effect.
+        controls.values.insert(first.number, 0);
+        assert!(!dotted(&controls));
+        controls.values.insert(second.number, 0);
+        assert!(dotted(&controls));
+
+        // There is nothing for D to take or to give back.
+        controls.pinned = vec![tab];
+        frame(&ctx, &mut controls, Vec::new());
+        assert_eq!(controls.hint, Some("Del removes."));
+        let sent = frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
+        assert_eq!((sent.len(), controls.disabled()), (0, 0));
+
+        // Another slot moving its amount, for as long as that one works.
+        let paths::End::Chosen(destination) = paths::paths()[1].destination else {
+            panic!("a matrix slot's destination is chosen");
+        };
+        let amount = paths::destinations(first)[0];
+        controls.values.insert(destination.number, amount);
+        assert!(dotted(&controls));
+        controls.values.insert(second.number, 40);
+        assert!(!dotted(&controls));
     }
 
     #[test]

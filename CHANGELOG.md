@@ -29,6 +29,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - A selected slot that hasn't been read is outlined rather than filled, as there is nothing in it to
   rename, save or audition.
 - A Layer B with the same name as its patch is less faint in the patch lists.
+- A cable is dotted whenever it has no effect: also when its amount is 0, and not only when it was
+  disabled in the app.
 - The status bar no longer says "Connected to the Prophet 12."; the green light does.
 
 ### Fixed

@@ -143,25 +143,47 @@ pub fn toggle(controls: &mut Controls, index: usize, sent: &mut Vec<Sent>) {
     }
 }
 
+/// Whether a modulation's amount is other than none.
+fn works(controls: &Controls, index: usize) -> bool {
+    value_of(controls, modulation::paths()[index].amount).is_some_and(|a| a != 0)
+}
+
+/// Whether a modulation does nothing now: it is disabled, or its amount is none
+/// and nothing else moves that.
+pub fn idle(controls: &Controls, index: usize) -> bool {
+    let amount = modulation::paths()[index].amount;
+    if disabled(controls, index).is_some() {
+        return true;
+    }
+    if value_of(controls, amount) != Some(0) {
+        return false;
+    }
+    let destinations = modulation::destinations(amount);
+    let moves = |(other, path): (usize, &Path)| {
+        works(controls, other)
+            && end(controls, path.source).is_some_and(|s| s != 0)
+            && end(controls, path.destination).is_some_and(|d| destinations.contains(&d))
+    };
+    !modulation::paths().iter().enumerate().any(moves)
+}
+
 /// Those of `paths` that `toggle_all` is to toggle, and whether that enables
 /// them: the ones with an amount, or with none of those, the disabled ones.
 fn to_toggle(controls: &Controls, paths: &[usize]) -> (Vec<usize>, bool) {
-    let works = |&index: &usize| {
-        value_of(controls, modulation::paths()[index].amount).is_some_and(|a| a != 0)
-    };
-    let working: Vec<usize> = paths.iter().copied().filter(works).collect();
+    let on = |index: &usize| works(controls, *index);
+    let working: Vec<usize> = paths.iter().copied().filter(on).collect();
     if !working.is_empty() {
         return (working, false);
     }
     let off = |index: &usize| disabled(controls, *index).is_some();
-    let off: Vec<usize> = paths.iter().copied().filter(off).collect();
-    let enables = !off.is_empty();
-    (off, enables)
+    (paths.iter().copied().filter(off).collect(), true)
 }
 
-/// Whether `toggle_all` would enable these modulations.
-pub fn all_off(controls: &Controls, paths: &[usize]) -> bool {
-    to_toggle(controls, paths).1
+/// Whether `toggle_all` would enable these modulations rather than disable
+/// them. None if it would do nothing, as with no amount to take or give back.
+pub fn would_enable(controls: &Controls, paths: &[usize]) -> Option<bool> {
+    let (toggled, enables) = to_toggle(controls, paths);
+    (!toggled.is_empty()).then_some(enables)
 }
 
 /// Disables several modulations, or enables them if none of them is working.
