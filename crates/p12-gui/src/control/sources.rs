@@ -155,8 +155,9 @@ pub fn bar(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) {
                     .color(if controls.cables { p.on_accent } else { p.text });
                 let tip =
                     "Show every cable, faintly. What you point at or click always shows its own.\n\
-                     Click a cable to select it, or Ctrl-click to select several. Double-click one \
-                     to go to the knobs it ends at.";
+                     Click a cable to select it, or Ctrl-click to select several. Left and Right \
+                     select the next one; with Shift, they add it. Double-click one to go to the \
+                     knobs it ends at.";
                 let switch = ui
                     .add(style::toggle(text, controls.cables, p))
                     .on_hover_text(tip);
@@ -624,6 +625,46 @@ fn hint(controls: &Controls, cables: &[&Cable]) -> Option<&'static str> {
     )
 }
 
+/// Selects the next cable to the left or right of those selected, or `add`s it
+/// to them. The order is that of the cables' middles, as seen on the page.
+fn step_sideways(controls: &mut Controls, curves: &[(Cable, [Pos2; 4])], right: bool, add: bool) {
+    let mut cables: Vec<&Cable> = curves.iter().map(|(cable, _)| cable).collect();
+    // Between the ends, as the middle itself swings. Those one above the other
+    // go from the top down.
+    let middle = |cable: &Cable| (cable.from.x + cable.to.x) / 2.0;
+    cables.sort_by(|a, b| {
+        let across = middle(a).total_cmp(&middle(b));
+        across
+            .then(a.to.y.total_cmp(&b.to.y))
+            .then(a.from.y.total_cmp(&b.from.y))
+    });
+    let selected = |cable: &&Cable| controls.pinned.contains(&cable.key);
+    let (edge, next) = if right {
+        let edge = cables.iter().rposition(selected);
+        (edge, edge.map(|i| i + 1))
+    } else {
+        let edge = cables.iter().position(selected);
+        (edge, edge.and_then(|i| i.checked_sub(1)))
+    };
+    let Some(edge) = edge else {
+        return;
+    };
+    let next = next.and_then(|i| cables.get(i)).copied();
+    // At the end of the row, one is left of several.
+    let cable = next.unwrap_or(cables[edge]);
+    controls.focus = None;
+    if !add {
+        controls.pinned.clear();
+    }
+    if !controls.pinned.contains(&cable.key) {
+        controls.pinned.push(cable.key);
+    }
+    if let End::Knob(number) = cable.key.1 {
+        choose(controls, number, cable.paths[0]);
+    }
+}
+
+/// Left and Right select the next cable, and with Shift add it to those selected.
 /// Delete or Backspace ends the modulations that the cables clicked on stand
 /// for, on this tab or another, and D disables or enables them.
 fn cable_keys(
@@ -638,6 +679,21 @@ fn cable_keys(
         .ctx()
         .memory(|m| m.focused().is_some() || m.top_modal_layer().is_some());
     if cables.is_empty() || elsewhere {
+        return;
+    }
+    let sideways = ui.input_mut(|i| {
+        // With Shift first: the plain key also matches it.
+        [(Modifiers::SHIFT, true), (Modifiers::NONE, false)]
+            .into_iter()
+            .flat_map(|(held, add)| {
+                [(Key::ArrowLeft, false), (Key::ArrowRight, true)]
+                    .map(|(key, right)| (held, key, right, add))
+            })
+            .find(|&(held, key, ..)| i.consume_key(held, key))
+    });
+    if let Some((_, _, right, add)) = sideways {
+        step_sideways(controls, curves, right, add);
+        ui.ctx().request_repaint();
         return;
     }
     let (delete, disable) = ui.input_mut(|i| {
@@ -1524,6 +1580,54 @@ mod tests {
         }
         click(&ctx, &mut controls, beside, none, 1);
         assert_eq!(controls.pinned, []);
+    }
+
+    #[test]
+    fn the_arrow_keys_select_the_next_cable_and_shift_adds_it() {
+        let knobs = ["lfo2.amount", "delay1.pan", "lfo1.amount", "lfo1.frequency"];
+        let (ctx, mut controls) = patched(&knobs, Section::Lfos);
+        let dc = paths::source("DC");
+        let key = |name: &str| (dc, End::Knob(param::find(name).unwrap().number));
+        // As on the page, whatever the order of their slots.
+        let (frequency, amount) = (key("lfo1.frequency"), key("lfo1.amount"));
+        let (below, tab) = (key("lfo2.amount"), (dc, End::Tab(Section::Delay)));
+        let (left, right) = (Key::ArrowLeft, Key::ArrowRight);
+        let (none, shift) = (Modifiers::NONE, Modifiers::SHIFT);
+        let history = controls.can_undo();
+
+        // Nothing to start from.
+        frame(&ctx, &mut controls, typed(right, none));
+        assert_eq!(controls.pinned, []);
+
+        controls.pinned = vec![frequency];
+        for (key, held, selected) in [
+            (right, none, vec![amount]),
+            (right, none, vec![below]),
+            (right, none, vec![tab]),
+            // The last one stays.
+            (right, none, vec![tab]),
+            (left, shift, vec![tab, below]),
+            (left, shift, vec![tab, below, amount]),
+            (right, shift, vec![tab, below, amount]),
+            // From the outermost of several.
+            (left, none, vec![frequency]),
+            (left, none, vec![frequency]),
+            (right, shift, vec![frequency, amount]),
+            (left, none, vec![frequency]),
+        ] {
+            frame(&ctx, &mut controls, typed(key, held));
+            assert_eq!(controls.pinned, selected);
+        }
+        assert!(controls.hint.is_some());
+        assert_eq!(controls.can_undo(), history);
+
+        // While a value is typed, the keys are its field's.
+        let typing = param::find("lfo1.slew").unwrap().number;
+        controls.typing = Some((typing, String::new()));
+        frame(&ctx, &mut controls, Vec::new());
+        frame(&ctx, &mut controls, Vec::new());
+        frame(&ctx, &mut controls, typed(right, none));
+        assert_eq!(controls.pinned, [frequency]);
     }
 
     #[test]

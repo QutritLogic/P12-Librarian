@@ -412,7 +412,8 @@ Double-click a cable that goes to a tab to open that tab, with its cables to the
 to a tab can stand for several modulations.
 
 Click a cable to select it: it stays lit, and the ring of its knob sets it. #key("Ctrl")-click or
-#key("Shift")-click selects more, or lets go of one. #key("Delete") or #key("Backspace") removes the modulations
+#key("Shift")-click selects more, or lets go of one. #key("←") and #key("→") select the next cable to that side,
+and with #key("Shift") add it to those selected. #key("Delete") or #key("Backspace") removes the modulations
 selected, all that a cable to a tab stands for, and #key("D") disables them or enables them again. #ui[Undo] takes
 it back and selects the cables again.
 
@@ -1015,6 +1016,7 @@ If the settings or tags file can't be read when the app starts, it is kept as `s
   table.header([*Keys*], [*Action*]),
   [#key("Ctrl", "1") #key("Ctrl", "2")], [The patch lists, or the Controls page],
   [#key("Ctrl", "Shift", "Z")], [Controls page: redo],
+  [#key("←") #key("→")], [Controls page: select the next cable; with #key("Shift"), add it],
   [#key("Ctrl", "N")], [New, empty list in the File pane],
   [#key("Ctrl", "O")], [Open a `.syx` file],
   [#key("Ctrl", "S")], [Save the File pane's list],

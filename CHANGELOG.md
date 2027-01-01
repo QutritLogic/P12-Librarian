@@ -22,6 +22,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   selected.
 - Ctrl-click or Shift-click selects several cables, to disable or remove them together, as one step
   to undo. Cables that Undo brings back are selected again.
+- The left and right arrow keys select the next cable to that side of the one selected. With Shift,
+  they add it to those selected.
 - D and Delete also work on a cable to another tab, for everything that it stands for.
 
 ### Changed
