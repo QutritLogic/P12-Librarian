@@ -840,11 +840,10 @@ impl App {
                     app.auditioned = None;
                     app.auto_connect = true;
                     app.connected_ports = Some(names);
-                    app.info(if quiet {
-                        "The Prophet 12 is back; connected again."
-                    } else {
-                        "Connected to the Prophet 12."
-                    });
+                    // Otherwise the light in the menu bar says it.
+                    if quiet {
+                        app.info("The Prophet 12 is back; connected again.");
+                    }
                 }
                 Err(e) => {
                     app.error(e);
@@ -2714,6 +2713,7 @@ impl App {
             M::RestorePoints => self.dialog = Some(Dialog::restore()),
             M::UserGuide => self.open_user_guide(),
             M::Zen => self.set_zen(self.zen.is_none()),
+            M::ReadAgain => self.read_again(),
             M::ZoomIn => self.zoom(1),
             M::ZoomOut => self.zoom(-1),
             M::ZoomReset => self.zoom(0),

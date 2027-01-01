@@ -14,6 +14,50 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+## [3.3.0] - 2027-01-01
+
+### Added
+
+- A dot after the sound's name on the Controls page shows that it has changes that aren't saved, and
+  "Save to slot…" is then in the accent colour.
+- Double-click a cable that goes to another tab to open that tab, with its cables to the knobs there
+  selected.
+- Ctrl-click or Shift-click selects several cables, to disable or remove them together, as one step
+  to undo. Cables that Undo brings back are selected again.
+- The left and right arrow keys select the next cable to that side of the one selected. With Shift,
+  they add it to those selected.
+- D and Delete also work on a cable to another tab, for everything that it stands for.
+
+### Changed
+
+- A selected slot that hasn't been read is outlined rather than filled, as there is nothing in it to
+  rename, save or audition.
+- A Layer B with the same name as its patch is less faint in the patch lists.
+- The panels on the Controls page stand side by side where they fit, and take less height, so that
+  there is less to scroll. Switches and lists stand two in a column, and the mod matrix is in two
+  halves. In a window of 1280 × 820, all four oscillators, envelopes, LFOs or delays show at once.
+- The top of the Controls page takes two rows instead of three. The layers' names are on the buttons
+  that choose the layer, and "Read again" is in the View menu, with the key F5.
+- Help, menus and lists that open are darker than the panels behind them and have a clearer edge.
+- The Controls page has a softer look: shaded panels without outlines, titles in the accent colour,
+  knobs with caps, and lists and switches as flat fields with a line below. It uses the theme's
+  colours.
+- A cable is dotted whenever it has no effect: also when its amount is 0, and not only when it was
+  disabled in the app.
+- The status bar no longer says "Connected to the Prophet 12."; the green light does.
+
+### Fixed
+
+- The list in the File pane started higher than the one in the Prophet 12 pane, against the buttons above it.
+- The right and bottom edges of the patch lists' outlines were cut off.
+- The hint in the search boxes was cut short.
+- The knobs in the Mod matrix tab weren't level with the lists beside them.
+- A click could select a cable that wasn't shown.
+- Selecting a cable could add a row to the bar of sources, which moved the cables. What the keys do
+  is now shown above the bar.
+- The bar of sources lost its right edge in a narrow window.
+- D and Delete took only one modulation at a time where a source modulates the same knob twice.
+
 ## [3.2.0] - 2026-12-31
 
 ### Added
@@ -502,7 +546,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.3.0...HEAD
+[3.3.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.2...v3.0.0

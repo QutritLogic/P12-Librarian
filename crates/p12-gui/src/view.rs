@@ -236,6 +236,11 @@ impl App {
                 ui.menu_button("View", |ui| {
                     ui.set_min_width(220.0);
                     item(ui, "Zen mode", "F11", MenuItem::Zen, &mut chosen);
+                    let button = egui::Button::new("Read again").shortcut_text("F5");
+                    let tip = "Read the sound and the Global settings from the synth again now";
+                    if style::add_button(ui, self.connected, button, tip).clicked() {
+                        chosen = Some(MenuItem::ReadAgain);
+                    }
                     ui.separator();
                     item(ui, "Zoom in", "Ctrl +", MenuItem::ZoomIn, &mut chosen);
                     item(ui, "Zoom out", "Ctrl −", MenuItem::ZoomOut, &mut chosen);
@@ -511,8 +516,9 @@ impl App {
         self.page = page;
     }
 
-    /// The sound on the Controls page: its slot, names, how the layers are
-    /// played and the tags of what is stored there.
+    /// The sound on the Controls page: its slot, name, how the layers are
+    /// played and the tags of what is stored there. On one row, cut short if
+    /// need be.
     fn patch_info(&mut self, ui: &mut Ui) {
         let p = self.palette;
         let Some(name) = &self.controls.name else {
@@ -524,7 +530,8 @@ impl App {
         let mut show = false;
         let mut initialize = false;
         let can_initialize = self.connected && self.busy.is_none();
-        ui.horizontal_wrapped(|ui| {
+        ui.scope(|ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             // First in the row, so they stay put as the names change.
             ui.spacing_mut().item_spacing.x = 4.0;
             for (arrow, by) in [("◀", -1), ("▶", 1)] {
@@ -566,6 +573,20 @@ impl App {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text("Show the patch lists. Right-click to start a new sound.");
             show = title.clicked();
+            // Always the same room, so that what is after it stays put.
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let (mark, response) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+            if self.controls.unsaved() {
+                ui.painter().circle_filled(mark.center(), 4.0, p.accent);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Label, true, "Unsaved changes")
+                });
+                response.on_hover_text(
+                    "Not saved: this sound is only in the synth's edit buffer. Save to slot… stores it.",
+                );
+            }
+            ui.add_space(4.0);
+            ui.spacing_mut().item_spacing.x = 16.0;
             title.context_menu(|ui| {
                 if style::add_button(
                     ui,
@@ -583,10 +604,6 @@ impl App {
                     ui.close();
                 }
             });
-            ui.label(style::muted(
-                format!("Layer B: {}", self.controls.name_b),
-                &p,
-            ));
             if let Some(mode) = self.controls.split_mode() {
                 ui.label(RichText::new(mode).color(p.accent));
             }
@@ -619,6 +636,70 @@ impl App {
         }
     }
 
+    /// The sound at the left, and at the right what is done with it.
+    fn sound_row(&mut self, ui: &mut Ui) {
+        const HEIGHT: f32 = 28.0;
+        let size = Vec2::new(ui.available_width(), HEIGHT);
+        let (row, _) = ui.allocate_exact_size(size, Sense::hover());
+        // First, as the sound has what room these leave.
+        let mut right = ui.new_child(
+            UiBuilder::new()
+                .max_rect(row)
+                .layout(Layout::right_to_left(Align::Center)),
+        );
+        self.sound_buttons(&mut right);
+        let left = row.with_max_x(right.min_rect().left() - 16.0);
+        let mut left = ui.new_child(
+            UiBuilder::new()
+                .max_rect(left)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        self.patch_info(&mut left);
+    }
+
+    /// Saves and undoes, from the right; in zen mode, after the connection light
+    /// and the way out.
+    fn sound_buttons(&mut self, ui: &mut Ui) {
+        let p = self.palette;
+        if self.zen.is_some() {
+            if ui
+                .button("×")
+                .on_hover_text("Leave zen mode (F11)")
+                .clicked()
+            {
+                self.set_zen(false);
+            }
+            ui.scope(|ui| self.connection_status(ui));
+        }
+        let ready = self.connected && !self.controls.is_stale();
+        for (text, redo, tip) in [
+            ("Redo", true, "Do it again (Ctrl+Shift+Z)"),
+            (
+                "Undo",
+                false,
+                "Take back the last change on this page (Ctrl+Z)",
+            ),
+        ] {
+            let can = if redo {
+                self.controls.can_redo()
+            } else {
+                self.controls.can_undo()
+            };
+            if style::add_button(ui, ready && can, egui::Button::new(text), tip).clicked() {
+                self.controls.ask_step(redo);
+            }
+        }
+        if self.controls.section != control::Section::Global {
+            let ready = self.connected && self.busy.is_none() && self.controls.name.is_some();
+            let tip = "Store the sound being edited in a User slot, after a backup. Until \
+                       then, changes here are only in the synth's edit buffer.";
+            let save = style::button("Save to slot…", ready && self.controls.unsaved(), &p);
+            if style::add_button(ui, ready, save, tip).clicked() {
+                self.start_save_sound(None);
+            }
+        }
+    }
+
     /// The synth's parameters, with what keeps them from working said above.
     fn controls_page(&mut self, ui: &mut Ui) {
         let p = self.palette;
@@ -641,56 +722,10 @@ impl App {
         } else {
             None
         };
-        self.patch_info(ui);
+        self.sound_row(ui);
         if let Some((text, colour)) = note {
             ui.label(RichText::new(text).color(colour));
         }
-        ui.horizontal(|ui| {
-            let tip = "Read the sound and the Global settings from the synth again now";
-            let button = egui::Button::new("Read again");
-            if style::add_button(ui, self.connected, button, tip).clicked() {
-                self.read_again();
-            }
-            if self.controls.section != control::Section::Global {
-                let ready = self.connected && self.busy.is_none() && self.controls.name.is_some();
-                let tip = "Store the sound being edited in a User slot, after a backup. Until \
-                           then, changes here are only in the synth's edit buffer.";
-                let button = egui::Button::new("Save to slot…");
-                if style::add_button(ui, ready, button, tip).clicked() {
-                    self.start_save_sound(None);
-                }
-            }
-            let ready = self.connected && !self.controls.is_stale();
-            for (text, redo, tip) in [
-                (
-                    "Undo",
-                    false,
-                    "Take back the last change on this page (Ctrl+Z)",
-                ),
-                ("Redo", true, "Do it again (Ctrl+Shift+Z)"),
-            ] {
-                let can = if redo {
-                    self.controls.can_redo()
-                } else {
-                    self.controls.can_undo()
-                };
-                if style::add_button(ui, ready && can, egui::Button::new(text), tip).clicked() {
-                    self.controls.ask_step(redo);
-                }
-            }
-            if self.zen.is_some() {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .button("×")
-                        .on_hover_text("Leave zen mode (F11)")
-                        .clicked()
-                    {
-                        self.set_zen(false);
-                    }
-                    self.connection_status(ui);
-                });
-            }
-        });
         let ready = self.connected && setup.receives_nrpn;
         self.controls.cables = self.settings.cables;
         for sent in control::show(ui, &mut self.controls, &p, ready) {
@@ -792,6 +827,8 @@ impl App {
             Pane::Synth => &mut self.synth_search,
             Pane::File => &mut self.file_search,
         };
+        // Room for the ×, which an empty box doesn't have: its hint needs it.
+        let clear_room = if text.is_empty() { 10 } else { 26 };
         // Right to left: the search box, then the star.
         let edit = egui::TextEdit::singleline(text)
             .id(id)
@@ -799,7 +836,7 @@ impl App {
             .desired_width(180.0 - 10.0 - 26.0)
             .margin(Margin {
                 left: 10,
-                right: 26,
+                right: clear_room,
                 top: 4,
                 bottom: 4,
             });
@@ -1131,6 +1168,8 @@ impl App {
                 };
                 ui.label(style::muted(summary, &p));
             });
+            // As in the other pane, so that the lists start at the same height.
+            ui.add_space(0.0);
         });
         egui::Panel::bottom("file-foot").frame(egui::Frame::NONE).show_separator_line(false).show(ui, |ui| {
             ui.add_space(8.0);
@@ -1492,69 +1531,63 @@ impl App {
             .fixed_pos(pos)
             .constrain(true)
             .show(ctx, |ui| {
-                egui::Frame::new()
-                    .fill(p.surface)
-                    .stroke(Stroke::new(1.0, p.border))
-                    .corner_radius(6)
-                    .inner_margin(4)
-                    .shadow(ctx.global_style().visuals.popup_shadow)
-                    .show(ui, |ui| {
-                        ui.set_width(MENU_WIDTH);
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        for item in items {
-                            let Some((label, shortcut, enabled, tip, act)) = item else {
-                                ui.add_space(4.0);
-                                let (rect, _) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), 1.0),
-                                    Sense::hover(),
-                                );
-                                ui.painter().rect_filled(
-                                    rect.shrink2(Vec2::new(6.0, 0.0)),
-                                    0.0,
-                                    p.border,
-                                );
-                                ui.add_space(4.0);
-                                continue;
-                            };
-                            let (rect, response) =
-                                ui.allocate_exact_size(Vec2::new(MENU_WIDTH, 26.0), Sense::click());
-                            let hovered = response.hovered() && enabled;
-                            if hovered {
-                                ui.painter().rect_filled(rect, 4.0, p.accent);
-                            }
-                            let colour = if hovered {
-                                p.on_accent
-                            } else if enabled {
-                                p.text
-                            } else {
-                                p.text.gamma_multiply(0.5)
-                            };
-                            ui.painter().text(
-                                rect.left_center() + Vec2::new(10.0, 0.0),
-                                Align2::LEFT_CENTER,
-                                &label,
-                                style::body(style::TABLE),
-                                colour,
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_width(MENU_WIDTH);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for item in items {
+                        let Some((label, shortcut, enabled, tip, act)) = item else {
+                            ui.add_space(4.0);
+                            let (rect, _) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), 1.0),
+                                Sense::hover(),
                             );
-                            if !shortcut.is_empty() {
-                                ui.painter().text(
-                                    rect.right_center() - Vec2::new(10.0, 0.0),
-                                    Align2::RIGHT_CENTER,
-                                    shortcut,
-                                    style::mono(style::TINY),
-                                    colour.gamma_multiply(0.7),
-                                );
-                            }
-                            let response = if tip.is_empty() {
-                                response
-                            } else {
-                                response.on_hover_text(&tip)
-                            };
-                            if response.clicked() && enabled {
-                                chosen = Some(act);
-                            }
+                            ui.painter().rect_filled(
+                                rect.shrink2(Vec2::new(6.0, 0.0)),
+                                0.0,
+                                p.border,
+                            );
+                            ui.add_space(4.0);
+                            continue;
+                        };
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::new(MENU_WIDTH, 26.0), Sense::click());
+                        let hovered = response.hovered() && enabled;
+                        if hovered {
+                            ui.painter().rect_filled(rect, 4.0, p.accent);
                         }
-                    });
+                        let colour = if hovered {
+                            p.on_accent
+                        } else if enabled {
+                            p.text
+                        } else {
+                            p.text.gamma_multiply(0.5)
+                        };
+                        ui.painter().text(
+                            rect.left_center() + Vec2::new(10.0, 0.0),
+                            Align2::LEFT_CENTER,
+                            &label,
+                            style::body(style::TABLE),
+                            colour,
+                        );
+                        if !shortcut.is_empty() {
+                            ui.painter().text(
+                                rect.right_center() - Vec2::new(10.0, 0.0),
+                                Align2::RIGHT_CENTER,
+                                shortcut,
+                                style::mono(style::TINY),
+                                colour.gamma_multiply(0.7),
+                            );
+                        }
+                        let response = if tip.is_empty() {
+                            response
+                        } else {
+                            response.on_hover_text(&tip)
+                        };
+                        if response.clicked() && enabled {
+                            chosen = Some(act);
+                        }
+                    }
+                });
             });
         let clicked_outside = ctx.input(|i| i.pointer.any_pressed())
             && !ctx
@@ -1679,6 +1712,7 @@ impl App {
                 MenuItem::Appearance,
             ),
             (Key::F11, Modifiers::NONE, MenuItem::Zen),
+            (Key::F5, Modifiers::NONE, MenuItem::ReadAgain),
             (Key::F1, Modifiers::NONE, MenuItem::UserGuide),
         ];
         for (key, mods, item) in shortcuts {

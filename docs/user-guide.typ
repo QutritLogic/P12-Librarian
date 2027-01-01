@@ -2,7 +2,7 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // docs/user-guide.pdf, which the app opens on F1.
 
-#let version = "3.2.0"
+#let version = "3.3.0"
 // Nord (nordtheme.com), as the icon and the QutritLogic mark use it on light backgrounds, and as
 // Qommander's guide does: Polar Night for text, Snow Storm for fills and rules, Frost #5E81AC for
 // accents (the mark's lit top run), and Aurora for the callouts' stripes. Frost's lighter blues
@@ -137,7 +137,7 @@
     #image("../assets/brand/lockup-on-light.svg", width: 4.2cm)
     #v(0.5cm)
     #text(9.5pt, fill: muted)[
-      Version #version · December 2026 \
+      Version #version · January 2027 \
       Tested with Prophet 12 Keyboard, OS 1.4.2.3
     ]
   ]
@@ -304,9 +304,9 @@ Layer B.
 
 #shot("controls.png", [The Oscillators tab. The bar along the bottom holds the modulation sources.])
 
-The top of the page says which sound this is: the slot selected on the synth, the names of Layer A and Layer B,
-and whether the layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of
-that name that has them.
+The top of the page says which sound this is: the slot selected on the synth, the sound's name, and whether the
+layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name that has
+them. The buttons #ui[A] and #ui[B] below, with the names of the two layers, choose which layer the tabs show.
 
 == Choosing a sound
 
@@ -332,7 +332,7 @@ Selecting another program starts afresh. They don't undo a sound saved to a slot
 
 The page shows the values read from the synth when it is opened and when a program is selected. The synth doesn't
 report every change, such as loading a basic patch or one made in its menus, so the page also reads the sound
-every two seconds; #ui[Read again] reads it at once, with the Global settings.
+every two seconds; #ui[View → Read again] (#key("F5")) reads it at once, with the Global settings.
 
 When another sound is selected, the knobs move to its values. To have them jump instead, turn off
 #ui[Move the knobs smoothly to a new sound's values] in #ui[File → Preferences…].
@@ -350,6 +350,9 @@ writes, the slot's contents are backed up first, the sound is read back and chec
 slot. #ui[Write] on the synth keeps the sound too.
 
 == Unsaved changes <unsaved>
+
+While the sound has changes that aren't saved, there is a dot after its name and #ui[Save to slot…] is in the
+accent colour.
 
 Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶], #ui[Select on synth], #ui[Initialize], by
 auditioning or by picking a patch in the list (@follow), it asks.
@@ -405,12 +408,19 @@ others, faintly (#ui[Cable thickness] in #ui[File → Preferences…] makes them
 through a shared destination. Cables pass behind an LFO's or envelope's settings above the bar. On the
 #ui[Mod matrix] and #ui[Arp pattern] tabs, which have no knobs for them, they go to the tabs.
 
-Click a cable to keep it lit and have the ring of its knob set it. Then press #key("Delete") or
-#key("Backspace") to remove that modulation, or #key("D") to disable it and again to enable it. A disabled
-modulation has its amount at none until it is enabled, which gives the amount back; its cable is dotted. It can
-also be done from the knob's right-click menu. The synth itself only has the amount at none, so a sound saved to
-a slot keeps it that way, and the amount to give back is forgotten when another program is selected or the app
-is closed.
+Double-click a cable that goes to a tab to open that tab, with its cables to the knobs there selected: one cable
+to a tab can stand for several modulations.
+
+Click a cable to select it: it stays lit, and the ring of its knob sets it. #key("Ctrl")-click or
+#key("Shift")-click selects more, or lets go of one. #key("←") and #key("→") select the next cable to that side,
+and with #key("Shift") add it to those selected. #key("Delete") or #key("Backspace") removes the modulations
+selected, all that a cable to a tab stands for, and #key("D") disables them or enables them again. #ui[Undo] takes
+it back and selects the cables again.
+
+A disabled modulation has its amount at 0 until it is enabled, which gives the amount back. It can also be done
+from the knob's right-click menu. A cable without effect is dotted, also one whose amount was 0 already, which
+#key("D") leaves as it is. A sound saved to a slot keeps the 0, and the amount to give back is forgotten when
+another program is selected or the app is closed.
 
 == Envelopes and LFOs
 
@@ -611,6 +621,7 @@ started; a change made while the app was closed gives an untagged patch.
 
 While connected, the *Prophet 12* pane follows the program selected on the synth: with #key("Pgm Up") and
 #key("Pgm Down"), a bank button or the number keys, the app opens that bank and selects the slot, read or not.
+A selected slot that hasn't been read is only outlined.
 A small dot at the left of the slot shows which program the synth is on, also when you select other patches in
 the list.
 While a search is on, the list stays as it is, and the slot is selected if it is among the results.
@@ -1005,6 +1016,7 @@ If the settings or tags file can't be read when the app starts, it is kept as `s
   table.header([*Keys*], [*Action*]),
   [#key("Ctrl", "1") #key("Ctrl", "2")], [The patch lists, or the Controls page],
   [#key("Ctrl", "Shift", "Z")], [Controls page: redo],
+  [#key("←") #key("→")], [Controls page: select the next cable; with #key("Shift"), add it],
   [#key("Ctrl", "N")], [New, empty list in the File pane],
   [#key("Ctrl", "O")], [Open a `.syx` file],
   [#key("Ctrl", "S")], [Save the File pane's list],
@@ -1031,6 +1043,7 @@ If the settings or tags file can't be read when the app starts, it is kept as `s
   [#key("Ctrl", ",")], [Preferences (audition, controls, appearance, help)],
   [#key("Ctrl", "Shift", "A")], [Preferences at Appearance (theme and font)],
   [#key("Ctrl", "K")], [Show or hide the keyboard panel],
+  [#key("F5")], [Read the sound and the Global settings from the synth again],
   [#key("F11")], [Zen mode on or off],
   [#key("F1")], [Open this guide],
   [#key("Ctrl", "+") #key("Ctrl", "−") #key("Ctrl", "0")], [Zoom in, out, actual size],

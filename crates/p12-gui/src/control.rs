@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Color32, Id, Key, Layout, Modifiers, PointerButton, Popup, PopupCloseBehavior,
-    Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2, epaint::CircleShape,
+    Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2,
 };
 use p12_core::param::{self, Layer, Parameter};
 use p12_core::{Program, arp, global, nrpn};
@@ -47,6 +47,18 @@ const SMALL_RING: f32 = 16.0;
 const BAND: f32 = 5.0;
 const CELL: Vec2 = Vec2::new(82.0, 98.0);
 const LIST_CELL: Vec2 = Vec2::new(170.0, 98.0);
+/// Between two of them, and between two panels.
+const CELL_GAP: f32 = 4.0;
+const PANEL_GAP: f32 = 8.0;
+/// From a panel's edge to what is in it.
+const PANEL_MARGIN: f32 = 11.0;
+/// The width of a title at the left of its panel: "Amplifier envelope" takes
+/// two lines.
+const SIDE_TITLE: f32 = 102.0;
+/// The width of a layer's button: for a name of 19 or 20 characters.
+const LAYER_BUTTON: f32 = 160.0;
+/// What the mod matrix needs for a slot's row, with the panel's edges.
+const MATRIX_WIDTH: f32 = 590.0;
 /// The most either way an amount can be.
 const FULL_AMOUNT: f32 = 127.0;
 
@@ -72,6 +84,15 @@ pub enum Section {
 }
 
 impl Section {
+    /// Whether the tab has four panels alike, and then perhaps others. Those
+    /// have their titles at the left, and stay in step when side by side.
+    fn has_four(self) -> bool {
+        matches!(
+            self,
+            Self::Oscillators | Self::Envelopes | Self::Lfos | Self::Delay
+        )
+    }
+
     const ALL: [Self; 9] = [
         Self::Oscillators,
         Self::Filter,
@@ -159,6 +180,134 @@ fn in_panel(prefixes: &[String]) -> impl Iterator<Item = &'static Parameter> {
         .filter(|p| prefixes.iter().any(|prefix| p.name.starts_with(prefix)))
 }
 
+/// A parameter shown as a knob, rather than a switch or a list.
+fn is_knob(parameter: &Parameter) -> bool {
+    parameter.values.is_empty()
+}
+
+fn cell_size(parameter: &Parameter) -> Vec2 {
+    if is_knob(parameter) || parameter.values == ["off", "on"] {
+        CELL
+    } else {
+        LIST_CELL
+    }
+}
+
+/// A knob, or one or two switches or lists, one above the other.
+struct Column {
+    parameters: Vec<&'static Parameter>,
+    width: f32,
+}
+
+impl Column {
+    /// A switch or list with nothing above or below it.
+    fn has_room(&self) -> bool {
+        matches!(self.parameters[..], [only] if !is_knob(only))
+    }
+
+    fn add(&mut self, parameter: &'static Parameter) {
+        self.parameters.push(parameter);
+        self.width = self.width.max(cell_size(parameter).x);
+    }
+}
+
+/// The parameters of a panel in columns, in table order: a knob has one to
+/// itself, and two switches or lists next to each other share one. A last one
+/// without another next to it goes under one that is alone as well.
+fn columns(prefixes: &[String]) -> Vec<Column> {
+    let mut columns: Vec<Column> = Vec::new();
+    for parameter in in_panel(prefixes) {
+        match columns.last_mut() {
+            Some(last) if last.has_room() && !is_knob(parameter) => last.add(parameter),
+            _ => columns.push(Column {
+                parameters: vec![parameter],
+                width: cell_size(parameter).x,
+            }),
+        }
+    }
+    if let Some((last, before)) = columns.split_last_mut()
+        && last.has_room()
+        && let Some(alone) = before.iter_mut().rfind(|column| column.has_room())
+    {
+        alone.add(last.parameters[0]);
+        columns.pop();
+    }
+    columns
+}
+
+/// Makes the columns of panels that are alike as wide as each other, so that
+/// they are in line.
+fn align(panels: &mut [Vec<Column>]) {
+    let most = panels.iter().map(Vec::len).max().unwrap_or(0);
+    for at in 0..most {
+        let column = || panels.iter().filter_map(|columns| columns.get(at));
+        let width = column().map(|column| column.width).fold(0.0, f32::max);
+        for column in panels.iter_mut().filter_map(|columns| columns.get_mut(at)) {
+            column.width = width;
+        }
+    }
+}
+
+/// How wide a panel is with its columns on one row.
+fn panel_width(columns: &[Column], title_at_left: bool) -> f32 {
+    let title = if title_at_left {
+        SIDE_TITLE + CELL_GAP
+    } else {
+        0.0
+    };
+    let cells: f32 = columns.iter().map(|c| c.width + CELL_GAP).sum();
+    2.0 * PANEL_MARGIN + title + cells - CELL_GAP
+}
+
+/// The widths of the panels in each row, for panels that need `widths`. Each
+/// row is filled, and its panels share what is over. The first `four` are four,
+/// two or one to a row, all as wide.
+fn rows(widths: &[f32], four: usize, available: f32) -> Vec<Vec<f32>> {
+    let mut rows = Vec::new();
+    let (alike, others) = widths.split_at(four);
+    let widest = alike.iter().copied().fold(0.0, f32::max);
+    let across = [4, 2]
+        .into_iter()
+        .find(|&n| n as f32 * (widest + PANEL_GAP) - PANEL_GAP <= available)
+        .unwrap_or(1);
+    for row in alike.chunks(across) {
+        let gaps = (row.len() - 1) as f32 * PANEL_GAP;
+        rows.push(vec![(available - gaps) / row.len() as f32; row.len()]);
+    }
+    let mut row: Vec<f32> = Vec::new();
+    let mut close = |row: &mut Vec<f32>| {
+        let taken = row.iter().sum::<f32>() + (row.len() - 1) as f32 * PANEL_GAP;
+        let over = (available - taken) / row.len() as f32;
+        rows.push(row.drain(..).map(|width| width + over).collect());
+    };
+    for &width in others {
+        let taken: f32 = row.iter().map(|w| w + PANEL_GAP).sum();
+        if !row.is_empty() && taken + width > available {
+            close(&mut row);
+        }
+        row.push(width);
+    }
+    if !row.is_empty() {
+        close(&mut row);
+    }
+    rows
+}
+
+/// Draws panels side by side, this wide.
+fn beside(ui: &mut Ui, widths: &[f32], mut panel: impl FnMut(&mut Ui, usize)) {
+    let spacing = ui.spacing().item_spacing;
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = PANEL_GAP;
+        for (i, &width) in widths.iter().enumerate() {
+            let layout = Layout::top_down(Align::Min);
+            ui.allocate_ui_with_layout(Vec2::new(width, 0.0), layout, |ui| {
+                ui.spacing_mut().item_spacing = spacing;
+                panel(ui, i);
+            });
+        }
+    });
+}
+
 /// Knobs on their way to a new sound's values.
 struct Glide {
     /// Where each was, by NRPN number.
@@ -211,10 +360,16 @@ pub struct Controls {
     drawn: sources::Drawn,
     /// How each cable is swinging.
     swings: HashMap<sources::CableKey, sources::Swing>,
-    /// The cable clicked on, which stays lit.
-    pinned: Option<sources::CableKey>,
-    /// Whether that cable's modulation is disabled.
-    pinned_off: bool,
+    /// The cables clicked on, which stay lit.
+    pinned: Vec<sources::CableKey>,
+    /// Those an undo has just brought back, to be selected.
+    restored: Option<history::Deleted>,
+    /// Something was undone or done again this frame.
+    stepped: bool,
+    /// What the keys do to them, as said above the bar.
+    hint: Option<&'static str>,
+    /// A knob to be scrolled into view, by its NRPN number on Layer A.
+    reveal_knob: Option<u16>,
     /// Disabled modulations: the amounts to give back, by the NRPN number of
     /// the amount, which is at none meanwhile.
     disabled: HashMap<u16, i16>,
@@ -292,7 +447,7 @@ impl Controls {
         self.glide = None;
         self.chosen.clear();
         self.typing = None;
-        self.pinned = None;
+        self.pinned.clear();
         self.disabled.clear();
         self.history.forget_sound();
     }
@@ -383,7 +538,7 @@ impl Controls {
         self.asked = false;
         self.stale = true;
         self.typing = None;
-        self.pinned = None;
+        self.pinned.clear();
         self.disabled.clear();
         self.history.forget_sound();
         self.set_aside();
@@ -669,10 +824,8 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
     let mut over = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        for (layer, name) in [(Layer::A, "Layer A"), (Layer::B, "Layer B")] {
-            let on = controls.layer() == layer;
-            let text = RichText::new(name).color(if on { p.on_accent } else { p.text });
-            if ui.add(style::toggle(text, on, p)).clicked() {
+        for layer in [Layer::A, Layer::B] {
+            if layer_button(ui, controls, layer, p).clicked() {
                 controls.layer = Some(layer);
                 controls.typing = None;
             }
@@ -742,6 +895,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             }
             // Only for the page shown at the click.
             let reveal = std::mem::take(&mut controls.reveal);
+            let knob = controls.reveal_knob.take();
             ui.add_enabled_ui(ready, |ui| {
                 match controls.section {
                     Section::Matrix => return matrix(ui, controls, p, &mut sent),
@@ -753,25 +907,61 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                     let (section, title, _) = sources::settings(source)?;
                     (section == controls.section).then(|| (title, sources::colour(source, p)))
                 });
-                for (title, prefixes) in controls.section.panels() {
-                    let edge = opened.as_ref().filter(|(t, _)| *t == title);
-                    let shown = edged_panel(ui, p, edge.map(|&(_, colour)| colour), |ui| {
-                        ui.label(RichText::new(title).font(style::bold(style::BODY)));
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
-                            for parameter in in_panel(&prefixes) {
-                                cell(ui, controls, parameter, p, &mut sent);
+                let section = controls.section;
+                let four = if section.has_four() { 4 } else { 0 };
+                let panels = section.panels();
+                let mut contents: Vec<_> = panels.iter().map(|(_, pre)| columns(pre)).collect();
+                align(&mut contents[..four]);
+                let widths: Vec<f32> = contents
+                    .iter()
+                    .enumerate()
+                    .map(|(i, columns)| panel_width(columns, i < four))
+                    .collect();
+                let mut first = 0;
+                for row in rows(&widths, four, ui.available_width()) {
+                    beside(ui, &row, |ui, i| {
+                        let i = first + i;
+                        let (title, prefixes) = &panels[i];
+                        let edge = opened.as_ref().filter(|(t, _)| t == title);
+                        let shown = edged_panel(ui, p, edge.map(|&(_, colour)| colour), |ui| {
+                            let text = style::panel_title(title, p);
+                            if i >= four {
+                                ui.label(text);
+                                cells(ui, controls, &contents[i], p, &mut sent);
+                                return;
                             }
+                            ui.horizontal_top(|ui| {
+                                ui.spacing_mut().item_spacing.x = CELL_GAP;
+                                let size = Vec2::new(SIDE_TITLE, CELL.y);
+                                let (space, _) = ui.allocate_exact_size(size, Sense::hover());
+                                let mut label = egui::Label::new(text);
+                                if title.ends_with(|c: char| c.is_ascii_digit()) {
+                                    // On one line, if need be a little into the space
+                                    // beside the first knob.
+                                    label = label.extend();
+                                }
+                                ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(space)
+                                        .layout(Layout::top_down(Align::Min)),
+                                )
+                                .add(label);
+                                cells(ui, controls, &contents[i], p, &mut sent);
+                            });
                         });
+                        let has_knob =
+                            knob.is_some_and(|n| in_panel(prefixes).any(|q| q.number == n));
+                        if has_knob || (reveal && edge.is_some()) {
+                            shown.scroll_to_me(None);
+                        }
                     });
-                    if reveal && edge.is_some() {
-                        shown.scroll_to_me(None);
-                    }
+                    first += row.len();
                 }
             });
         });
     sources::cables(ui, controls, p, ready, &mut sent);
     sources::notice(ui, controls, p);
+    sources::say_keys(ui, controls, p);
     // Everything changed while the button is down is one step.
     if !ui.input(|i| i.pointer.any_down()) {
         controls.history.close();
@@ -781,6 +971,49 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
     }
     sent
+}
+
+/// The button that shows a layer, with the layer's name. Always as wide, so
+/// that the tabs after it stay put.
+fn layer_button(ui: &mut Ui, controls: &Controls, layer: Layer, p: &Palette) -> egui::Response {
+    let on = controls.layer() == layer;
+    let letter = match layer {
+        Layer::A => "A",
+        Layer::B => "B",
+    };
+    let name = match layer {
+        Layer::A => controls.name.as_deref().unwrap_or_default(),
+        Layer::B => &controls.name_b,
+    };
+    let ink = if on { p.on_accent } else { p.text };
+    let size = Vec2::new(LAYER_BUTTON, ui.spacing().interact_size.y);
+    let button = if name.is_empty() {
+        style::toggle(RichText::new(format!("Layer {letter}")).color(ink), on, p)
+    } else {
+        let quiet = if on { p.on_accent } else { p.muted };
+        // One text, as egui adds the gaps between several to the width.
+        let mut text = egui::text::LayoutJob::default();
+        let bold = egui::TextFormat::simple(style::bold(style::BODY), ink);
+        text.append(letter, 0.0, bold);
+        let small = egui::TextFormat::simple(style::body(style::SMALL), quiet);
+        text.append(name, 8.0, small);
+        let button = egui::Button::new(text);
+        if on {
+            button.fill(p.accent).stroke(Stroke::new(1.0, p.accent))
+        } else {
+            button
+        }
+    };
+    let response = ui
+        .allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+            ui.add(button.truncate().min_size(size))
+        })
+        .inner;
+    response.on_hover_text(if name.is_empty() {
+        format!("Show Layer {letter}")
+    } else {
+        format!("Show Layer {letter}: {name}")
+    })
 }
 
 /// The settings of the LFO or envelope clicked in the bar, above it: its knobs,
@@ -845,7 +1078,7 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
             let edge = sources::colour(source, p);
             edged_panel(&mut inside, p, Some(edge), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&title).font(style::bold(style::BODY)));
+                    ui.label(style::panel_title(&title, p));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.small_button("×").on_hover_text("Close").clicked() {
                             controls.opened = None;
@@ -854,10 +1087,10 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
                 });
                 ui.add_enabled_ui(ready, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 6.0);
+                        ui.spacing_mut().item_spacing = Vec2::new(CELL_GAP, 6.0);
                         if knobs {
-                            for parameter in in_panel(&prefixes) {
-                                cell(ui, controls, parameter, p, sent);
+                            for column in columns(&prefixes) {
+                                column_cell(ui, controls, &column, p, sent);
                             }
                         }
                         if envelope {
@@ -901,18 +1134,11 @@ fn edged_panel(
     edge: Option<Color32>,
     content: impl FnOnce(&mut Ui),
 ) -> egui::Response {
-    let stroke = edge.map_or(Stroke::new(1.0, p.border), |c| Stroke::new(2.0, c));
-    egui::Frame::new()
-        .fill(p.surface)
-        .stroke(stroke)
-        .corner_radius(6)
-        // What is in it stays in place, however thick the outline.
-        .inner_margin(11.0 - stroke.width)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            content(ui);
-        })
-        .response
+    style::panel(ui, p, edge, PANEL_MARGIN, |ui| {
+        ui.set_width(ui.available_width());
+        content(ui);
+    })
+    .response
 }
 
 /// The Global settings' panels: a title and the dump positions in it.
@@ -925,7 +1151,7 @@ const GLOBAL_PANELS: [(&str, &[usize]); 3] = [
 fn globals(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent>) {
     for (title, positions) in GLOBAL_PANELS {
         panel(ui, p, |ui| {
-            ui.label(RichText::new(title).font(style::bold(style::BODY)))
+            ui.label(style::panel_title(title, p))
                 .on_hover_text(
                     "These are the synth's own settings: they change at once and stay changed. \
                      The greyed ones could cut the app off from the synth; change them on its panel.",
@@ -945,9 +1171,31 @@ fn globals(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sen
 }
 
 /// The mod matrix as a table: source, amount and destination for each slot.
+/// In two halves side by side, if they fit.
 fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent>) {
+    let slots = Section::Matrix.panels();
+    let available = ui.available_width();
+    if available < 2.0 * MATRIX_WIDTH + PANEL_GAP {
+        matrix_slots(ui, controls, &slots, p, sent);
+        return;
+    }
+    let (first, second) = slots.split_at(slots.len() / 2);
+    let half = (available - PANEL_GAP) / 2.0;
+    beside(ui, &[half, half], |ui, i| {
+        matrix_slots(ui, controls, [first, second][i], p, sent);
+    });
+}
+
+/// Some of its slots: their numbers, and the start of their parameters' names.
+fn matrix_slots(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    slots: &[(String, Vec<String>)],
+    p: &Palette,
+    sent: &mut Vec<Sent>,
+) {
     panel(ui, p, |ui| {
-        egui::Grid::new("matrix")
+        egui::Grid::new(("matrix", &slots[0].0))
             .num_columns(4)
             .spacing([16.0, 4.0])
             .show(ui, |ui| {
@@ -955,12 +1203,16 @@ fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent
                     ui.label(RichText::new(heading).font(style::bold(style::TABLE)));
                 }
                 ui.end_row();
-                for (slot, prefixes) in Section::Matrix.panels() {
+                for (slot, prefixes) in slots {
                     ui.label(style::muted(slot, p));
                     // Source, amount and destination, in the table's order.
-                    for parameter in in_panel(&prefixes) {
+                    for parameter in in_panel(prefixes) {
                         if parameter.values.is_empty() {
-                            ui.horizontal(|ui| {
+                            // As high as the knob from the start: a lower row would be
+                            // centred as such and grow down, out of line with the lists.
+                            let size = Vec2::new(122.0, 28.0 + SMALL_RING);
+                            let layout = Layout::left_to_right(Align::Center);
+                            ui.allocate_ui_with_layout(size, layout, |ui| {
                                 let text = dial(ui, controls, parameter, p, 28.0, sent);
                                 // Wide enough for a source's name, so the columns stay put.
                                 let layout = Layout::left_to_right(Align::Center);
@@ -971,7 +1223,7 @@ fn matrix(ui: &mut Ui, controls: &mut Controls, p: &Palette, sent: &mut Vec<Sent
                             });
                         } else {
                             let value = value_of(controls, parameter);
-                            let new = list(ui, parameter, value, 180.0);
+                            let new = list(ui, parameter, value, 180.0, p);
                             change(controls, parameter, new, sent);
                         }
                     }
@@ -1087,6 +1339,7 @@ fn step(controls: &mut Controls, redo: bool, sent: &mut Vec<Sent>) {
         controls.history.undo()
     };
     let Some(mut edits) = edits else { return };
+    controls.stepped = true;
     if !redo {
         edits.reverse();
     }
@@ -1105,8 +1358,50 @@ fn step(controls: &mut Controls, redo: bool, sent: &mut Vec<Sent>) {
                     None => controls.disabled.remove(&number),
                 };
             }
+            Edit::Cables(deleted) => controls.restored = (!redo).then_some(deleted),
         }
     }
+}
+
+/// The columns of a panel, on as many rows as they need.
+fn cells(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    columns: &[Column],
+    p: &Palette,
+    sent: &mut Vec<Sent>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(CELL_GAP, 6.0);
+        for column in columns {
+            column_cell(ui, controls, column, p, sent);
+        }
+    });
+}
+
+/// What is in a column.
+fn column_cell(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    column: &Column,
+    p: &Palette,
+    sent: &mut Vec<Sent>,
+) {
+    if let [knob] = column.parameters[..]
+        && is_knob(knob)
+    {
+        cell(ui, controls, knob, p, sent);
+        return;
+    }
+    let size = Vec2::new(column.width, CELL.y);
+    ui.allocate_ui_with_layout(size, Layout::top_down(Align::Center), |ui| {
+        ui.set_min_size(size);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let half = Vec2::new(size.x, size.y / 2.0);
+        for &parameter in &column.parameters {
+            sized_cell(ui, controls, parameter, (half, 1.0), p, sent);
+        }
+    });
 }
 
 /// One parameter with its name: a switch, a list or a knob.
@@ -1117,13 +1412,27 @@ fn cell(
     p: &Palette,
     sent: &mut Vec<Sent>,
 ) {
+    sized_cell(
+        ui,
+        controls,
+        parameter,
+        (cell_size(parameter), 8.0),
+        p,
+        sent,
+    );
+}
+
+/// The same, this big, with this much room between the name and a switch or list.
+fn sized_cell(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    parameter: &'static Parameter,
+    (size, gap): (Vec2, f32),
+    p: &Palette,
+    sent: &mut Vec<Sent>,
+) {
     let value = value_of(controls, parameter);
     let is_switch = parameter.values == ["off", "on"];
-    let size = if is_switch || parameter.values.is_empty() {
-        CELL
-    } else {
-        LIST_CELL
-    };
     let layout = Layout::top_down(Align::Center);
     let new = ui
         .allocate_ui_with_layout(size, layout, |ui| {
@@ -1137,24 +1446,31 @@ fn cell(
                 ui.multiply_opacity(0.3);
             }
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(RichText::new(label(parameter)).size(style::SMALL));
+            ui.label(style::muted(label(parameter), p).size(style::SMALL));
             if is_switch {
-                ui.add_space(8.0);
+                ui.add_space(gap);
                 let on = value == Some(1);
                 let text = match value {
-                    Some(1) => RichText::new("On").color(p.on_accent),
+                    Some(1) => RichText::new("On").color(style::title_colour(p)),
                     Some(_) => RichText::new("Off").color(p.text),
                     None => RichText::new("–").color(p.muted),
                 };
-                let clicked = ui.add(style::toggle(text, on, p)).clicked();
+                // As wide on as off.
+                let button = egui::Button::new(text).min_size(Vec2::new(46.0, 0.0));
+                let mut clicked = false;
+                style::field(ui, on, p, |ui| {
+                    let response = ui.add(button);
+                    clicked = response.clicked();
+                    response
+                });
                 clicked.then_some(i16::from(!on))
             } else if parameter.values.is_empty() {
                 let text = dial(ui, controls, parameter, p, KNOB, sent);
                 readout(ui, controls, parameter, text.size(style::SMALL), p, sent);
                 None
             } else {
-                ui.add_space(8.0);
-                list(ui, parameter, value, size.x - 10.0)
+                ui.add_space(gap);
+                list(ui, parameter, value, size.x - 10.0, p)
             }
         })
         .inner;
@@ -1162,19 +1478,28 @@ fn cell(
 }
 
 /// A drop-down of a parameter's named values. Returns the one chosen.
-fn list(ui: &mut Ui, parameter: &Parameter, value: Option<i16>, width: f32) -> Option<i16> {
+fn list(
+    ui: &mut Ui,
+    parameter: &Parameter,
+    value: Option<i16>,
+    width: f32,
+    p: &Palette,
+) -> Option<i16> {
     let mut chosen = None;
-    egui::ComboBox::from_id_salt(&parameter.name)
-        .width(width)
-        .truncate()
-        .selected_text(value_text(parameter, value))
-        .show_ui(ui, |ui| {
-            for (v, name) in (parameter.min..).zip(parameter.values) {
-                if ui.selectable_label(value == Some(v), shown(name)).clicked() {
-                    chosen = Some(v);
+    style::field(ui, false, p, |ui| {
+        egui::ComboBox::from_id_salt(&parameter.name)
+            .width(width)
+            .truncate()
+            .selected_text(value_text(parameter, value))
+            .show_ui(ui, |ui| {
+                for (v, name) in (parameter.min..).zip(parameter.values) {
+                    if ui.selectable_label(value == Some(v), shown(name)).clicked() {
+                        chosen = Some(v);
+                    }
                 }
-            }
-        });
+            })
+            .response
+    });
     chosen
 }
 
@@ -1485,14 +1810,14 @@ fn knob(
         } else {
             p.border
         };
-        painter.add(CircleShape::filled(centre, radius - 4.0, p.surface_2));
-        painter.add(arc(angle(min), angle(max), radius, Stroke::new(3.0, rim)));
+        style::cap(ui, centre, radius - 4.5, p);
+        painter.add(arc(angle(min), angle(max), radius, Stroke::new(2.0, rim)));
         if let Some(v) = new.map(f32::from).or(at) {
             let from = if both_ways { angle(0.0) } else { angle(min) };
             let to = angle(v);
-            painter.add(arc(from, to, radius, Stroke::new(3.0, p.accent)));
+            painter.add(arc(from, to, radius, Stroke::new(2.5, p.accent)));
             painter.line_segment(
-                [point(to, 2.0), point(to, radius - 4.0)],
+                [point(to, (radius - 5.5) * 0.25), point(to, radius - 5.5)],
                 Stroke::new(2.0, p.text),
             );
         }
@@ -1550,7 +1875,9 @@ mod tests {
             .iter()
             .flat_map(|s| s.panels())
             .flat_map(|(_, prefixes)| {
-                in_panel(&prefixes)
+                columns(&prefixes)
+                    .into_iter()
+                    .flat_map(|column| column.parameters)
                     .map(|p| p.name.as_str())
                     .collect::<Vec<_>>()
             })
@@ -1562,6 +1889,90 @@ mod tests {
             .collect();
         all.sort_unstable();
         assert_eq!(seen, all);
+    }
+
+    #[test]
+    fn switches_and_lists_share_columns() {
+        let names = |prefix: &str| -> Vec<Vec<&str>> {
+            columns(&[prefix.to_string()])
+                .iter()
+                .map(|c| c.parameters.iter().map(|p| p.name.as_str()).collect())
+                .collect()
+        };
+        let oscillator = names("osc1.");
+        assert_eq!(oscillator.len(), 11);
+        assert_eq!(oscillator[3], ["osc1.shape", "osc1.wave-reset"]);
+        assert_eq!(names("lpf.").last().unwrap(), &["lpf.poles"]);
+        assert!(names("lfo1.").iter().all(|column| column.len() <= 2));
+    }
+
+    #[test]
+    fn rows_are_filled_with_the_panels_that_fit() {
+        assert_eq!(rows(&[100.0, 200.0], 0, 308.0), [vec![100.0, 200.0]]);
+        assert_eq!(rows(&[100.0, 200.0], 0, 328.0), [vec![110.0, 210.0]]);
+        assert_eq!(rows(&[100.0, 200.0], 0, 300.0), [vec![300.0], vec![300.0]]);
+        // Four alike are never three and one.
+        let alike = [90.0, 100.0, 100.0, 100.0, 50.0];
+        let across =
+            |available| -> Vec<usize> { rows(&alike, 4, available).iter().map(Vec::len).collect() };
+        assert_eq!(across(424.0), [4, 1]);
+        assert_eq!(across(423.0), [2, 2, 1]);
+        assert_eq!(across(207.0), [1, 1, 1, 1, 1]);
+    }
+
+    /// In a window of 1280 × 820 points, and side by side in a large one.
+    #[test]
+    fn the_knobs_are_in_view_without_scrolling() {
+        let palette = Palette::built_in("system", true).expect("built-in theme");
+        for (size, across) in [((1248.0, 650.0), 1), ((2000.0, 950.0), 2)] {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(style::fonts(crate::settings::Font::Fira, None, false));
+            style::apply(&ctx, &palette);
+            let mut controls = Controls::default();
+            controls.load(&Program::from_bytes(&[0; 1024]).unwrap());
+            let tabs = [
+                (Section::Oscillators, "osc", 1),
+                (Section::Lfos, "lfo", across),
+                (Section::Delay, "delay", across),
+                (Section::Envelopes, "", 0),
+                (Section::Filter, "", 0),
+            ];
+            for (section, prefix, across) in tabs {
+                controls.section = section;
+                for _ in 0..3 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size.into())),
+                        ..Default::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| {
+                        show(ui, &mut controls, &palette, true);
+                    });
+                    output.textures_delta.clear();
+                }
+                let view = controls.drawn.view.unwrap();
+                let centre = |name: &str| {
+                    let mut knobs = controls.drawn.knobs.iter();
+                    knobs.find(|j| j.parameter.name == name).unwrap().centre
+                };
+                for jack in &controls.drawn.knobs {
+                    let name = &jack.parameter.name;
+                    let shared = ["osc.", "sub.", "glide.", "pitchbend."];
+                    if size.0 > 1300.0 || !shared.iter().any(|s| name.starts_with(s)) {
+                        let knob = Rect::from_center_size(jack.centre, Vec2::splat(KNOB + RING));
+                        assert!(view.contains_rect(knob), "{name} at {size:?}");
+                    }
+                }
+                if across > 0 {
+                    let knob = if section == Section::Oscillators {
+                        "fm"
+                    } else {
+                        "amount"
+                    };
+                    let [one, two] = [1, 2].map(|n| centre(&format!("{prefix}{n}.{knob}")));
+                    assert_eq!(one.y == two.y, across == 2, "{section:?} at {size:?}");
+                }
+            }
+        }
     }
 
     #[test]
