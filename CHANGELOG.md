@@ -21,7 +21,7 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Double-click a cable that goes to another tab to open that tab, with its cables to the knobs there
   selected.
 - Ctrl-click or Shift-click selects several cables, to disable or remove them together, as one step
-  to undo.
+  to undo. Cables that Undo brings back are selected again.
 - D and Delete also work on a cable to another tab, for everything that it stands for.
 
 ### Changed

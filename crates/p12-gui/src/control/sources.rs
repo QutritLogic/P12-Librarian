@@ -12,6 +12,7 @@ use eframe::egui::{
 use p12_core::modulation as paths;
 use p12_core::param::{self, Parameter};
 
+use super::history::{Deleted, Edit};
 use super::{Controls, Section, modulation, section_of};
 use crate::style;
 use crate::themes::Palette;
@@ -564,6 +565,38 @@ fn follow(controls: &mut Controls, cable: &Cable) {
     }
 }
 
+/// Selects the cables that an undo brought back. On another tab, those are the
+/// ones that stand for nothing else.
+fn restore(controls: &mut Controls, curves: &[(Cable, [Pos2; 4])]) {
+    let Some(deleted) = controls.restored.take() else {
+        return;
+    };
+    // The other layer can have cables alike.
+    if deleted.layer != controls.layer() {
+        return;
+    }
+    let cables = || curves.iter().map(|(cable, _)| cable);
+    let mut back: Vec<&Cable> = cables()
+        .filter(|cable| deleted.cables.contains(&cable.key))
+        .collect();
+    if back.is_empty() {
+        let known = |path: &usize| deleted.paths.contains(path);
+        back = cables()
+            .filter(|c| !c.paths.is_empty() && c.paths.iter().all(known))
+            .collect();
+    }
+    if back.is_empty() {
+        return;
+    }
+    controls.focus = None;
+    controls.pinned = back.iter().map(|cable| cable.key).collect();
+    for cable in back {
+        if let End::Knob(number) = cable.key.1 {
+            choose(controls, number, cable.paths[0]);
+        }
+    }
+}
+
 /// The cables clicked on.
 fn picked<'a>(controls: &Controls, curves: &'a [(Cable, [Pos2; 4])]) -> Vec<&'a Cable> {
     curves
@@ -618,10 +651,16 @@ fn cable_keys(
         )
     });
     if delete {
-        for path in stood_for(&cables) {
+        let paths = stood_for(&cables);
+        for &path in &paths {
             modulation::remove(controls, path, sent);
         }
-        controls.pinned.clear();
+        let deleted = Deleted {
+            layer: controls.layer(),
+            cables: std::mem::take(&mut controls.pinned),
+            paths,
+        };
+        controls.history.record(Edit::Cables(deleted));
     } else if disable {
         modulation::toggle_all(controls, &stood_for(&cables), sent);
     }
@@ -686,7 +725,11 @@ pub fn cables(
         let there = |key: &CableKey| curves.iter().any(|(cable, _)| cable.key == *key);
         controls.pinned.retain(there);
     }
-    clicked(ui, controls, &curves);
+    // A click on Undo isn't one beside the cables.
+    if !std::mem::take(&mut controls.stepped) {
+        clicked(ui, controls, &curves);
+    }
+    restore(controls, &curves);
     if ready && dragging.is_none() {
         cable_keys(ui, controls, &curves, sent);
     }
@@ -1358,8 +1401,6 @@ mod tests {
         frame(&ctx, &mut controls, typed(Key::Z, Modifiers::COMMAND));
         assert_eq!(modulation::assignments(&controls).len(), 2);
         assert_eq!(amounts(&controls, 2), [40, 40]);
-        settle(&ctx, &mut controls);
-        click(&ctx, &mut controls, at, Modifiers::NONE, 1);
         assert_eq!(controls.pinned, [tab]);
         frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
         assert_eq!(amounts(&controls, 2), [0, 0]);
@@ -1424,6 +1465,7 @@ mod tests {
         frame(&ctx, &mut controls, typed(Key::Z, Modifiers::COMMAND));
         assert_eq!(modulation::assignments(&controls).len(), 3);
         assert_eq!(amounts(&controls, 3), [40, 40, 40]);
+        assert_eq!(controls.pinned, [one, two]);
 
         // A plain click takes one alone, and elsewhere none.
         settle(&ctx, &mut controls);
@@ -1434,6 +1476,75 @@ mod tests {
             assert_eq!(controls.pinned, [key]);
         }
         click(&ctx, &mut controls, beside, none, 1);
+        assert_eq!(controls.pinned, []);
+    }
+
+    #[test]
+    fn deleted_cables_are_selected_when_undo_brings_them_back() {
+        let knobs = ["delay1.time", "delay1.feedback", "delay1.pan"];
+        let (ctx, mut controls) = patched(&knobs, Section::Delay);
+        let dc = paths::source("DC");
+        let [one, two, three] =
+            knobs.map(|knob| (dc, End::Knob(param::find(knob).unwrap().number)));
+        let beside = Pos2::new(1270.0, 500.0);
+        frame(&ctx, &mut controls, vec![egui::Event::PointerMoved(beside)]);
+        // A click on the Undo button, which is above the page.
+        let button = |controls: &mut Controls, redo| {
+            for pressed in [true, false] {
+                if !pressed {
+                    controls.ask_step(redo);
+                }
+                let button = egui::Event::PointerButton {
+                    pos: beside,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                };
+                frame(&ctx, controls, vec![button]);
+            }
+        };
+        let delete = |controls: &mut Controls, cables: &[CableKey]| {
+            controls.pinned = cables.to_vec();
+            frame(&ctx, controls, typed(Key::Delete, Modifiers::NONE));
+            assert_eq!(controls.pinned, []);
+        };
+        delete(&mut controls, &[one, two]);
+        button(&mut controls, false);
+        assert_eq!(controls.pinned, [one, two]);
+        button(&mut controls, true);
+        assert_eq!(controls.pinned, []);
+        assert_eq!(modulation::assignments(&controls).len(), 1);
+        button(&mut controls, false);
+        assert_eq!(controls.pinned, [one, two]);
+        // Nor does it let go of what has been disabled.
+        frame(&ctx, &mut controls, typed(Key::D, Modifiers::NONE));
+        assert_eq!(amounts(&controls, 3), [0, 0, 40]);
+        button(&mut controls, false);
+        assert_eq!(controls.pinned, [one, two]);
+
+        // On another tab, a cable that stands for more isn't selected.
+        let tab = (dc, End::Tab(Section::Delay));
+        for (cables, selected) in [(&[one, two][..], &[][..]), (&[one, two, three], &[tab])] {
+            controls.section = Section::Delay;
+            frame(&ctx, &mut controls, Vec::new());
+            delete(&mut controls, cables);
+            controls.section = Section::Lfos;
+            frame(&ctx, &mut controls, typed(Key::Z, Modifiers::COMMAND));
+            assert_eq!(modulation::assignments(&controls).len(), 3);
+            assert_eq!(controls.pinned, selected);
+        }
+
+        // Nor one alike on the other layer.
+        for parameter in param::parameters() {
+            if let Some(&value) = controls.values.get(&parameter.number) {
+                let number = parameter.number_in(p12_core::param::Layer::B);
+                controls.values.insert(number, value);
+            }
+        }
+        delete(&mut controls, &[tab]);
+        controls.layer = Some(p12_core::param::Layer::B);
+        frame(&ctx, &mut controls, typed(Key::Z, Modifiers::COMMAND));
+        assert!(controls.swings.contains_key(&tab));
         assert_eq!(controls.pinned, []);
     }
 

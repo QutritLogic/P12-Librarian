@@ -5,6 +5,8 @@
 use p12_core::param::Layer;
 use p12_core::{arp, global};
 
+use super::sources::CableKey;
+
 /// The most steps kept.
 const KEPT: usize = 200;
 
@@ -29,6 +31,17 @@ pub enum Edit {
         from: Option<i16>,
         to: Option<i16>,
     },
+    /// Cables were deleted, which changed the other things in the step.
+    Cables(Deleted),
+}
+
+/// The cables deleted together, to be selected when they are back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Deleted {
+    pub layer: Layer,
+    pub cables: Vec<CableKey>,
+    /// The modulations they stood for, by their places in `modulation::paths`.
+    pub paths: Vec<usize>,
 }
 
 impl Edit {
@@ -70,6 +83,7 @@ impl Edit {
             Self::Value { from, to, .. } => from == to,
             Self::Pattern { from, to, .. } => from == to,
             Self::Disabled { from, to, .. } => from == to,
+            Self::Cables(_) => false,
         }
     }
 

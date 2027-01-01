@@ -213,6 +213,10 @@ pub struct Controls {
     swings: HashMap<sources::CableKey, sources::Swing>,
     /// The cables clicked on, which stay lit.
     pinned: Vec<sources::CableKey>,
+    /// Those an undo has just brought back, to be selected.
+    restored: Option<history::Deleted>,
+    /// Something was undone or done again this frame.
+    stepped: bool,
     /// What the keys do to them, as said in the bar.
     hint: Option<&'static str>,
     /// A knob to be scrolled into view, by its NRPN number on Layer A.
@@ -1095,6 +1099,7 @@ fn step(controls: &mut Controls, redo: bool, sent: &mut Vec<Sent>) {
         controls.history.undo()
     };
     let Some(mut edits) = edits else { return };
+    controls.stepped = true;
     if !redo {
         edits.reverse();
     }
@@ -1113,6 +1118,7 @@ fn step(controls: &mut Controls, redo: bool, sent: &mut Vec<Sent>) {
                     None => controls.disabled.remove(&number),
                 };
             }
+            Edit::Cables(deleted) => controls.restored = (!redo).then_some(deleted),
         }
     }
 }
