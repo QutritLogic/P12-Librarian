@@ -4,7 +4,7 @@ An editor and patch librarian for the Sequential (Dave Smith Instruments) Prophe
 Windows. Shape sounds on the computer with the synth playing them, and keep its programs in order.
 Free and open source, works offline.
 
-[![P12 Studio: turning knobs, patching a modulation with a cable, playing the keyboard and drawing an arpeggiator pattern](docs/showcase.webp)](https://qutrit.se/assets/p12-studio-showcase.mp4)
+[![P12 Studio: turning knobs, patching a modulation with a cable, selecting cables, playing the keyboard and drawing an arpeggiator pattern](docs/showcase.webp)](https://qutrit.se/assets/p12-studio-showcase.mp4)
 
 *Click the picture for the whole video (qutrit.se).*
 
