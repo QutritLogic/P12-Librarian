@@ -2,7 +2,7 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // docs/user-guide.pdf, which the app opens on F1.
 
-#let version = "3.2.0"
+#let version = "3.3.0"
 // Nord (nordtheme.com), as the icon and the QutritLogic mark use it on light backgrounds, and as
 // Qommander's guide does: Polar Night for text, Snow Storm for fills and rules, Frost #5E81AC for
 // accents (the mark's lit top run), and Aurora for the callouts' stripes. Frost's lighter blues
@@ -137,7 +137,7 @@
     #image("../assets/brand/lockup-on-light.svg", width: 4.2cm)
     #v(0.5cm)
     #text(9.5pt, fill: muted)[
-      Version #version · December 2026 \
+      Version #version · January 2027 \
       Tested with Prophet 12 Keyboard, OS 1.4.2.3
     ]
   ]

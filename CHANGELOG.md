@@ -14,6 +14,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+## [3.3.0] - 2027-01-01
+
 ### Added
 
 - A dot after the sound's name on the Controls page shows that it has changes that aren't saved, and
@@ -544,7 +546,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.3.0...HEAD
+[3.3.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/QutritLogic/P12-Studio/compare/v2.2.2...v3.0.0
