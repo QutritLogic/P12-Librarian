@@ -460,6 +460,9 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
             .err()
             .map(|e| e.to_string())
     };
+    // Reading another slot, which a save would have to wait for.
+    let wait = waiting(app);
+    let ready = problem.is_none() && read && wait.is_none();
     let mut confirm = false;
     let mut cancel = false;
     let (_, close) = modal(ctx, &p, "Save the sound to the Prophet 12", 480.0, |ui| {
@@ -518,12 +521,12 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
             ui,
             |_| {},
             |ui| {
-                let tip = problem.as_deref().unwrap_or(if read {
+                let tip = problem.as_deref().or(wait.as_deref()).unwrap_or(if read {
                     "Back up the slot, save the sound and verify it"
                 } else {
                     "The slot hasn’t been read"
                 });
-                confirm = add_primary(ui, problem.is_none() && read, "Save", &p, tip).clicked();
+                confirm = add_primary(ui, ready, "Save", &p, tip).clicked();
                 cancel = ui
                     .button("Cancel")
                     .on_hover_text("Close without writing anything (Esc)")
@@ -532,8 +535,7 @@ fn save_sound(ctx: &egui::Context, app: &mut App, state: &mut SaveState) -> bool
         );
     });
     if confirm
-        && problem.is_none()
-        && read
+        && ready
         && let Some(location) = location
     {
         let name = state.name.trim_end().to_string();

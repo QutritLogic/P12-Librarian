@@ -109,8 +109,9 @@ struct Reports {
     refused: Option<String>,
     /// Why a copy couldn't be kept of a sound already replaced.
     not_kept: Option<String>,
-    /// Programs read from their slots by `read_slot`.
-    slots: Vec<(Location, Program)>,
+    /// Programs read from their slots by `read_slot`, or `None` for a slot that
+    /// couldn't be read.
+    slots: Vec<(Location, Option<Program>)>,
     changes: Vec<nrpn::Change>,
     /// Those made before the sound was replaced.
     before: Vec<nrpn::Change>,
@@ -157,6 +158,9 @@ struct Outbox {
     read: Option<Location>,
     /// A thread is sending them.
     sending: bool,
+    /// How many times what was for a replaced sound has been dropped, for
+    /// telling whether a change taken from here before that is for it too.
+    cleared: u64,
 }
 
 /// What the sender does next.
@@ -187,6 +191,7 @@ impl Outbox {
         // Global settings aren't part of the sound.
         self.queued.retain(|&n, _| n >= global::NRPN);
         self.patterns = Default::default();
+        self.cleared += 1;
     }
 
     /// Queues a value. A note or velocity of a pattern that is itself still
@@ -456,7 +461,7 @@ pub fn keep_recovered(program: &Program) -> CmdResult<()> {
 
 /// Whether two programs are the same sound, but for the byte that slots don't
 /// keep, whichever of them came from a slot.
-fn same_sound(a: &Program, b: &Program) -> bool {
+pub fn same_sound(a: &Program, b: &Program) -> bool {
     a.is_stored_as(b) || b.is_stored_as(a)
 }
 
@@ -680,18 +685,17 @@ impl Backend {
 
     /// Does what replaces the sound being edited. The sound is read right
     /// before, whatever the app knows of it, and a copy kept unless it is
-    /// stored: in its slot, in a list, or as one of `known`. Changes that the
-    /// synth reports meanwhile, and those made here that are still waiting to be
-    /// sent, are in the copy. If the sound can't be read or
-    /// the copy written, `send` isn't called and the sound stays.
+    /// stored: in its slot or in a list. Changes that the synth reports
+    /// meanwhile, and those made here that are still waiting to be sent, are in
+    /// the copy. If the sound can't be read or the copy written, `send` isn't
+    /// called and the sound stays.
     fn replacing<T>(
         &self,
         synth: &mut Synth,
-        known: &[&Program],
         send: impl FnOnce(&mut Synth) -> CmdResult<T>,
     ) -> CmdResult<T> {
         lock(&self.reports).late = Some(Vec::new());
-        let kept = self.keep_unstored(synth, known);
+        let kept = self.keep_unstored(synth, &[]);
         let sent = kept.and_then(|sound| Ok((send(synth)?, sound)));
         if sent.is_ok() {
             thread::sleep(LATE_REPORTS);
@@ -1074,8 +1078,9 @@ impl Backend {
         self.send_queued();
     }
 
-    /// The slots `read_slot` has read since this was last asked.
-    pub fn take_slots(&self) -> Vec<(Location, Program)> {
+    /// The slots `read_slot` has read since this was last asked; `None` for one
+    /// the synth didn't answer for.
+    pub fn take_slots(&self) -> Vec<(Location, Option<Program>)> {
         std::mem::take(&mut lock(&self.reports).slots)
     }
 
@@ -1087,13 +1092,11 @@ impl Backend {
         let backend = Arc::clone(self);
         thread::spawn(move || {
             loop {
-                // Of the sound that the changes taken next were made for.
-                let generation = lock(&backend.reports).generation;
-                let next = {
+                let (next, cleared) = {
                     let mut outbox = lock(&backend.outbox);
                     let next = outbox.next();
                     outbox.sending = next.is_some();
-                    next
+                    (next, outbox.cleared)
                 };
                 let Some(next) = next else { break };
                 let channel = lock(&backend.setup).channel;
@@ -1102,15 +1105,12 @@ impl Backend {
                 let Some(synth) = synth.as_mut() else {
                     continue;
                 };
+                // The change taken was for a sound replaced since.
+                let replaced = || lock(&backend.outbox).cleared != cleared;
                 // A failure means the synth is gone, which the port watch reports.
                 let _ = match next {
-                    // For a sound replaced while waiting; it is in the page's copy.
-                    Outgoing::Parameter(number, _)
-                        if number < global::NRPN
-                            && lock(&backend.reports).generation != generation =>
-                    {
-                        Ok(())
-                    }
+                    // It is in the page's copy.
+                    Outgoing::Parameter(number, _) if number < global::NRPN && replaced() => Ok(()),
                     Outgoing::Parameter(number, value) => {
                         let sent = synth.send_nrpn(channel, number, value);
                         // Later changes go by the new channel or setting.
@@ -1121,7 +1121,7 @@ impl Backend {
                     }
                     // Reported once sent, so the sound read next is the new one.
                     Outgoing::Select(location) => {
-                        let sent = backend.replacing(synth, &[], |synth| {
+                        let sent = backend.replacing(synth, |synth| {
                             synth.select_program(channel, location).str_err()
                         });
                         match sent {
@@ -1134,35 +1134,52 @@ impl Backend {
                         backend.ctx.request_repaint();
                         Ok(())
                     }
-                    Outgoing::Read(location) => synth.fetch_program(location).map(|program| {
-                        lock(&backend.reports).slots.push((location, program));
+                    Outgoing::Read(location) => {
+                        let read = synth.fetch_program(location).ok();
+                        lock(&backend.reports).slots.push((location, read));
                         backend.ctx.request_repaint();
-                    }),
+                        Ok(())
+                    }
+                    // Another program selected meanwhile keeps its own pattern.
                     Outgoing::Pattern(layer, pattern) => {
-                        lock(&backend.reports).late = Some(Vec::new());
-                        let sent = synth.fetch_edit_buffer().and_then(|mut sound| {
-                            // Another program selected meanwhile keeps its own pattern.
-                            if lock(&backend.reports).generation != generation {
-                                return Ok(());
-                            }
+                        backend.edit_sound(synth, channel, replaced, |sound| {
                             sound.set_arp_pattern(layer, &pattern);
-                            synth.send_edit_buffer(&sound)?;
-                            thread::sleep(LATE_REPORTS);
-                            // Knobs turned meanwhile were put back.
-                            let late = lock(&backend.reports).late.take().unwrap_or_default();
-                            for change in late.iter().filter(|c| {
-                                c.number < global::NRPN && arp::place(c.number).is_none()
-                            }) {
-                                synth.send_nrpn(channel, change.number, change.value)?;
-                            }
-                            Ok(())
-                        });
-                        lock(&backend.reports).late = None;
-                        sent
+                        })
                     }
                 };
             }
         });
+    }
+
+    /// Changes what has no NRPN in the sound being edited: reads it, makes the
+    /// `edit` and sends it back, unless it has been `replaced` meanwhile.
+    fn edit_sound(
+        &self,
+        synth: &mut Synth,
+        channel: u8,
+        replaced: impl Fn() -> bool,
+        edit: impl FnOnce(&mut Program),
+    ) -> p12_midi::Result<()> {
+        lock(&self.reports).late = Some(Vec::new());
+        let sent = synth.fetch_edit_buffer().and_then(|mut sound| {
+            if replaced() {
+                return Ok(());
+            }
+            edit(&mut sound);
+            synth.send_edit_buffer(&sound)?;
+            thread::sleep(LATE_REPORTS);
+            // Knobs turned meanwhile were put back.
+            let late = lock(&self.reports).late.take().unwrap_or_default();
+            for change in late
+                .iter()
+                .filter(|c| c.number < global::NRPN && arp::place(c.number).is_none())
+            {
+                synth.send_nrpn(channel, change.number, change.value)?;
+            }
+            Ok(())
+        });
+        lock(&self.reports).late = None;
+        sent
     }
 
     pub fn cancel(&self) {
@@ -1285,9 +1302,7 @@ impl Backend {
     pub fn audition(self: &Arc<Self>, id: u32, settings: Audition) -> CmdResult<()> {
         let program = lock(&self.library).get(id)?.program.clone();
         let started = self.with_synth(|synth| {
-            self.replacing(synth, &[], |synth| {
-                synth.send_edit_buffer(&program).str_err()
-            })?;
+            self.replacing(synth, |synth| synth.send_edit_buffer(&program).str_err())?;
             if !settings.play_note {
                 return Ok(None);
             }
@@ -1331,7 +1346,7 @@ impl Backend {
     pub fn load_sound(&self, program: &Program, slot: Option<Location>) -> CmdResult<()> {
         self.with_synth(|synth| {
             let channel = slot.map(|_| synth_channel(synth));
-            self.replacing(synth, &[], |synth| {
+            self.replacing(synth, |synth| {
                 if let (Some(slot), Some(channel)) = (slot, channel) {
                     synth.select_program(channel, slot).str_err()?;
                     thread::sleep(SELECT_SETTLE);
@@ -1562,7 +1577,6 @@ impl Backend {
                         .into(),
                 );
             }
-            let unnamed = sound.clone();
             if name != was {
                 sound.set_name(name).str_err()?;
             }
@@ -1573,10 +1587,14 @@ impl Backend {
                 |_, _, _| Ok(sound.clone()),
             )?;
             // So that the sound being edited carries the name it was saved under.
+            // It is the same sound, so changes made since the save began stay.
             // It is stored by now, so a failure here isn't one of saving.
-            if name != was && report.failure.is_none() && self.sound_generation() == generation {
-                let _ = self.replacing(synth, &[&unnamed, &sound], |synth| {
-                    synth.send_edit_buffer(&sound).str_err()
+            if name != was && report.failure.is_none() {
+                let replaced = || self.sound_generation() != generation;
+                let channel = lock(&self.setup).channel;
+                let _ = self.edit_sound(synth, channel, replaced, |edited| {
+                    // Checked when it was stored.
+                    let _ = edited.set_name(name);
                 });
             }
             Ok((report, sound))
@@ -2003,7 +2021,9 @@ mod tests {
         outbox.select = Some(at("U1:03"));
         assert!(matches!(outbox.next(), Some(Outgoing::Select(l)) if l == at("U1:03")));
         // Another program takes over: the changes to the old sound go, the reading doesn't.
+        let before = outbox.cleared;
         outbox.clear();
+        assert_ne!(outbox.cleared, before);
         assert!(matches!(outbox.next(), Some(Outgoing::Read(l)) if l == at("U1:02")));
         assert!(outbox.next().is_none());
     }

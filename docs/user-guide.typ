@@ -356,8 +356,10 @@ accent colour.
 
 Before the app replaces a sound that has unsaved changes, with #ui[◀], #ui[▶], #ui[Select on synth], #ui[Initialize], by
 auditioning or by picking a patch in the list (@follow), it asks.
-#ui[Save to slot…] stores the sound and then carries on, #ui[Continue without saving] lets the changes go, and
-#ui[Cancel] leaves everything as it is. Changes made with the synth's knobs while the app is connected count too.
+#ui[Save to slot…] stores the sound and then carries on, unless it was stored over the patch to be auditioned.
+#ui[Continue without saving] lets the changes go, and #ui[Cancel] leaves everything as it is.
+Changes made with the synth's knobs while the app is connected count too, and still do after it has connected
+again, if the sound is still on the synth.
 Changes made before it connected don't: the synth alters some stored sounds as it loads them, so the app can't
 tell those from edits.
 
