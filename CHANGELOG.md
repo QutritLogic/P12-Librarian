@@ -27,6 +27,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   The button now waits until the slot has been read.
 - Choosing "Save to slot…" when asked before an audition, and saving over the patch to be auditioned, gave
   the error "Unknown patch id" and no Undo, though the sound was saved.
+- After disconnecting and connecting again, the app said that another sound had taken the place of one with
+  unsaved changes, and no longer counted it as unsaved, though it was still on the synth.
+- When auditioning, initializing or "Bring it back" failed, the app also offered to bring back the sound
+  that was still on the synth.
 
 ## [3.4.0] - 2027-01-01
 

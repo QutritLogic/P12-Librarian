@@ -154,6 +154,9 @@ pub struct App {
     /// Copies of sounds replaced unsaved, offered to be brought back one at a
     /// time, the first first.
     pub recovered: Vec<Recovered>,
+    /// The sound being read may be the last of those, still on the synth after
+    /// all: it connected again, or what was to replace the sound failed.
+    may_be_there: bool,
     /// In zen mode: whether the window was fullscreen before it.
     pub zen: Option<bool>,
     /// The sound is such a copy brought back, from this slot if known.
@@ -281,6 +284,7 @@ impl App {
             connected: false,
             auditioned: None,
             recovered: Vec::new(),
+            may_be_there: false,
             zen: None,
             brought_back: None,
             os_version: String::new(),
@@ -387,12 +391,16 @@ impl App {
         match self.backend.take_sound() {
             Some(Some(sound)) => {
                 self.controls.load(&sound);
+                self.check_still_there(&sound);
                 if std::mem::take(&mut self.find_sound) {
                     let slot = self.synth_selected.or_else(|| self.last_program());
                     self.search = Some(find::Search::new(sound, slot));
                 }
             }
-            Some(None) => self.controls.unread(),
+            Some(None) => {
+                self.controls.unread();
+                self.may_be_there = false;
+            }
             None => {}
         }
         for (location, program) in self.backend.take_slots() {
@@ -450,6 +458,7 @@ impl App {
         if self.dialog.is_none()
             && self.context_menu.is_none()
             && self.drag.is_none()
+            && !(self.connected && self.may_be_there)
             && self.recovered.first().is_some_and(|r| r.announce)
         {
             self.dialog = Some(Dialog::Recovered);
@@ -495,6 +504,29 @@ impl App {
         }
     }
 
+    /// Takes back the offer of a copy of `sound`, just read, if it turns out
+    /// that the sound wasn't replaced. It still has changes that aren't saved.
+    fn check_still_there(&mut self, sound: &Program) {
+        if std::mem::take(&mut self.may_be_there)
+            && let Some(last) = self.recovered.last()
+            && backend::same_sound(&last.program, sound)
+        {
+            self.recovered.pop();
+            self.controls.mark_unsaved();
+        }
+    }
+
+    /// What was to replace the sound being edited failed, so that is read again
+    /// to see that it is still there.
+    fn not_replaced(&mut self, unsaved: bool, e: String) {
+        self.controls.read_again();
+        if unsaved {
+            self.controls.mark_unsaved();
+            self.may_be_there = true;
+        }
+        self.error(e);
+    }
+
     /// The slot the sound being edited came from, if known.
     fn sound_slot(&self) -> Option<Location> {
         let selected = self.synth_selected.filter(|_| self.auditioned.is_none());
@@ -528,12 +560,8 @@ impl App {
             let sent = b.load_sound(&recovered.program, slot);
             Ok(Box::new(move |app: &mut App| {
                 if let Err(e) = sent {
-                    app.controls.read_again();
-                    if unsaved {
-                        app.controls.mark_unsaved();
-                    }
                     app.recovered.insert(0, recovered);
-                    app.error(e);
+                    app.not_replaced(unsaved, e);
                     return;
                 }
                 app.controls.replaced();
@@ -829,8 +857,11 @@ impl App {
             let result = b.connect(input, output);
             Ok(Box::new(move |app: &mut App| match result {
                 Ok(version) => {
+                    let unsaved = app.controls.unsaved();
                     app.controls.forget();
                     app.keep_lost(true);
+                    // Unless it was switched off, the sound is still on it.
+                    app.may_be_there = unsaved;
                     app.brought_back = None;
                     app.os_version = version;
                     app.connected = true;
@@ -2198,11 +2229,7 @@ impl App {
             let sent = b.init_sound();
             Ok(Box::new(move |app: &mut App| {
                 if let Err(e) = sent {
-                    app.controls.read_again();
-                    if unsaved {
-                        app.controls.mark_unsaved();
-                    }
-                    app.error(e);
+                    app.not_replaced(unsaved, e);
                     return;
                 }
                 app.controls.replaced();
@@ -2229,11 +2256,7 @@ impl App {
             let sent = b.audition(patch.id, settings);
             Ok(Box::new(move |app: &mut App| {
                 if let Err(e) = sent {
-                    app.controls.read_again();
-                    if unsaved {
-                        app.controls.mark_unsaved();
-                    }
-                    app.error(e);
+                    app.not_replaced(unsaved, e);
                     return;
                 }
                 let note = if settings.play_note {

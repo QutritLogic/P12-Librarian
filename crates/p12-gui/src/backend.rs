@@ -456,7 +456,7 @@ pub fn keep_recovered(program: &Program) -> CmdResult<()> {
 
 /// Whether two programs are the same sound, but for the byte that slots don't
 /// keep, whichever of them came from a slot.
-fn same_sound(a: &Program, b: &Program) -> bool {
+pub fn same_sound(a: &Program, b: &Program) -> bool {
     a.is_stored_as(b) || b.is_stored_as(a)
 }
 
