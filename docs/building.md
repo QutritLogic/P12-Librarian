@@ -136,7 +136,8 @@ p12 --port simulator identify                          # the CLI, if a real synt
 It answers Device Inquiry (OS 1.4.2), program, edit buffer and Global parameter requests,
 stores programs written to U1-U4 and ignores writes to the Factory banks. Type a slot such as
 `U2:38`, or `+` or `-`, and Enter to select a program as from the synth's panel, or
-`lpf.frequency=80` to turn a knob, `play 90 3C 64` to send MIDI bytes as from its keys and wheels, or `init` to load a basic patch without saying so. It logs the MIDI clock it is
+`lpf.frequency=80` to turn a knob, `play 90 3C 64` to send MIDI bytes as from its keys and wheels, `init` to load a basic patch without saying so, or
+`compare` to press its Compare button, which it doesn't say either. It logs the MIDI clock it is
 sent: starts, stops, and every four beats the tempo and how even it was. The last ten slots
 of U4 repeat programs from U1, some renamed, so Compare and the duplicate badges have
 something to find. With a real Prophet 12 connected as well, the app picks whichever port

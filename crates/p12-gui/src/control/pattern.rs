@@ -40,7 +40,7 @@ impl State {
         *self = Self::default();
     }
 
-    fn held(&self) -> bool {
+    pub fn held(&self) -> bool {
         self.touched.is_some_and(|t| t.elapsed() < HOLD)
     }
 

@@ -22,6 +22,12 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Compare on the Controls page: hear the sound without the changes made since it was loaded or saved, and
   click again to get them back.
 
+### Fixed
+
+- While Compare was on on the synth itself, the app lost track of the changes that weren't saved: it didn't ask
+  before replacing the sound, or said that the changes had been lost though they came back. It now shows
+  that Compare is on, and keeps your changes until it is turned off.
+
 ## [3.5.0] - 2027-01-02
 
 ### Added

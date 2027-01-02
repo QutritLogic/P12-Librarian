@@ -632,10 +632,29 @@ impl App {
         self.send(sent);
     }
 
-    /// Puts the changes back in the sound being edited. Returns whether they
-    /// were out.
+    /// Goes on with the saved sound, if it was loaded again on the synth rather
+    /// than compared. A copy of the one with the changes is kept.
+    pub fn drop_edited(&mut self) {
+        self.controls.drop_edited();
+        self.keep_lost(false);
+    }
+
+    /// Whether the synth's own Compare is on, so that the sound being edited
+    /// can't be stored. Says so.
+    fn compare_in_the_way(&mut self) -> bool {
+        let on = self.controls.compared_on_synth();
+        if on {
+            self.error(
+                "Compare is on on the synth, so it would store the sound without your changes. Turn it off there first. Nothing was written.",
+            );
+        }
+        on
+    }
+
+    /// Puts the changes back in the sound being edited, unless the synth's own
+    /// Compare has them. Returns whether they were out.
     pub fn end_compare(&mut self) -> bool {
-        let comparing = self.controls.comparing();
+        let comparing = self.controls.comparing() && !self.controls.compared_on_synth();
         if comparing && self.connected {
             let sent = self.controls.compare(false);
             self.send(sent);
@@ -2357,6 +2376,9 @@ impl App {
 
     /// Asks where to store the sound being edited on the synth.
     pub fn start_save_sound(&mut self, then: Option<Replace>) {
+        if self.compare_in_the_way() {
+            return;
+        }
         self.end_compare();
         let Some(name) = self.controls.name.clone() else {
             return;
@@ -2381,6 +2403,9 @@ impl App {
         was: (String, u64),
         then: Option<Replace>,
     ) {
+        if self.compare_in_the_way() {
+            return;
+        }
         self.run_write("Saving", move |b| {
             let (report, stored) = b.save_sound(target, &name, (&was.0, was.1))?;
             Ok(Box::new(move |app: &mut App| {
