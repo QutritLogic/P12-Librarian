@@ -14,6 +14,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+## [3.6.0] - 2027-01-02
+
 ### Added
 
 - The clock of a MIDI keyboard or sequencer passed through the app can go to the synth too, with its Start
@@ -600,7 +602,8 @@ Instruments) Prophet 12.
 - A PDF user guide (F1) and the `p12` command-line tool.
 - The Debian package `p12-librarian` for Linux Mint and Ubuntu (amd64).
 
-[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.5.0...HEAD
+[Unreleased]: https://github.com/QutritLogic/P12-Studio/compare/v3.6.0...HEAD
+[3.6.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.4.0...v3.5.0
 [3.4.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/QutritLogic/P12-Studio/compare/v3.2.0...v3.3.0
