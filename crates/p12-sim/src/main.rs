@@ -61,6 +61,11 @@ struct Cli {
 struct Synth {
     programs: BTreeMap<Location, Program>,
     edit_buffer: Program,
+    /// The other of the two sounds its Compare button goes between, once it has
+    /// been pressed: the saved one, or while that is on, the one being edited.
+    compared: Option<Program>,
+    /// Compare is on.
+    comparing: bool,
     writes: usize,
     globals: Vec<u8>,
 }
@@ -247,10 +252,27 @@ fn typed_location(current: Location, line: &str) -> Option<Location> {
     }
 }
 
+/// Presses the Compare button. As on the synth, nothing of it is sent, and what
+/// is changed while it is on stays in the sound compared with.
+fn compare(synth: &mut Synth, current: Location) {
+    let saved = || synth.programs[&current].clone();
+    let other = synth.compared.take().unwrap_or_else(saved);
+    synth.compared = Some(std::mem::replace(&mut synth.edit_buffer, other));
+    synth.comparing = !synth.comparing;
+}
+
+/// Puts another sound in the edit buffer, which ends Compare.
+fn load_sound(synth: &mut Synth, sound: Program) {
+    synth.edit_buffer = sound;
+    synth.compared = None;
+    synth.comparing = false;
+}
+
 /// Loads `location` into the edit buffer and returns the MIDI the synth sends
 /// when it is selected on its panel: Bank Select, then Program Change.
 fn select(synth: &mut Synth, location: Location) -> ([u8; 3], [u8; 2]) {
-    synth.edit_buffer = synth.programs[&location].clone();
+    let program = synth.programs[&location].clone();
+    load_sound(synth, program);
     ([0xB0, 32, location.bank()], [0xC0, location.program()])
 }
 
@@ -403,7 +425,7 @@ fn answer(synth: &mut Synth, cli: &Cli, bytes: &[u8]) -> Option<Message> {
             synth.writes += 1;
             // As OS 1.4.2.3 does, whichever slot the program is for.
             if location.is_user() {
-                synth.edit_buffer = program.clone();
+                load_sound(synth, program.clone());
             }
             if !location.is_user() {
                 println!("Write to {location} ignored: Factory banks are read-only");
@@ -426,7 +448,7 @@ fn answer(synth: &mut Synth, cli: &Cli, bytes: &[u8]) -> Option<Message> {
         }
         Message::EditBufferDump(program) => {
             println!("Loaded into the edit buffer: {}", program.name());
-            synth.edit_buffer = program;
+            load_sound(synth, program);
             None
         }
         Message::GlobalsDump(_) | Message::DeviceInquiryReply { .. } => None,
@@ -458,6 +480,8 @@ fn run(cli: Cli) -> Result<()> {
     }
     let edit_buffer = programs[&Location::new(0, 0).expect("valid")].clone();
     let mut synth = Synth {
+        compared: None,
+        comparing: false,
         programs,
         edit_buffer,
         writes: 0,
@@ -558,8 +582,12 @@ fn run(cli: Cli) -> Result<()> {
                 None => println!("Not MIDI bytes: {line}"),
             },
             Event::Typed(line) if line.trim() == "init" => {
-                synth.edit_buffer = basic_program();
+                load_sound(&mut synth, basic_program());
                 println!("Loaded a basic patch");
+            }
+            Event::Typed(line) if line.trim() == "compare" => {
+                compare(&mut synth, current);
+                println!("Compare {}", if synth.comparing { "on" } else { "off" });
             }
             Event::Typed(line) => match typed_location(current, &line) {
                 Some(location) => {
@@ -617,6 +645,34 @@ mod tests {
     }
 
     #[test]
+    fn compare_keeps_two_sounds_apart() {
+        let programs = generated_banks();
+        let at = Location::new(0, 0).unwrap();
+        let mut synth = Synth {
+            edit_buffer: programs[&at].clone(),
+            programs,
+            compared: None,
+            comparing: false,
+            writes: 0,
+            globals: Vec::new(),
+        };
+        let turn = |synth: &mut Synth, value| synth.edit_buffer.set_value(90, value);
+        let cutoff = |synth: &Synth| synth.edit_buffer.value(90);
+        let saved = cutoff(&synth);
+        turn(&mut synth, 11);
+        compare(&mut synth, at);
+        assert_eq!(cutoff(&synth), saved);
+        turn(&mut synth, 12);
+        compare(&mut synth, at);
+        assert_eq!(cutoff(&synth), Some(11));
+        compare(&mut synth, at);
+        assert_eq!(cutoff(&synth), Some(12));
+        // Loading a program ends it.
+        select(&mut synth, at);
+        assert!(!synth.comparing && cutoff(&synth) == saved);
+    }
+
+    #[test]
     fn typed_lines_turn_knobs() {
         assert_eq!(typed_knob("osc1.shape=saw"), Some(nrpn::messages(1, 3, 1)));
         assert_eq!(typed_knob("osc1.shape=nothing"), None);
@@ -660,6 +716,8 @@ mod tests {
         let programs = generated_banks();
         let edit_buffer = programs[&Location::new(0, 0).unwrap()].clone();
         let mut synth = Synth {
+            compared: None,
+            comparing: false,
             programs,
             edit_buffer,
             writes: 0,
