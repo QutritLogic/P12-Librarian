@@ -55,22 +55,14 @@ impl State {
         }
     }
 
-    /// Takes in a note or velocity changed on the synth.
-    pub fn received(&mut self, place: Place, value: u16) {
-        if self.held() {
-            return;
+    /// Takes in a note or velocity changed on the synth. Returns whether it did:
+    /// not right after a change made here.
+    pub fn received(&mut self, place: Place, value: u16) -> bool {
+        let takes = !self.held();
+        if takes {
+            set_step(&mut self.patterns, place, value);
         }
-        let step = self.patterns[place.layer as usize]
-            .as_mut()
-            .and_then(|pattern| pattern.steps.get_mut(place.step));
-        let (Some(step), Ok(value)) = (step, u8::try_from(value)) else {
-            return;
-        };
-        *step = if place.velocity {
-            Step::from_bytes(step.note_byte(), value)
-        } else {
-            Step::from_bytes(value, step.velocity)
-        };
+        takes
     }
 
     /// Takes a pattern edited on the page and queues what changed: the notes
@@ -105,6 +97,21 @@ impl State {
         *old = new;
         self.touched = Some(Instant::now());
     }
+}
+
+/// Changes a note or velocity as the synth says it.
+pub fn set_step(patterns: &mut [Option<Pattern>; 2], place: Place, value: u16) {
+    let step = patterns[place.layer as usize]
+        .as_mut()
+        .and_then(|pattern| pattern.steps.get_mut(place.step));
+    let (Some(step), Ok(value)) = (step, u8::try_from(value)) else {
+        return;
+    };
+    *step = if place.velocity {
+        Step::from_bytes(step.note_byte(), value)
+    } else {
+        Step::from_bytes(value, step.velocity)
+    };
 }
 
 /// A step like the last one, to add after it.

@@ -12,7 +12,7 @@ use eframe::egui::{
 
 use crate::app::{App, ContextMenu, Drag, OFFLINE, Page, Pane, show_window};
 use crate::backend::Patch;
-use crate::control::{self, Sent};
+use crate::control;
 use crate::dialogs::{Dialog, MenuItem};
 use crate::keyboard;
 use crate::led;
@@ -683,7 +683,8 @@ impl App {
             }
             ui.scope(|ui| self.connection_status(ui));
         }
-        let ready = self.connected && !self.controls.is_stale();
+        let comparing = self.controls.comparing();
+        let ready = self.connected && !self.controls.is_stale() && !comparing;
         for (text, redo, tip) in [
             ("Redo", true, "Do it again (Ctrl+Shift+Z)"),
             (
@@ -703,6 +704,22 @@ impl App {
         }
         if self.controls.section != control::Section::Global {
             let ready = self.connected && self.busy.is_none() && self.controls.name.is_some();
+            let can = comparing || (ready && self.controls.can_compare());
+            let tip = if comparing {
+                "You hear the sound without your changes. Click to get them back."
+            } else if can || !self.controls.unsaved() {
+                "Hear the sound without the changes made since it was loaded or saved"
+            } else {
+                "The app doesn't know how this sound was without its changes"
+            };
+            let compare = style::toggle(RichText::new("Compare"), comparing, &p);
+            if style::add_button(ui, self.connected && can, compare, tip).clicked() {
+                if comparing {
+                    self.end_compare();
+                } else {
+                    self.start_compare();
+                }
+            }
             let tip = "Store the sound being edited in a User slot, after a backup. Until \
                        then, changes here are only in the synth's edit buffer.";
             let save = style::button("Save to slot…", ready && self.controls.unsaved(), &p);
@@ -740,12 +757,8 @@ impl App {
         }
         let ready = self.connected && setup.receives_nrpn;
         self.controls.cables = self.settings.cables;
-        for sent in control::show(ui, &mut self.controls, &p, ready) {
-            match sent {
-                Sent::Parameter(number, value) => self.backend.set_parameter(number, value),
-                Sent::Pattern(layer, pattern) => self.backend.set_pattern(layer, pattern),
-            }
-        }
+        let sent = control::show(ui, &mut self.controls, &p, ready);
+        self.send(sent);
         if self.controls.cables != self.settings.cables {
             let cables = self.controls.cables;
             self.update_settings(|s| s.cables = cables);

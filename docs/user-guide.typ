@@ -349,6 +349,20 @@ synth, when that is a User slot, and shows what the slot holds before #ui[Save] 
 writes, the slot's contents are backed up first, the sound is read back and checked, and #ui[Undo] restores the
 slot. #ui[Write] on the synth keeps the sound too.
 
+== Comparing with the saved sound <compare-sound>
+
+#ui[Compare], beside #ui[Undo], lets you hear the sound without the changes made since it was loaded or saved, like
+#ui[Compare] on the synth. The knobs show the values you hear. Click it again to get your changes back. Only what
+differs is sent, so a note you hold keeps sounding, unless the number of steps in the arpeggiator pattern differs.
+
+The page can't be changed while you compare, apart from the #ui[Global] tab. A knob turned on the synth meanwhile
+keeps its new value. Saving, or anything else that stores or replaces sounds, puts your changes back first. While
+you compare they are only in the app, so a copy is saved in _Recovered sounds_ before they are taken out.
+
+#ui[Compare] can't be used when the app doesn't know how the sound was without its changes: after the synth has
+been disconnected with changes not saved, for example. For a sound changed before the app connected, it goes back to how the
+sound was then.
+
 == Unsaved changes <unsaved>
 
 While the sound has changes that aren't saved, there is a dot after its name and #ui[Save to slot…] is in the
