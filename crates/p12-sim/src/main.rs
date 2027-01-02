@@ -23,7 +23,7 @@ use p12_core::location::{BANKS, bank_name};
 use p12_core::nrpn;
 use p12_core::param::{self, Layer};
 use p12_core::syx::{self, Entry};
-use p12_core::{Location, Message, Program, arp, global};
+use p12_core::{Location, Message, Program, arp, channel, global};
 
 /// A simulated Prophet 12 on virtual MIDI ports, for testing P12 Studio
 /// without the synth. Start it, then start the app: it connects by itself.
@@ -63,6 +63,63 @@ struct Synth {
     edit_buffer: Program,
     writes: usize,
     globals: Vec<u8>,
+}
+
+/// The clock messages in a quarter note.
+const CLOCKS: u32 = 24;
+
+/// The MIDI clock received, for the log.
+#[derive(Default)]
+struct Clock {
+    /// When the last one came, in microseconds.
+    last: Option<u64>,
+    count: u32,
+    /// The time the intervals since the last report add up to, and the shortest
+    /// and longest of them.
+    total: u64,
+    shortest: u64,
+    longest: u64,
+}
+
+impl Clock {
+    /// Takes in a message that came `at`, and returns what there is to say:
+    /// Start, Continue and Stop, and each four beats the tempo and how even it
+    /// was.
+    fn feed(&mut self, at: u64, message: &[u8]) -> Option<String> {
+        if !channel::is_clock(message) {
+            return None;
+        }
+        let what = match message[0] {
+            0xFA => "start",
+            0xFB => "continue",
+            0xFC => "stop",
+            _ => return self.tick(at),
+        };
+        *self = Self::default();
+        Some(format!("Clock {what}"))
+    }
+
+    fn tick(&mut self, at: u64) -> Option<String> {
+        let interval = at.saturating_sub(self.last.replace(at)?);
+        if self.count == 0 {
+            (self.total, self.shortest, self.longest) = (0, u64::MAX, 0);
+        }
+        self.count += 1;
+        self.total += interval;
+        self.shortest = self.shortest.min(interval);
+        self.longest = self.longest.max(interval);
+        if self.count < 4 * CLOCKS {
+            return None;
+        }
+        self.count = 0;
+        let ms = |us: u64| us as f64 / 1000.0;
+        Some(format!(
+            "Clock at {:.1} BPM, {:.2} to {:.2} ms apart",
+            4.0 * 60_000_000.0 / self.total.max(1) as f64,
+            ms(self.shortest),
+            ms(self.longest)
+        ))
+    }
 }
 
 // ───────────────────────────── Generated programs ─────────────────────────────
@@ -414,6 +471,7 @@ fn run(cli: Cli) -> Result<()> {
     let (tx, incoming) = mpsc::channel::<Event>();
     let mut assembler = p12_midi::SysexAssembler::new();
     let mut decoder = nrpn::Decoder::default();
+    let mut clock = Clock::default();
     let mut bank = 0;
     let mut input = MidiInput::new(&cli.name)?;
     input.ignore(Ignore::None);
@@ -421,7 +479,10 @@ fn run(cli: Cli) -> Result<()> {
     let _input = input
         .create_virtual(
             &cli.name,
-            move |_, bytes, _| {
+            move |at, bytes, _| {
+                if let Some(text) = clock.feed(at, bytes) {
+                    println!("{text}");
+                }
                 // Notes from auditioning and parameter changes come as plain MIDI.
                 if let Some(change) = decoder.feed(bytes) {
                     println!("{}", change_text(change));
