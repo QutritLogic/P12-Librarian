@@ -2538,7 +2538,7 @@ dependencies = [
 
 [[package]]
 name = "p12-cli"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2549,14 +2549,14 @@ dependencies = [
 
 [[package]]
 name = "p12-core"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "p12-gui"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "chrono",
  "dirs",
@@ -2578,7 +2578,7 @@ dependencies = [
 
 [[package]]
 name = "p12-midi"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "midir",
  "p12-core",
@@ -2587,7 +2587,7 @@ dependencies = [
 
 [[package]]
 name = "p12-sim"
-version = "3.4.0"
+version = "3.5.0"
 dependencies = [
  "anyhow",
  "clap",
