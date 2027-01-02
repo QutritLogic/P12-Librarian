@@ -14,6 +14,16 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- The keyboard panel shows what is played on the synth itself: its keys light up, and the PW and MW
+  sliders follow its pitch and mod wheels.
+
+### Fixed
+
+- With the keyboard panel open, D played a note instead of disabling the modulation cables selected.
+  It now works on the cables while any are selected.
+
 ## [3.4.0] - 2027-01-01
 
 ### Changed

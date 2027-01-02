@@ -421,6 +421,11 @@ struct Drawer {
 }
 
 impl Controls {
+    /// Whether any cable is selected, which D then disables or enables.
+    pub fn cables_selected(&self) -> bool {
+        !self.pinned.is_empty()
+    }
+
     fn layer(&self) -> Layer {
         self.layer.unwrap_or(Layer::A)
     }

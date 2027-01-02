@@ -9,7 +9,7 @@ use eframe::egui::{
     Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
-use crate::app::App;
+use crate::app::{App, Page};
 use crate::play::CENTRE;
 use crate::style;
 use crate::themes::Palette;
@@ -152,8 +152,15 @@ pub fn lift_unfocused(ctx: &egui::Context, app: &mut App) {
     }
 }
 
+/// Whether a key is left to the cables rather than played: D, by its letter as
+/// for other shortcuts, disables those selected.
+fn for_cables(key: Key, selected: bool) -> bool {
+    selected && key == Key::D
+}
+
 /// Plays from the computer's keyboard while the keys are out, taking those
-/// keys from the shortcuts. Ctrl, Alt and Command shortcuts work as always.
+/// keys from the shortcuts. Ctrl, Alt and Command shortcuts work as always, and
+/// D works on the cables while any are selected.
 pub fn computer_keys(ctx: &egui::Context, app: &mut App) {
     // Their release isn't told to a window that has lost the focus.
     if !keys_out(app) || !ctx.input(|i| i.focused) {
@@ -162,6 +169,7 @@ pub fn computer_keys(ctx: &egui::Context, app: &mut App) {
     }
     // Not while typing somewhere, nor over a dialog or menu.
     let free = app.takes_keys() && ctx.memory(|m| m.focused().is_none());
+    let cables = app.page == Page::Controls && app.controls.cables_selected();
     let events = ctx.input(|i| i.events.clone());
     let mut taken = Vec::new();
     for (at, event) in events.iter().enumerate() {
@@ -175,6 +183,7 @@ pub fn computer_keys(ctx: &egui::Context, app: &mut App) {
         else {
             continue;
         };
+        let left = for_cables(key, cables);
         // By where the key is, whatever the layout puts on it.
         let key = physical_key.unwrap_or(key);
         if !pressed {
@@ -184,7 +193,7 @@ pub fn computer_keys(ctx: &egui::Context, app: &mut App) {
             }
             continue;
         }
-        if !free || modifiers.command || modifiers.ctrl || modifiers.alt {
+        if !free || left || modifiers.command || modifiers.ctrl || modifiers.alt {
             continue;
         }
         let octave = app.settings.keyboard_octave;
@@ -533,7 +542,7 @@ fn slider(
 }
 
 /// The pitch bend, which springs back to the middle, and the mod wheel, which
-/// stays. Both also follow the keyboard passed through.
+/// stays. Both also follow the synth's own and the keyboard passed through.
 fn wheels(ui: &mut Ui, app: &mut App, p: &Palette) {
     let (bent, wheel) = app.backend.wheels();
     let live = app.connected && keys_out(app);
@@ -712,6 +721,15 @@ mod tests {
         assert_eq!(lowest(*OCTAVES.start()), 0);
         // The highest octave's computer keys are all real notes.
         assert!(usize::from(lowest(*OCTAVES.end())) + PLAYING.len() <= 128);
+    }
+
+    #[test]
+    fn d_plays_unless_a_cable_is_selected() {
+        assert!(!for_cables(Key::D, false));
+        assert!(for_cables(Key::D, true));
+        // The others play on.
+        let others = PLAYING.iter().filter(|(key, _)| *key != Key::D);
+        assert!(others.into_iter().all(|&(key, _)| !for_cables(key, true)));
     }
 
     #[test]

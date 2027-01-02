@@ -155,16 +155,30 @@ pub enum FromSynth {
     Selected(Location),
     /// A parameter was changed.
     Changed(nrpn::Change),
+    /// Its keys or wheels were played.
+    Played(Played),
 }
 
-/// Follows what is done on the synth's panel. With MIDI Program Change on (a
+/// Something played on the synth itself, which it sends as it sounds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Played {
+    /// A key was pressed, or let go.
+    Note { note: u8, down: bool },
+    /// The pitch wheel: 0-16383, 8192 at rest.
+    Bend(u16),
+    /// The mod wheel: 0-127.
+    Wheel(u8),
+}
+
+/// Follows what is done on the synth's panel, keys and wheels. With MIDI Program Change on (a
 /// Global parameter), selecting a program sends Bank Select (CC 32) and then
 /// Program Change; with MIDI Param Send on NRPN, turning a knob sends NRPN.
-/// Both verified on a real synth.
+/// Both verified on a real synth, as are notes, pitch bend and CC 1 for the mod wheel.
 #[derive(Default)]
 pub struct Follower {
     status: u8,
-    controller: Option<u8>,
+    /// The first of a message's two data bytes, until the second comes.
+    first: Option<u8>,
     bank: Option<u8>,
     decoder: nrpn::Decoder,
 }
@@ -177,10 +191,11 @@ impl Follower {
                 0xF8..=0xFF => {} // realtime bytes may appear anywhere
                 0x80..=0xF7 => {
                     self.status = b;
-                    self.controller = None;
+                    self.first = None;
                 }
-                _ if self.status & 0xF0 == 0xB0 => match self.controller.take() {
-                    None => self.controller = Some(b),
+                _ if self.status & 0xF0 == 0xB0 => match self.first.take() {
+                    None => self.first = Some(b),
+                    Some(1) => emit(FromSynth::Played(Played::Wheel(b))),
                     Some(32) => self.bank = Some(b),
                     Some(controller) => {
                         if let Some(change) = self.decoder.feed(&[self.status, controller, b]) {
@@ -193,6 +208,17 @@ impl Follower {
                         emit(FromSynth::Selected(location));
                     }
                 }
+                _ if matches!(self.status & 0xF0, 0x80 | 0x90 | 0xE0) => match self.first.take() {
+                    None => self.first = Some(b),
+                    Some(first) => emit(FromSynth::Played(match self.status & 0xF0 {
+                        0xE0 => Played::Bend(u16::from(first) | u16::from(b) << 7),
+                        // A Note On at no velocity lets go too.
+                        kind => Played::Note {
+                            note: first,
+                            down: kind == 0x90 && b > 0,
+                        },
+                    })),
+                },
                 _ => {}
             }
         }
@@ -495,6 +521,7 @@ mod tests {
             follower.feed(bytes, |event| match event {
                 FromSynth::Selected(l) => out.push(l.to_string()),
                 FromSynth::Changed(c) => out.push(format!("{}={}", c.number, c.value)),
+                FromSynth::Played(p) => out.push(format!("{p:?}")),
             });
             out
         };
@@ -505,11 +532,42 @@ mod tests {
         assert!(feed(&[0xB5, 32]).is_empty());
         assert!(feed(&[0xF8, 4]).is_empty());
         assert_eq!(feed(&[0xC5, 0xF8, 0]), ["F1:01"]);
-        // Notes and SysEx are neither.
-        assert!(feed(&[0x90, 32, 3, 0xF0, 0x01, 0x2A, 0xF7]).is_empty());
+        // Pressure and SysEx are neither.
+        assert!(feed(&[0xD0, 32, 3, 0xF0, 0x01, 0x2A, 0xF7]).is_empty());
         assert!(feed(&[0xC0, 99]).is_empty());
         // A parameter change, also with running status.
         assert_eq!(feed(&[0xB0, 99, 4, 98, 90, 6, 1, 38, 2]), ["602=130"]);
+    }
+
+    #[test]
+    fn follows_the_keys_and_wheels() {
+        let mut follower = Follower::default();
+        let mut feed = |bytes: &[u8]| {
+            let mut out = Vec::new();
+            follower.feed(bytes, |event| match event {
+                FromSynth::Played(played) => out.push(played),
+                other => panic!("{other:?}"),
+            });
+            out
+        };
+        let note = |note, down| Played::Note { note, down };
+        assert_eq!(feed(&[0x90, 66, 123]), [note(66, true)]);
+        // Running status, clock in between, and both ways of letting go.
+        assert_eq!(feed(&[68, 0xF8, 10]), [note(68, true)]);
+        assert_eq!(
+            feed(&[68, 0, 0x80, 66, 0]),
+            [note(68, false), note(66, false)]
+        );
+        assert_eq!(
+            feed(&[0xE0, 0, 64, 127, 127]),
+            [Played::Bend(8192), Played::Bend(16383)]
+        );
+        assert_eq!(
+            feed(&[0xB0, 1, 127, 1, 0]),
+            [Played::Wheel(127), Played::Wheel(0)]
+        );
+        // The sustain pedal shows nowhere.
+        assert!(feed(&[0xB0, 64, 127]).is_empty());
     }
 
     #[test]

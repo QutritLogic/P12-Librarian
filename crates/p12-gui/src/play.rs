@@ -1,9 +1,11 @@
 //! What is being played on the synth, from the app and from a keyboard plugged
-//! into the computer, kept track of so that nothing is left sounding.
+//! into the computer, kept track of so that nothing is left sounding, and what
+//! is played on the synth itself, to show it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use p12_core::channel;
+use p12_midi::Played;
 
 /// Where something is played from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,7 +45,10 @@ pub struct Play {
     hold: bool,
     /// The notes Hold keeps sounding, which nothing holds, and their channels.
     kept: BTreeMap<u8, u8>,
-    /// Where the pitch bend and mod wheel were last put, by either.
+    /// The synth's own keys that are down. Only shown: they aren't the app's to
+    /// let go of.
+    synth: BTreeSet<u8>,
+    /// Where the pitch bend and mod wheel were last put, by either or on the synth.
     bend: u16,
     wheel: u8,
 }
@@ -56,6 +61,7 @@ impl Default for Play {
             keyboard: Held::default(),
             hold: false,
             kept: BTreeMap::new(),
+            synth: BTreeSet::new(),
             bend: CENTRE,
             wheel: 0,
         }
@@ -72,6 +78,27 @@ impl Play {
     pub fn disconnect(&mut self) {
         self.stop();
         self.out = None;
+        self.synth.clear();
+        (self.bend, self.wheel) = (CENTRE, 0);
+    }
+
+    /// Takes in what is played on the synth itself. Nothing is sent: it has
+    /// sounded already.
+    pub fn played(&mut self, played: Played) {
+        // From a synth being disconnected: nothing would let a key go.
+        if self.out.is_none() {
+            return;
+        }
+        match played {
+            Played::Note { note, down: true } => {
+                self.synth.insert(note);
+            }
+            Played::Note { note, down: false } => {
+                self.synth.remove(&note);
+            }
+            Played::Bend(to) => self.bend = to,
+            Played::Wheel(to) => self.wheel = to,
+        }
     }
 
     /// Lets go of everything, Hold included.
@@ -99,10 +126,11 @@ impl Play {
         self.hold
     }
 
-    /// The notes sounding: those held, and those Hold keeps.
+    /// The notes sounding: those held, here or on the synth, and those Hold keeps.
     pub fn notes(&self) -> BTreeSet<u8> {
         let held = self.app.notes.keys().chain(self.keyboard.notes.keys());
-        held.chain(self.kept.keys()).copied().collect()
+        let kept = held.chain(self.kept.keys());
+        kept.chain(&self.synth).copied().collect()
     }
 
     /// Where the pitch bend (0-16383) and the mod wheel (0-127) are.
@@ -261,6 +289,36 @@ mod tests {
         assert_eq!(play.wheels(), (CENTRE, 0));
         play.release(Source::Keyboard);
         assert!(sent().is_empty());
+    }
+
+    #[test]
+    fn what_is_played_on_the_synth_is_only_shown() {
+        let (mut play, sent) = connected();
+        let note = |note, down| Played::Note { note, down };
+        play.played(note(60, true));
+        play.played(note(64, true));
+        play.played(Played::Bend(16383));
+        play.played(Played::Wheel(90));
+        assert_eq!(play.notes(), BTreeSet::from([60, 64]));
+        assert_eq!(play.wheels(), (16383, 90));
+        // Hold here doesn't keep them, nor does letting everything go end them.
+        play.set_hold(true);
+        play.played(note(60, false));
+        play.stop();
+        assert_eq!(play.notes(), BTreeSet::from([64]));
+        // One also held here stays lit until both let go.
+        play.send(Source::App, &[0x90, 64, 100], 1);
+        play.played(note(64, false));
+        assert_eq!(play.notes(), BTreeSet::from([64]));
+        play.send(Source::App, &[0x80, 64, 0], 1);
+        assert!(play.notes().is_empty());
+        assert_eq!(sent(), [[0x90, 64, 100], [0x80, 64, 0]]);
+
+        play.played(note(67, true));
+        play.disconnect();
+        play.played(note(69, true));
+        assert!(play.notes().is_empty() && sent().is_empty());
+        assert_eq!(play.wheels(), (CENTRE, 0));
     }
 
     #[test]

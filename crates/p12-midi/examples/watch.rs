@@ -48,6 +48,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 println!("{at:7.1} nrpn {} = {}", change.number, change.value)
             }
             FromSynth::Selected(location) => println!("{at:7.1} selected {location}"),
+            FromSynth::Played(played) => println!("{at:7.1} {played:?}"),
         }
     })?;
     let mut sound = synth.fetch_edit_buffer()?;
