@@ -14,6 +14,12 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 
 ## [Unreleased]
 
+### Added
+
+- The clock of a MIDI keyboard or sequencer passed through the app can go to the synth too, with its Start
+  and Stop, so that the synth's arpeggiator, synced delays and synced LFOs follow its tempo. Turn on "Pass on
+  its clock" in the list the MIDI plug on the keyboard panel opens. It is off unless you turn it on.
+
 ## [3.5.0] - 2027-01-02
 
 ### Added

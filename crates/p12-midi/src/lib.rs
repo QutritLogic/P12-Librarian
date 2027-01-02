@@ -240,10 +240,13 @@ fn send_to(output: &Output, message: &[u8]) -> Result<()> {
 pub struct Player(Output);
 
 impl Player {
-    /// Sends a note, pressure, pitch bend or controller message. Anything that
-    /// could change what the synth has stored is left out (see
+    /// Sends a note, pressure, pitch bend, controller or clock message. Anything
+    /// that could change what the synth has stored is left out (see
     /// `channel::playable`).
     pub fn send(&self, message: &[u8]) -> Result<()> {
+        if channel::is_clock(message) {
+            return send_to(&self.0, message);
+        }
         let channel = message.first().map_or(1, |status| (status & 0x0F) + 1);
         match channel::playable(message, channel) {
             Some(message) => send_to(&self.0, &message),
@@ -258,10 +261,10 @@ pub struct Keyboard {
 }
 
 /// Calls `listener` (on the MIDI input thread) with each message from the input
-/// named `port`, leaving out SysEx, clock and active sensing.
+/// named `port`, leaving out SysEx and active sensing.
 pub fn listen(port: &str, mut listener: impl FnMut(&[u8]) + Send + 'static) -> Result<Keyboard> {
     let mut input = MidiInput::new(CLIENT_NAME)?;
-    input.ignore(Ignore::All);
+    input.ignore(Ignore::SysexAndActiveSense);
     let ports = input.ports();
     let found = ports
         .iter()

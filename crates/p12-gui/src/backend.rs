@@ -20,7 +20,7 @@ use p12_core::sysex::{
     PARAM_NRPN, global_parameter, os_version_text,
 };
 use p12_core::syx::{self, Entry};
-use p12_core::{Location, Message, Program, arp, global, name, nrpn, parse_selection};
+use p12_core::{Location, Message, Program, arp, channel, global, name, nrpn, parse_selection};
 use p12_midi::{FromSynth, Synth};
 
 use crate::play::{Play, Source};
@@ -905,6 +905,11 @@ impl Backend {
         lock(&self.play).set_hold(on);
     }
 
+    /// Whether the clock of the keyboard listened to is passed on to the synth.
+    pub fn pass_clock(&self, on: bool) {
+        lock(&self.play).set_clock(on);
+    }
+
     /// Passes what the MIDI input named `port` plays through to the synth, in
     /// place of the one listened to before.
     pub fn listen_to(&self, port: Option<&str>) -> CmdResult<()> {
@@ -919,6 +924,11 @@ impl Backend {
         let setup = Arc::clone(&self.setup);
         let ctx = self.ctx.clone();
         let keyboard = p12_midi::listen(port, move |message| {
+            // Many times a second, and shown nowhere: no reason to redraw.
+            if channel::is_clock(message) {
+                lock(&play).clock(message);
+                return;
+            }
             let channel = lock(&setup).channel;
             lock(&play).send(Source::Keyboard, message, channel);
             ctx.request_repaint();

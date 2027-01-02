@@ -11,6 +11,12 @@ fn held_back(controller: u8) -> bool {
     matches!(controller, 0 | 6 | 32 | 38 | 96..=101 | 121 | 122 | 124..=127)
 }
 
+/// Whether `message` is MIDI clock, or the Start, Continue or Stop that go with
+/// it. They have no channel.
+pub fn is_clock(message: &[u8]) -> bool {
+    matches!(message, [0xF8 | 0xFA..=0xFC])
+}
+
 /// `message` as it is sent to the synth on `channel` (1-16), or `None` if it
 /// isn't passed on. It is a note, pressure, pitch bend or controller message.
 pub fn playable(message: &[u8], channel: u8) -> Option<Vec<u8>> {
@@ -34,6 +40,25 @@ pub fn playable(message: &[u8], channel: u8) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clock_is_told_from_the_rest() {
+        for status in [0xF8, 0xFA, 0xFB, 0xFC] {
+            assert!(is_clock(&[status]));
+            assert_eq!(playable(&[status], 1), None);
+        }
+        // Time code, song position, active sensing, reset and a note.
+        for message in [
+            &[0xF1, 0][..],
+            &[0xF2, 0, 0],
+            &[0xFE],
+            &[0xFF],
+            &[0x90, 60, 1],
+            &[],
+        ] {
+            assert!(!is_clock(message));
+        }
+    }
 
     #[test]
     fn playing_is_passed_on_in_the_synths_channel() {
