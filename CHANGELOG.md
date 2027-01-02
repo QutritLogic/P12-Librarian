@@ -25,6 +25,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   It now works on the cables while any are selected.
 - Clicking Save in "Save to slot…" while another slot was being read closed the dialog without saving.
   The button now waits until the slot has been read.
+- Choosing "Save to slot…" when asked before an audition, and saving over the patch to be auditioned, gave
+  the error "Unknown patch id" and no Undo, though the sound was saved.
 
 ## [3.4.0] - 2027-01-01
 

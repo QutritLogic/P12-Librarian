@@ -2300,8 +2300,17 @@ impl App {
                         app.brought_back = Some(Some(target));
                     }
                 }
+                // The patch to audition may be the one just saved over.
+                let (then, note) = match then {
+                    Some(Replace::Audition(p)) if app.patch_by_id(p.id).is_none() => {
+                        let gone =
+                            " It replaced the patch to be auditioned, so that wasn't loaded.";
+                        (None, gone)
+                    }
+                    then => (then, ""),
+                };
                 app.changed(
-                    &format!("Saved \"{name}\" to {target} and verified it."),
+                    &format!("Saved \"{name}\" to {target} and verified it.{note}"),
                     report.backup_path,
                     report.failure,
                 );
