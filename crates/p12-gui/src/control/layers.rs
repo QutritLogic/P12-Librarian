@@ -24,8 +24,8 @@ const SYMBOL: f32 = 26.0;
 enum Mode {
     /// One is played at a time.
     Normal,
-    Split,
     Stack,
+    Split,
 }
 
 fn parameter(name: &str) -> Option<&'static Parameter> {
@@ -35,8 +35,8 @@ fn parameter(name: &str) -> Option<&'static Parameter> {
 /// None while the sound isn't known.
 fn mode(controls: &Controls) -> Option<Mode> {
     Some(match value_of(controls, parameter("split.mode")?)? {
-        1 => Mode::Split,
-        2 => Mode::Stack,
+        1 => Mode::Stack,
+        2 => Mode::Split,
         _ => Mode::Normal,
     })
 }
@@ -92,7 +92,7 @@ fn modes(ui: &mut Ui, controls: &mut Controls, ready: bool, sent: &mut Vec<Sent>
     let point = self::parameter("split.point").and_then(|point| value_of(controls, point));
     let known = controls.name.is_some() && !controls.stale;
     ui.add_enabled_ui(ready && known, |ui| {
-        let all = [Mode::Normal, Mode::Split, Mode::Stack];
+        let all = [Mode::Normal, Mode::Stack, Mode::Split];
         for ((value, name), mode) in (0..).zip(parameter.values).zip(all) {
             let choice = ui
                 .selectable_label(now == Some(mode), shown(name))
@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(mode(&controls), None);
         let mut sound = Program::from_bytes(&[0; 1024]).unwrap();
         let number = parameter("split.mode").unwrap().number;
-        for (value, expected) in [(0, Mode::Normal), (1, Mode::Split), (2, Mode::Stack)] {
+        for (value, expected) in [(0, Mode::Normal), (1, Mode::Stack), (2, Mode::Split)] {
             sound.set_value(number, value);
             controls.load(&sound);
             // It is the same for both layers.

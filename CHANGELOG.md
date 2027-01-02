@@ -31,6 +31,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - While Compare was on on the synth itself, the app lost track of the changes that weren't saved: it didn't ask
   before replacing the sound, or said that the changes had been lost though they came back. It now shows
   that Compare is on, and keeps your changes until it is turned off.
+- Split and Stack were mixed up on the Controls page and in `p12 set split.mode`: the synth was split when
+  Stack was chosen, and the other way round.
 
 ## [3.5.0] - 2027-01-02
 
