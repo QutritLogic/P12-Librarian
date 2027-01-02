@@ -767,6 +767,9 @@ impl App {
         self.controls.cables = self.settings.cables;
         let sent = control::show(ui, &mut self.controls, &p, ready);
         self.send(sent);
+        if let Some(said) = self.controls.take_said() {
+            self.info(said);
+        }
         if self.controls.cables != self.settings.cables {
             let cables = self.controls.cables;
             self.update_settings(|s| s.cables = cables);

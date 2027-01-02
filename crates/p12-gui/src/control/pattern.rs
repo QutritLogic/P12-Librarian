@@ -65,6 +65,11 @@ impl State {
         takes
     }
 
+    /// Chooses the notes in view anew, for another pattern.
+    pub fn fit_again(&mut self, layer: Layer) {
+        self.view[layer as usize] = None;
+    }
+
     /// Takes a pattern edited on the page and queues what changed: the notes
     /// and velocities, or all of it if the number of steps did.
     pub fn set(&mut self, layer: Layer, new: Pattern, sent: &mut Vec<Sent>) {

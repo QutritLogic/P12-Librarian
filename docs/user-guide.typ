@@ -341,6 +341,27 @@ To start a new sound, right-click the name and choose #ui[Initialize]: the synth
 *Init Patch*, takes the place of the sound being edited. Nothing is stored until you save it. The first time, the
 app asks for a copy of the Basic Patch, as for #link(<init-slots>)[initializing slots].
 
+== Copying parts of a sound <copy-parts>
+
+Right-click the title of a panel, such as #ui[LFO 1], and choose #ui[Copy LFO 1]. Then right-click the title of another
+LFO and choose #ui[Paste]. The four oscillators, envelopes, LFOs and delays can be pasted into each other, and other
+panels into the same panel elsewhere. Right-click a tab to copy everything on it, such as the whole modulation
+matrix or the arpeggiator pattern.
+
+What you copied stays until you copy something else, so it can be pasted on the other layer, or in another sound after
+selecting that. Selecting another sound replaces the one being edited, so save that first. Pasting changes the sound being
+edited, as turning its knobs would, and #ui[Undo] takes it back in one step.
+
+What the other panel doesn't have, or not in that range, stays as it was: the amplifier envelope has no destination,
+for example, and its amount can't be negative. An LFO's or envelope's own destination is copied with it, but not what
+it does in the modulation matrix.
+
+#example[getting one part of the saved sound back][
+  + Click #ui[Compare] (@compare-sound), right-click the title of the panel and copy it.
+  + Click #ui[Compare] again to get your changes back.
+  + Right-click the title and paste.
+]
+
 == Saving a sound
 
 Nothing is stored until you save it: selecting a program on the synth undoes the changes. #ui[Save to slot…]
