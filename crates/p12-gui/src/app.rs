@@ -14,7 +14,7 @@ use p12_core::Location;
 use p12_core::Program;
 
 use crate::backend::{self, Backend, Patch, Ports, WriteReport};
-use crate::control::Controls;
+use crate::control::{Controls, Sent};
 use crate::dialogs::{self, Dialog, Pending, Replace};
 use crate::find;
 use crate::keyboard;
@@ -113,6 +113,8 @@ pub struct Recovered {
 pub struct App {
     pub page: Page,
     pub controls: Controls,
+    /// The sound last compared, of which a copy has been saved.
+    compared: Option<Program>,
     /// When the Controls page last read the sound again.
     pub polled_at: Instant,
     /// The program last selected on the synth, if it has said.
@@ -226,8 +228,13 @@ pub struct App {
 }
 
 impl Drop for App {
-    /// Nothing is left sounding when the app closes.
+    /// Nothing is left sounding when the app closes, and the synth has the
+    /// sound with its changes.
     fn drop(&mut self) {
+        if self.end_compare() {
+            self.backend.cancel();
+            self.backend.finish_sending();
+        }
         self.backend.stop_playing();
     }
 }
@@ -256,6 +263,7 @@ impl App {
         let mut app = Self {
             page: Page::default(),
             controls: Controls::default(),
+            compared: None,
             synth_selected: None,
             slot_guessed: false,
             picked: None,
@@ -550,6 +558,7 @@ impl App {
             return;
         }
         let recovered = self.recovered.remove(0);
+        self.end_compare();
         // What is there now is kept in turn, if it holds changes.
         let unsaved = self.controls.unsaved();
         self.controls.set_aside();
@@ -559,14 +568,21 @@ impl App {
         self.run("Bringing it back", false, move |b| {
             let sent = b.load_sound(&recovered.program, slot);
             Ok(Box::new(move |app: &mut App| {
-                if let Err(e) = sent {
-                    app.recovered.insert(0, recovered);
-                    app.not_replaced(unsaved, e);
-                    return;
-                }
+                let stored = match sent {
+                    Ok(stored) => stored,
+                    Err(e) => {
+                        app.recovered.insert(0, recovered);
+                        app.not_replaced(unsaved, e);
+                        return;
+                    }
+                };
                 app.controls.replaced();
-                // It isn't stored anywhere.
-                app.controls.mark_unsaved();
+                match stored {
+                    // What it is compared with again, as before it was left.
+                    Some(stored) => app.controls.mark_saved(&stored),
+                    // It isn't stored anywhere.
+                    None => app.controls.mark_unsaved(),
+                }
                 app.auditioned = None;
                 let name = recovered.program.name();
                 if let Some(slot) = slot {
@@ -583,6 +599,48 @@ impl App {
                 }
             }))
         });
+    }
+
+    /// Sends what was changed on the Controls page.
+    pub fn send(&self, sent: Vec<Sent>) {
+        for sent in sent {
+            match sent {
+                Sent::Parameter(number, value) => self.backend.set_parameter(number, value),
+                Sent::Pattern(layer, pattern) => self.backend.set_pattern(layer, pattern),
+            }
+        }
+    }
+
+    /// Lets the sound being edited be heard without its changes. Those are then
+    /// only in the app, so a copy is saved first.
+    pub fn start_compare(&mut self) {
+        if !self.connected || self.busy.is_some() || !self.controls.can_compare() {
+            return;
+        }
+        let Some(copy) = self.controls.copy() else {
+            return;
+        };
+        // One is enough, however often it is compared.
+        if self.compared.as_ref() != Some(&copy) {
+            if let Err(e) = backend::keep_recovered(&copy) {
+                self.error(e);
+                return;
+            }
+            self.compared = Some(copy);
+        }
+        let sent = self.controls.compare(true);
+        self.send(sent);
+    }
+
+    /// Puts the changes back in the sound being edited. Returns whether they
+    /// were out.
+    pub fn end_compare(&mut self) -> bool {
+        let comparing = self.controls.comparing();
+        if comparing && self.connected {
+            let sent = self.controls.compare(false);
+            self.send(sent);
+        }
+        comparing
     }
 
     /// Picks up theme file changes and port changes; keeps the look in step
@@ -752,7 +810,15 @@ impl App {
         job: impl FnOnce(&Arc<Backend>) -> Result<Apply, String> + Send + 'static,
     ) {
         if self.busy.is_none() {
-            self.run(label, false, job);
+            // The sound being edited is put back after the write, so it has to
+            // be the one with its changes.
+            let compared = self.end_compare();
+            self.run(label, false, move |b| {
+                if compared {
+                    b.finish_sending();
+                }
+                job(b)
+            });
             self.writing = true;
         }
     }
@@ -843,6 +909,7 @@ impl App {
         let (Some(input), Some(output)) = (self.input, self.output) else {
             return;
         };
+        let compared = self.end_compare();
         self.connected = false;
         self.connect_at = None;
         // The program may have been changed meanwhile.
@@ -854,6 +921,9 @@ impl App {
             self.ports.outputs.get(output).cloned().unwrap_or_default(),
         );
         self.run("Connecting", false, move |b| {
+            if compared {
+                b.finish_sending();
+            }
             let result = b.connect(input, output);
             Ok(Box::new(move |app: &mut App| match result {
                 Ok(version) => {
@@ -914,6 +984,9 @@ impl App {
     }
 
     pub fn disconnect(&mut self) {
+        if self.end_compare() {
+            self.backend.finish_sending();
+        }
         self.backend.disconnect();
         self.search = None;
         self.connected = false;
@@ -2182,6 +2255,7 @@ impl App {
     /// Does what takes over the sound being edited, after asking if that would
     /// lose changes to it.
     fn replace_sound(&mut self, then: Replace) {
+        self.end_compare();
         if self.connected && self.busy.is_none() && self.controls.unsaved() {
             // So that it can be saved from the question.
             if self.controls.name.is_none() || self.controls.is_stale() {
@@ -2283,6 +2357,7 @@ impl App {
 
     /// Asks where to store the sound being edited on the synth.
     pub fn start_save_sound(&mut self, then: Option<Replace>) {
+        self.end_compare();
         let Some(name) = self.controls.name.clone() else {
             return;
         };

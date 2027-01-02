@@ -380,6 +380,8 @@ pub struct Controls {
     saved: Option<Saved>,
     /// Changed on the synth with nothing to compare with yet.
     turned: bool,
+    /// The sound with its changes, while it is heard without them.
+    edited: Option<Edited>,
     /// The sound as last read, which a copy of it starts from.
     base: Option<Program>,
     /// Copies of sounds replaced with changes unsaved, for `take_lost`.
@@ -390,6 +392,13 @@ pub struct Controls {
 struct Saved {
     values: HashMap<u16, i16>,
     patterns: [Option<arp::Pattern>; 2],
+}
+
+/// What Compare puts back.
+struct Edited {
+    sound: Saved,
+    /// The disabled modulations, as in `Controls`.
+    disabled: HashMap<u16, i16>,
 }
 
 impl Saved {
@@ -468,6 +477,7 @@ impl Controls {
         self.base = None;
         self.saved = None;
         self.turned = false;
+        self.edited = None;
     }
 
     /// The copies kept since this was last asked.
@@ -476,20 +486,25 @@ impl Controls {
     }
 
     /// The sound being edited as it is now, if it has been read: as read,
-    /// with the changes made since.
-    fn copy(&self) -> Option<Program> {
+    /// with the changes made since, also while it is heard without them.
+    pub fn copy(&self) -> Option<Program> {
         let base = self.base.as_ref()?;
         let mut copy = base.clone();
-        for (&number, &value) in self.values.iter().filter(|&(&n, _)| n < global::NRPN) {
+        let now;
+        let edited = match &self.edited {
+            Some(edited) => &edited.sound,
+            None => {
+                now = self.snapshot();
+                &now
+            }
+        };
+        for (&number, &value) in &edited.values {
             // Only what differs: setting a shared parameter sets both layers.
             if base.value(number) != Some(value) {
                 copy.set_value(number, value);
             }
         }
-        for (layer, pattern) in [Layer::A, Layer::B]
-            .into_iter()
-            .zip(self.pattern.patterns())
-        {
+        for (layer, pattern) in [Layer::A, Layer::B].into_iter().zip(&edited.patterns) {
             if let Some(pattern) = pattern
                 && base.arp_pattern(layer) != *pattern
             {
@@ -523,10 +538,84 @@ impl Controls {
     /// as far as they were made since it was first read. It can't be told by
     /// comparing with the stored program (see `Message::EditBufferDump`).
     pub fn unsaved(&self) -> bool {
-        self.turned
-            || self.saved.as_ref().is_some_and(|saved| {
-                saved.values != self.sound_values() || saved.patterns != *self.pattern.patterns()
-            })
+        self.turned || self.comparing() || self.changed()
+    }
+
+    /// Whether the page shows another sound than as first read, or as saved.
+    fn changed(&self) -> bool {
+        self.saved.as_ref().is_some_and(|saved| {
+            saved.values != self.sound_values() || saved.patterns != *self.pattern.patterns()
+        })
+    }
+
+    /// Whether the sound is heard without its changes, which are kept here.
+    pub fn comparing(&self) -> bool {
+        self.edited.is_some()
+    }
+
+    /// Whether there are changes and it is known how the sound was before them.
+    /// A value out of its parameter's range isn't, and couldn't be put back.
+    pub fn can_compare(&self) -> bool {
+        let values = self.values.keys().filter(|&&n| n < global::NRPN);
+        let known = |saved: &Saved| {
+            values.clone().count() == saved.values.len()
+                && values.clone().all(|n| saved.values.contains_key(n))
+        };
+        self.base.is_some()
+            && !self.stale
+            && !self.turned
+            && self.changed()
+            && self.saved.as_ref().is_some_and(known)
+    }
+
+    /// Takes the changes out of the sound, as first read or as saved, or puts
+    /// them back. This isn't a step to undo, and until they are back the sound
+    /// isn't to be changed on the page. Returns what to send.
+    pub fn compare(&mut self, on: bool) -> Vec<Sent> {
+        let mut sent = Vec::new();
+        if on {
+            if self.comparing() || !self.can_compare() {
+                return sent;
+            }
+            self.history.close();
+            self.typing = None;
+            let sound = self.snapshot();
+            let disabled = std::mem::take(&mut self.disabled);
+            self.edited = Some(Edited { sound, disabled });
+            if let Some(saved) = self.saved.take() {
+                self.go_to(&saved, &mut sent);
+                self.saved = Some(saved);
+            }
+        } else if let Some(edited) = self.edited.take() {
+            self.go_to(&edited.sound, &mut sent);
+            self.disabled = edited.disabled;
+        }
+        sent
+    }
+
+    /// Changes what differs in the sound to what it is in `to`.
+    fn go_to(&mut self, to: &Saved, sent: &mut Vec<Sent>) {
+        let now = Instant::now();
+        let mut from = HashMap::new();
+        for parameter in param::parameters() {
+            for layer in [Layer::A, Layer::B] {
+                let number = parameter.number_in(layer);
+                let Some(&value) = to.values.get(&number) else {
+                    continue;
+                };
+                if self.values.get(&number) == Some(&value) {
+                    continue;
+                }
+                from.extend(self.pointing(number, now).map(|at| (number, at)));
+                put(self, number, (value, parameter.to_wire(value)), sent);
+            }
+        }
+        for (layer, pattern) in [Layer::A, Layer::B].into_iter().zip(&to.patterns) {
+            if let Some(pattern) = pattern {
+                self.pattern.set(layer, pattern.clone(), sent);
+            }
+        }
+        self.glide = self.smooth.then_some(Glide { from, since: now });
     }
 
     /// The sound is stored, as in `stored`. What has been changed here since is
@@ -695,6 +784,10 @@ impl Controls {
             self.asked = true;
         } else {
             self.changed_on_synth(|n| changed.contains(&n));
+            if let Some(edited) = &mut self.edited {
+                let new = changed.iter().filter_map(|&n| Some((n, sound.value(n)?)));
+                edited.sound.values.extend(new);
+            }
         }
         self.load(sound);
         another
@@ -741,7 +834,11 @@ impl Controls {
     pub fn received(&mut self, change: nrpn::Change) {
         if let Some(place) = arp::place(change.number) {
             self.turned |= self.saved.is_none();
-            self.pattern.received(place, change.value);
+            if self.pattern.received(place, change.value)
+                && let Some(edited) = &mut self.edited
+            {
+                pattern::set_step(&mut edited.sound.patterns, place, change.value);
+            }
             return;
         }
         let found = param::by_number(change.number)
@@ -753,6 +850,12 @@ impl Controls {
         if let Some(value) = parameter.from_wire(change.value).filter(|_| !held) {
             if self.values.insert(change.number, value) != Some(value) {
                 self.changed_on_synth(|n| n == change.number);
+            }
+            // Turned while comparing, it stays as turned.
+            if let Some(edited) = &mut self.edited
+                && change.number < global::NRPN
+            {
+                edited.sound.values.insert(change.number, value);
             }
             self.arrive(change.number);
         }
@@ -812,6 +915,9 @@ fn shown(name: &str) -> String {
 /// The page. Returns what was changed on it this frame.
 pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> Vec<Sent> {
     let mut sent = Vec::new();
+    // The Global settings aren't part of the sound compared.
+    let comparing = controls.comparing();
+    let ready = ready && (!comparing || controls.section == Section::Global);
     match &controls.glide {
         Some(glide) if glide.since.elapsed() < GLIDE => ui.ctx().request_repaint(),
         _ => controls.glide = None,
@@ -822,7 +928,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         .asked_step
         .take()
         .or_else(|| step_key(ui, controls));
-    if let Some(redo) = asked.filter(|_| ready && !controls.stale) {
+    if let Some(redo) = asked.filter(|_| ready && !controls.stale && !comparing) {
         step(controls, redo, &mut sent);
     }
     let dragged = sources::dragged(ui.ctx());
@@ -1257,7 +1363,7 @@ fn value_text(parameter: &Parameter, value: Option<i16>) -> String {
 fn change(controls: &mut Controls, parameter: &Parameter, new: Option<i16>, sent: &mut Vec<Sent>) {
     let Some(new) = new else { return };
     let number = parameter.number_in(controls.layer());
-    if controls.stale && number < global::NRPN {
+    if (controls.stale || controls.comparing()) && number < global::NRPN {
         return;
     }
     controls.arrive(number);
@@ -2086,6 +2192,122 @@ mod tests {
         change(&mut controls, cutoff, Some(50), &mut sent);
         controls.forget();
         assert_eq!(controls.take_lost(), [sound(50)]);
+    }
+
+    #[test]
+    fn compares_with_the_sound_before_its_changes() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let resonance = param::find("lpf.resonance").unwrap();
+        let mut controls = Controls::default();
+        let mut sent = Vec::new();
+        controls.load(&sound(20));
+        assert!(!controls.can_compare());
+        change(&mut controls, cutoff, Some(90), &mut sent);
+        controls.disabled.insert(7, 5);
+        let edited = controls.copy().unwrap();
+
+        // Only what differs is sent, and the changes are still unsaved.
+        let sent = controls.compare(true);
+        assert!(matches!(sent[..], [Sent::Parameter(n, 20)] if n == cutoff.number));
+        assert!(controls.comparing() && controls.unsaved() && controls.disabled.is_empty());
+        assert_eq!(value_of(&controls, cutoff), Some(20));
+        assert!(controls.compare(true).is_empty());
+        // Not to be changed here, but what is turned on the synth stays.
+        change(&mut controls, cutoff, Some(50), &mut Vec::new());
+        assert_eq!(value_of(&controls, cutoff), Some(20));
+        controls.received(nrpn::Change {
+            channel: 1,
+            number: resonance.number,
+            value: 33,
+        });
+        // Reading the sound as heard doesn't lose them.
+        let mut heard = sound(20);
+        heard.set_value(resonance.number, 33);
+        assert!(!controls.polled(&heard));
+
+        let sent = controls.compare(false);
+        assert!(matches!(sent[..], [Sent::Parameter(n, 90)] if n == cutoff.number));
+        let mut both = edited.clone();
+        both.set_value(resonance.number, 33);
+        assert_eq!(controls.copy().unwrap(), both);
+        assert_eq!(controls.disabled.get(&7), Some(&5));
+        // Still one step to undo.
+        step(&mut controls, false, &mut Vec::new());
+        assert_eq!(value_of(&controls, cutoff), Some(20));
+        assert!(!controls.can_undo());
+    }
+
+    #[test]
+    fn a_sound_replaced_while_comparing_leaves_its_changes() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&sound(20));
+        change(&mut controls, cutoff, Some(90), &mut Vec::new());
+        controls.compare(true);
+        controls.load(&sound(20));
+        controls.replaced();
+        assert!(!controls.comparing());
+        assert_eq!(controls.take_lost(), [sound(90)]);
+        // Nothing of it goes to the next sound.
+        controls.load(&sound(30));
+        assert!(controls.compare(false).is_empty() && !controls.unsaved());
+    }
+
+    #[test]
+    fn a_sound_whose_saved_version_is_not_known_is_not_compared() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&sound(20));
+        controls.mark_unsaved();
+        change(&mut controls, cutoff, Some(90), &mut Vec::new());
+        assert!(controls.unsaved() && !controls.can_compare());
+        assert!(controls.compare(true).is_empty() && !controls.comparing());
+        controls.mark_saved(&sound(40));
+        assert!(controls.can_compare());
+    }
+
+    #[test]
+    fn a_changed_value_that_was_out_of_range_is_not_compared() {
+        let shape = param::find("osc1.shape").unwrap();
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut bytes = [0; 1024];
+        let offset = (0..512)
+            .find(|&i| {
+                let mut one = [0; 1024];
+                one[i] = 1;
+                Program::from_bytes(&one).unwrap().value(shape.number) == Some(1)
+            })
+            .unwrap();
+        bytes[offset] = 99;
+        let odd = Program::from_bytes(&bytes).unwrap();
+        assert_eq!(odd.value(shape.number), None);
+        let mut controls = Controls::default();
+        controls.load(&odd);
+        change(&mut controls, cutoff, Some(90), &mut Vec::new());
+        // Left as it is, it is in no one's way.
+        assert!(controls.can_compare());
+        put(&mut controls, shape.number, (2, 2), &mut Vec::new());
+        assert!(controls.unsaved() && !controls.can_compare());
+    }
+
+    #[test]
+    fn compares_patterns() {
+        let mut controls = Controls::default();
+        let before = sound(20);
+        controls.load(&before);
+        let was = before.arp_pattern(Layer::A);
+        // One with another number of steps, which is sent whole.
+        let mut new = was.clone();
+        if new.steps.len() > 1 {
+            new.steps.pop();
+        } else {
+            new.steps.push(arp::Step::new(60, 100));
+        }
+        controls.pattern.set(Layer::A, new.clone(), &mut Vec::new());
+        let sent = controls.compare(true);
+        assert!(matches!(&sent[..], [Sent::Pattern(Layer::A, p)] if *p == was));
+        let sent = controls.compare(false);
+        assert!(matches!(&sent[..], [Sent::Pattern(Layer::A, p)] if *p == new));
     }
 
     #[test]

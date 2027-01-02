@@ -439,7 +439,7 @@ pub struct RestoreSlot {
     pub name: String,
 }
 
-/// How long `check_sound` waits for changes on their way to the synth.
+/// How long `finish_sending` waits for changes on their way to the synth.
 const CHECK_WAIT: Duration = Duration::from_secs(1);
 /// The folder in the backup folder for copies of sounds replaced unsaved.
 const RECOVERED_DIR: &str = "Recovered sounds";
@@ -1026,10 +1026,7 @@ impl Backend {
     pub fn check_sound(self: &Arc<Self>) {
         let backend = Arc::clone(self);
         thread::spawn(move || {
-            let give_up = Instant::now() + CHECK_WAIT;
-            while lock(&backend.outbox).sending && Instant::now() < give_up {
-                thread::sleep(Duration::from_millis(5));
-            }
+            backend.finish_sending();
             let mut synth = lock(&backend.synth);
             let generation = backend.sound_generation();
             let idle = !lock(&backend.outbox).sending;
@@ -1064,6 +1061,14 @@ impl Backend {
     pub fn set_parameter(self: &Arc<Self>, number: u16, value: u16) {
         lock(&self.outbox).set(number, value);
         self.send_queued();
+    }
+
+    /// Waits for the changes on their way to the synth, but not for long.
+    pub fn finish_sending(&self) {
+        let give_up = Instant::now() + CHECK_WAIT;
+        while lock(&self.outbox).sending && Instant::now() < give_up {
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Gives the sound being edited a pattern with another number of steps.
@@ -1352,16 +1357,24 @@ impl Backend {
 
     /// Puts a sound in the edit buffer, first selecting `slot` on the synth if
     /// given, so that its panel shows where the sound came from. Nothing is
-    /// stored on the synth.
-    pub fn load_sound(&self, program: &Program, slot: Option<Location>) -> CmdResult<()> {
+    /// stored on the synth. Returns the slot's own sound, as the synth loaded
+    /// it, if it could be read.
+    pub fn load_sound(
+        &self,
+        program: &Program,
+        slot: Option<Location>,
+    ) -> CmdResult<Option<Program>> {
         self.with_synth(|synth| {
             let channel = slot.map(|_| synth_channel(synth));
             self.replacing(synth, |synth| {
+                let mut stored = None;
                 if let (Some(slot), Some(channel)) = (slot, channel) {
                     synth.select_program(channel, slot).str_err()?;
                     thread::sleep(SELECT_SETTLE);
+                    stored = synth.fetch_edit_buffer().ok();
                 }
-                synth.send_edit_buffer(program).str_err()
+                synth.send_edit_buffer(program).str_err()?;
+                Ok(stored)
             })
         })
     }
@@ -1723,7 +1736,8 @@ impl Backend {
     /// Starts a new sound: puts the init template in the edit buffer. Nothing
     /// is stored on the synth.
     pub fn init_sound(&self) -> CmdResult<()> {
-        self.load_sound(&Self::init_sound_template()?, None)
+        self.load_sound(&Self::init_sound_template()?, None)?;
+        Ok(())
     }
 
     /// Writes the init template, named "Init Patch", to User slots, with backup
