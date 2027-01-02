@@ -370,6 +370,10 @@ fn fold_button(ui: &mut Ui, folded: bool) -> egui::Response {
     response
 }
 
+const CLOCK_TIP: &str = "The synth's arpeggiator, and its delays and LFOs with Sync on, follow the \
+    tempo of the keyboard or sequencer. In the synth's Global settings, Clock mode has to be Slave \
+    or Slave thru, and Clock cable the connection this app uses.";
+
 /// The keyboard passed through to the synth: a MIDI plug, coloured by how it
 /// stands, which opens the list of them.
 fn input_choice(ui: &mut Ui, app: &mut App, p: &Palette) {
@@ -379,6 +383,7 @@ fn input_choice(ui: &mut Ui, app: &mut App, p: &Palette) {
         .map(|name| port_stem(name).to_string())
         .collect();
     let mut chosen = app.settings.keyboard_input.clone();
+    let mut clock = app.settings.keyboard_clock;
     let (colour, state, problem) = match &chosen {
         None => (p.muted, "No MIDI keyboard chosen.".to_string(), false),
         Some(name) if !names.contains(name) => {
@@ -388,7 +393,12 @@ fn input_choice(ui: &mut Ui, app: &mut App, p: &Palette) {
         Some(name) => match &app.keyboard_error {
             Some(error) => (p.danger, error.clone(), true),
             None => {
-                let state = format!("{} plays through to the synth.", shown(name));
+                let clock = if app.settings.keyboard_clock {
+                    ", with its clock"
+                } else {
+                    ""
+                };
+                let state = format!("{} plays through to the synth{clock}.", shown(name));
                 (p.ok, state, false)
             }
         },
@@ -408,9 +418,17 @@ fn input_choice(ui: &mut Ui, app: &mut App, p: &Palette) {
         for name in &names {
             ui.selectable_value(&mut chosen, Some(name.clone()), shown(name));
         }
+        ui.separator();
+        ui.add_enabled_ui(chosen.is_some(), |ui| {
+            ui.checkbox(&mut clock, "Pass on its clock")
+                .on_hover_text(CLOCK_TIP);
+        });
     });
-    if chosen != app.settings.keyboard_input {
-        app.update_settings(|s| s.keyboard_input = chosen);
+    if chosen != app.settings.keyboard_input || clock != app.settings.keyboard_clock {
+        app.update_settings(|s| {
+            s.keyboard_input = chosen;
+            s.keyboard_clock = clock;
+        });
     }
 }
 

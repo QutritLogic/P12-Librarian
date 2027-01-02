@@ -48,6 +48,10 @@ pub struct Play {
     /// The synth's own keys that are down. Only shown: they aren't the app's to
     /// let go of.
     synth: BTreeSet<u8>,
+    /// The keyboard's clock is passed on.
+    clock: bool,
+    /// A clock passed on has been started, and not stopped.
+    running: bool,
     /// Where the pitch bend and mod wheel were last put, by either or on the synth.
     bend: u16,
     wheel: u8,
@@ -62,6 +66,8 @@ impl Default for Play {
             hold: false,
             kept: BTreeMap::new(),
             synth: BTreeSet::new(),
+            clock: false,
+            running: false,
             bend: CENTRE,
             wheel: 0,
         }
@@ -124,6 +130,41 @@ impl Play {
 
     pub fn holding(&self) -> bool {
         self.hold
+    }
+
+    /// Whether the keyboard's clock is passed on. Turning it off stops one that
+    /// is running.
+    pub fn set_clock(&mut self, on: bool) {
+        self.clock = on;
+        if !on {
+            self.stop_clock();
+        }
+    }
+
+    /// Passes the keyboard's clock, Start, Continue or Stop on to the synth, if
+    /// that is wanted.
+    pub fn clock(&mut self, message: &[u8]) {
+        if !self.clock || !channel::is_clock(message) {
+            return;
+        }
+        let Some(out) = &mut self.out else {
+            return;
+        };
+        match message[0] {
+            0xFA | 0xFB => self.running = true,
+            0xFC => self.running = false,
+            _ => {}
+        }
+        out(message);
+    }
+
+    /// Stops a clock that nothing will stop any more.
+    fn stop_clock(&mut self) {
+        if std::mem::take(&mut self.running)
+            && let Some(out) = &mut self.out
+        {
+            out(&[0xFC]);
+        }
     }
 
     /// The notes sounding: those held, here or on the synth, and those Hold keeps.
@@ -196,8 +237,12 @@ impl Play {
         out(&message);
     }
 
-    /// Lets go of what `source` holds, without Hold keeping any of it.
+    /// Lets go of what `source` holds, without Hold keeping any of it, and stops
+    /// its clock.
     pub fn release(&mut self, source: Source) {
+        if source == Source::Keyboard {
+            self.stop_clock();
+        }
         let held = match source {
             Source::App => &self.app,
             Source::Keyboard => &self.keyboard,
@@ -288,6 +333,39 @@ mod tests {
         );
         assert_eq!(play.wheels(), (CENTRE, 0));
         play.release(Source::Keyboard);
+        assert!(sent().is_empty());
+    }
+
+    #[test]
+    fn clock_is_passed_on_only_if_wanted_and_stopped_if_left_running() {
+        let (mut play, sent) = connected();
+        play.clock(&[0xFA]);
+        play.clock(&[0xF8]);
+        assert!(sent().is_empty());
+        play.set_clock(true);
+        for message in [&[0xFA][..], &[0xF8], &[0xFC], &[0xFB], &[0xF8], &[0xFE]] {
+            play.clock(message);
+        }
+        assert_eq!(sent(), [[0xFA], [0xF8], [0xFC], [0xFB], [0xF8]]);
+        // Of the two, only the keyboard has a clock.
+        play.release(Source::App);
+        assert!(sent().is_empty());
+        play.release(Source::Keyboard);
+        assert_eq!(sent(), [[0xFC]]);
+        play.release(Source::Keyboard);
+        assert!(sent().is_empty());
+
+        play.clock(&[0xFA]);
+        play.set_clock(false);
+        play.clock(&[0xF8]);
+        assert_eq!(sent(), [[0xFA], [0xFC]]);
+
+        // Kept on for the next synth, and stopped on the one that is left.
+        play.set_clock(true);
+        play.clock(&[0xFA]);
+        play.disconnect();
+        assert_eq!(sent(), [[0xFA], [0xFC]]);
+        play.clock(&[0xF8]);
         assert!(sent().is_empty());
     }
 

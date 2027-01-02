@@ -124,6 +124,8 @@ pub struct Settings {
     /// The MIDI input played through to the synth, by its name without the
     /// numbers the system adds.
     pub keyboard_input: Option<String>,
+    /// Whether that input's clock is passed on to the synth too.
+    pub keyboard_clock: bool,
     /// The octave of the panel's lowest C; 3 has the synth's middle C. Not
     /// saved: the keys start at C0 each time.
     #[serde(skip)]
@@ -156,6 +158,7 @@ impl Default for Settings {
             keyboard_shown: false,
             keyboard_folded: false,
             keyboard_input: None,
+            keyboard_clock: false,
             keyboard_octave: 0,
             keyboard_velocity: 100,
             last_program: None,

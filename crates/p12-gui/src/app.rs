@@ -890,6 +890,7 @@ impl App {
 
     /// Listens to the chosen keyboard while it is plugged in.
     fn sync_keyboard(&mut self) {
+        self.backend.pass_clock(self.settings.keyboard_clock);
         let chosen = self.settings.keyboard_input.as_deref();
         let wanted = chosen.and_then(|name| {
             let mut inputs = self.ports.inputs.iter();

@@ -502,8 +502,13 @@ pass through to the synth. It is green while one plays through, grey when none i
 chosen is missing or can't be opened. What it plays goes to the synth on the synth's MIDI channel: notes,
 pressure (aftertouch), pitch bend and controllers such as the mod wheel and sustain pedal. It stays on while the
 panel is folded or closed, and picks the keyboard up again when it is plugged back in. SysEx, program changes,
-bank selection, NRPN and clock from it are not passed on, so it can't change what the synth has stored or
-selected.
+bank selection and NRPN from it are not passed on, so it can't change what the synth has stored or selected.
+
+To have the synth follow the tempo of a keyboard or sequencer, turn on #ui[Pass on its clock] in the same list.
+Its MIDI clock, Start and Stop then go to the synth too. On the synth's #ui[Global] settings, #ui[Clock mode] has
+to be #ui[Slave] or #ui[Slave thru], and #ui[Clock cable] the connection the app uses, such as #ui[USB]. In
+those modes the synth's arpeggiator doesn't run without a clock. Leave it off if the synth already gets a clock
+from somewhere else, such as a DAW.
 
 == Audition <audition>
 
