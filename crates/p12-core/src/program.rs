@@ -13,6 +13,8 @@ use crate::{Error, Result, name, offsets};
 /// but byte offsets do NOT equal NRPN numbers: the name NRPNs are 480-499.
 const LAYER_A_NAME: Range<usize> = 402..422;
 const LAYER_B_NAME: Range<usize> = 914..934;
+/// The NRPN number of the first character of Layer A's name, from the manual.
+const NAME_NUMBER: u16 = 480;
 
 /// Each layer is one half of the program. The synth's own "Copy A -> B"
 /// makes the B half an exact copy of the A half, name included (verified by
@@ -171,6 +173,10 @@ impl Program {
             && let Some(value) = parameter.from_wire(wire)
         {
             self.set_value(number, value);
+        } else if let Some(offset) = name_offset(number)
+            && let Ok(byte @ 0x20..0x7F) = u8::try_from(wire)
+        {
+            self.data[offset] = byte;
         }
     }
 
@@ -214,6 +220,23 @@ impl Program {
         field[..name.len()].copy_from_slice(name.as_bytes());
         Ok(())
     }
+}
+
+/// The NRPN numbers and values that give Layer B a name, padded with spaces as
+/// the synth does.
+pub fn layer_b_name_changes(name: &str) -> impl Iterator<Item = (u16, u16)> {
+    let first = NAME_NUMBER + param::LAYER_B_OFFSET;
+    let bytes = name.bytes().chain(std::iter::repeat(b' '));
+    (first..).zip(bytes.take(LAYER_B_NAME.len()).map(u16::from))
+}
+
+/// The byte of a name's character with NRPN `number`, if it is one.
+fn name_offset(number: u16) -> Option<usize> {
+    let layers = [(0, LAYER_A_NAME), (param::LAYER_B_OFFSET, LAYER_B_NAME)];
+    layers.into_iter().find_map(|(layer, mut name)| {
+        let at = number.checked_sub(NAME_NUMBER + layer)?;
+        name.nth(at.into())
+    })
 }
 
 /// The parameter with NRPN `number`, and the byte it is stored in. Shared ones
@@ -403,6 +426,25 @@ mod tests {
         let program = Program::from_bytes(&data).unwrap();
         assert_eq!(program.name(), "BOF Cascade 5th");
         assert_eq!(program.layer_b_name(), "Basic Program B");
+    }
+
+    #[test]
+    fn layer_b_is_named_by_nrpn() {
+        let mut program = named("Pad");
+        let mut numbers = Vec::new();
+        for name in ["A name of 20 letters", "Strings"] {
+            for (number, value) in layer_b_name_changes(name) {
+                program.apply_nrpn(number, value);
+                numbers.push(number);
+            }
+            assert_eq!(program.layer_b_name(), name);
+        }
+        assert_eq!((numbers[0], numbers[19], numbers.len()), (992, 1011, 40));
+        assert_eq!(program.name(), "Pad");
+        // None of them is a parameter or in a pattern.
+        for number in numbers {
+            assert!(param::by_number(number).is_none() && arp::place(number).is_none());
+        }
     }
 
     #[test]

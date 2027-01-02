@@ -25,7 +25,7 @@ use crate::{Error, Result};
 pub const LAYER_B_OFFSET: u16 = 512;
 
 /// One of a program's two layers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Layer {
     A,
     B,
@@ -138,7 +138,9 @@ const WAVES: &[&str] = &[
     "tines", "mellow", "church", "muted", "nasal", "boing", "gothic", "ahhh", "shrill", "ohhhh",
     "buzzzz", "meh",
 ];
-const AB_MODES: &[&str] = &["normal", "split", "stack"];
+/// Seen on a real synth (OS 1.4.2), and in programs named as splits. The manual
+/// has the last two the other way round.
+const AB_MODES: &[&str] = &["normal", "stack", "split"];
 const ARP_MODES: &[&str] = &["up", "down", "up-down", "assign", "random"];
 const ARP_RANGES: &[&str] = &["1-octave", "2-octaves", "3-octaves"];
 const ARP_DIVIDES: &[&str] = &[
@@ -622,6 +624,13 @@ mod tests {
         ] {
             assert_eq!(find(name).unwrap().number, number, "{name}");
         }
+    }
+
+    #[test]
+    fn stack_comes_before_split() {
+        let mode = find("split.mode").unwrap();
+        assert_eq!(mode.parse("stack"), Ok(1));
+        assert_eq!(mode.parse("split"), Ok(2));
     }
 
     #[test]

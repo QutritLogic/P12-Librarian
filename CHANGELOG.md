@@ -22,13 +22,17 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Compare on the Controls page: hear the sound without the changes made since it was loaded or saved, and
   click again to get them back.
 - Copy and paste parts of a sound: right-click the title of a panel on the Controls page, or a tab, and paste
-  it into another of its kind, on either layer or in another sound.
+  it into another of its kind, on either layer or in another sound. Right-click A or B for a whole layer.
+- A symbol between the buttons A and B on the Controls page shows whether the layers are split, stacked or
+  neither. Click it to change that.
 
 ### Fixed
 
 - While Compare was on on the synth itself, the app lost track of the changes that weren't saved: it didn't ask
   before replacing the sound, or said that the changes had been lost though they came back. It now shows
   that Compare is on, and keeps your changes until it is turned off.
+- Split and Stack were mixed up on the Controls page and in `p12 set split.mode`: the synth was split when
+  Stack was chosen, and the other way round.
 
 ## [3.5.0] - 2027-01-02
 

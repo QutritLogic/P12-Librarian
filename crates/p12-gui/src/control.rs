@@ -11,7 +11,7 @@ use eframe::egui::{
     Pos2, Rect, RichText, Sense, Shape, Stroke, Ui, Vec2,
 };
 use p12_core::param::{self, Layer, Parameter};
-use p12_core::{Program, arp, global, nrpn};
+use p12_core::{Program, arp, global, nrpn, program};
 
 use crate::style;
 use crate::themes::Palette;
@@ -20,6 +20,7 @@ use parts::Part;
 
 mod envelope;
 mod history;
+mod layers;
 mod modulation;
 mod parts;
 mod pattern;
@@ -57,8 +58,6 @@ const PANEL_MARGIN: f32 = 11.0;
 /// The width of a title at the left of its panel: "Amplifier envelope" takes
 /// two lines.
 const SIDE_TITLE: f32 = 102.0;
-/// The width of a layer's button: for a name of 19 or 20 characters.
-const LAYER_BUTTON: f32 = 160.0;
 /// What the mod matrix needs for a slot's row, with the panel's edges.
 const MATRIX_WIDTH: f32 = 590.0;
 /// The most either way an amount can be.
@@ -403,6 +402,8 @@ pub struct Controls {
 /// The values and patterns of a sound.
 #[derive(PartialEq)]
 struct Saved {
+    /// Layer B's. Layer A's is the sound's, and isn't changed on the page.
+    name_b: String,
     values: HashMap<u16, i16>,
     patterns: [Option<arp::Pattern>; 2],
 }
@@ -424,7 +425,8 @@ impl Saved {
             .iter()
             .filter(|(n, v)| other.values.get(n) != Some(v));
         let patterns = self.patterns.iter().zip(&other.patterns);
-        values.count() + patterns.filter(|(a, b)| a != b).count()
+        let name = usize::from(self.name_b != other.name_b);
+        values.count() + patterns.filter(|(a, b)| a != b).count() + name
     }
 
     /// Those of `sound`, as `Controls::load` shows them.
@@ -435,6 +437,7 @@ impl Saved {
             .filter_map(|n| Some((n, sound.value(n)?)))
             .collect();
         Self {
+            name_b: sound.layer_b_name(),
             values,
             patterns: [Layer::A, Layer::B].map(|layer| Some(sound.arp_pattern(layer))),
         }
@@ -531,6 +534,11 @@ impl Controls {
                 copy.set_value(number, value);
             }
         }
+        if base.layer_b_name() != edited.name_b {
+            for (number, value) in program::layer_b_name_changes(&edited.name_b) {
+                copy.apply_nrpn(number, value);
+            }
+        }
         for (layer, pattern) in [Layer::A, Layer::B].into_iter().zip(&edited.patterns) {
             if let Some(pattern) = pattern
                 && base.arp_pattern(layer) != *pattern
@@ -556,6 +564,7 @@ impl Controls {
 
     fn snapshot(&self) -> Saved {
         Saved {
+            name_b: self.name_b.clone(),
             values: self.sound_values(),
             patterns: self.pattern.patterns().clone(),
         }
@@ -571,7 +580,9 @@ impl Controls {
     /// Whether the page shows another sound than as first read, or as saved.
     fn changed(&self) -> bool {
         self.saved.as_ref().is_some_and(|saved| {
-            saved.values != self.sound_values() || saved.patterns != *self.pattern.patterns()
+            saved.values != self.sound_values()
+                || saved.patterns != *self.pattern.patterns()
+                || saved.name_b != self.name_b
         })
     }
 
@@ -673,6 +684,7 @@ impl Controls {
         // Knobs may have been turned on the synth since Compare was turned on.
         let but_reported = |saved: &&Saved| {
             saved.patterns == heard.patterns
+                && saved.name_b == heard.name_b
                 && saved.values.len() == heard.values.len()
                 && saved.values.iter().all(|(n, v)| {
                     let now = heard.values.get(n);
@@ -720,7 +732,26 @@ impl Controls {
                 self.pattern.set(layer, pattern.clone(), sent);
             }
         }
+        self.name_layer_b(&to.name_b, sent);
         self.glide = self.smooth.then_some(Glide { from, since: now });
+    }
+
+    /// Gives Layer B another name.
+    fn name_layer_b(&mut self, name: &str, sent: &mut Vec<Sent>) {
+        if self.name_b == name {
+            return;
+        }
+        self.name_b = name.to_string();
+        for (number, value) in program::layer_b_name_changes(name) {
+            self.touched.insert(number, Instant::now());
+            sent.push(Sent::Parameter(number, value));
+        }
+    }
+
+    /// Whether it was just given, and may not be in a sound read yet.
+    fn name_held(&self) -> bool {
+        let mut changes = program::layer_b_name_changes("");
+        changes.next().is_some_and(|(number, _)| self.held(number))
     }
 
     /// The sound is stored, as in `stored`. What has been changed here since is
@@ -857,22 +888,14 @@ impl Controls {
             self.glide = glide;
         }
         self.name = Some(sound.name());
-        self.name_b = sound.layer_b_name();
+        if !self.name_held() {
+            self.name_b = sound.layer_b_name();
+        }
         self.pattern.load(sound);
         if self.saved.is_none() {
             self.saved = Some(self.snapshot());
         }
         self.base = Some(sound.clone());
-    }
-
-    /// How the two layers share the keyboard, if not as usual.
-    pub fn split_mode(&self) -> Option<&'static str> {
-        let number = param::find("split.mode").ok()?.number;
-        match self.values.get(&number)? {
-            1 => Some("Split"),
-            2 => Some("Stack"),
-            _ => None,
-        }
     }
 
     /// Takes in the sound as read again while the page is shown. What the
@@ -1052,13 +1075,8 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
     let mut over = None;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        for layer in [Layer::A, Layer::B] {
-            if layer_button(ui, controls, layer, p).clicked() {
-                controls.layer = Some(layer);
-                controls.typing = None;
-            }
-        }
-        ui.add_space(16.0);
+        layers::show(ui, controls, p, ready && !comparing, &mut sent);
+        ui.add_space(10.0);
         for section in Section::ALL {
             let on = controls.section == section;
             let text = RichText::new(section.title()).color(if on { p.on_accent } else { p.text });
@@ -1231,49 +1249,6 @@ fn title_menu(
         .interact(rect, id, Sense::click())
         .on_hover_text("Right-click to copy or paste");
     parts::menu(&title, controls, part, ready, sent);
-}
-
-/// The button that shows a layer, with the layer's name. Always as wide, so
-/// that the tabs after it stay put.
-fn layer_button(ui: &mut Ui, controls: &Controls, layer: Layer, p: &Palette) -> egui::Response {
-    let on = controls.layer() == layer;
-    let letter = match layer {
-        Layer::A => "A",
-        Layer::B => "B",
-    };
-    let name = match layer {
-        Layer::A => controls.name.as_deref().unwrap_or_default(),
-        Layer::B => &controls.name_b,
-    };
-    let ink = if on { p.on_accent } else { p.text };
-    let size = Vec2::new(LAYER_BUTTON, ui.spacing().interact_size.y);
-    let button = if name.is_empty() {
-        style::toggle(RichText::new(format!("Layer {letter}")).color(ink), on, p)
-    } else {
-        let quiet = if on { p.on_accent } else { p.muted };
-        // One text, as egui adds the gaps between several to the width.
-        let mut text = egui::text::LayoutJob::default();
-        let bold = egui::TextFormat::simple(style::bold(style::BODY), ink);
-        text.append(letter, 0.0, bold);
-        let small = egui::TextFormat::simple(style::body(style::SMALL), quiet);
-        text.append(name, 8.0, small);
-        let button = egui::Button::new(text);
-        if on {
-            button.fill(p.accent).stroke(Stroke::new(1.0, p.accent))
-        } else {
-            button
-        }
-    };
-    let response = ui
-        .allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-            ui.add(button.truncate().min_size(size))
-        })
-        .inner;
-    response.on_hover_text(if name.is_empty() {
-        format!("Show Layer {letter}")
-    } else {
-        format!("Show Layer {letter}: {name}")
-    })
 }
 
 /// The settings of the LFO or envelope clicked in the bar, above it: its knobs,
@@ -1622,6 +1597,7 @@ fn step(controls: &mut Controls, redo: bool, sent: &mut Vec<Sent>) {
                     None => controls.disabled.remove(&number),
                 };
             }
+            Edit::NameB { from, to } => controls.name_layer_b(if redo { &to } else { &from }, sent),
             Edit::Cables(deleted) => controls.restored = (!redo).then_some(deleted),
         }
     }
@@ -2699,13 +2675,9 @@ mod tests {
         change(&mut controls, cutoff, Some(90), &mut sent);
         controls.load(&sound);
         assert_eq!(value_of(&controls, cutoff), Some(90));
-        let split = param::find("split.mode").unwrap().number;
-        assert_eq!(controls.split_mode(), None);
-        controls.values.insert(split, 2);
-        assert_eq!(controls.split_mode(), Some("Stack"));
         controls.forget();
         assert_eq!(value_of(&controls, cutoff), None);
-        assert_eq!((&controls.name, controls.split_mode()), (&None, None));
+        assert_eq!(controls.name, None);
         assert!(controls.wants_sound());
     }
 

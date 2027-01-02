@@ -1,9 +1,9 @@
-//! Copying a part of the sound, a panel or a whole tab, into another one of its
+//! Copying a part of the sound, a panel, a whole tab or a layer, into another one of its
 //! kind: on the same layer, the other one, or in another sound.
 
 use eframe::egui::{self, Response, Ui};
 use p12_core::arp::Pattern;
-use p12_core::param::Parameter;
+use p12_core::param::{self, Layer, Parameter};
 
 use super::history::Edit;
 use super::{Controls, Section, Sent, change, in_panel, set_disabled, value_of};
@@ -16,6 +16,8 @@ pub enum Part {
     Tab(Section),
     /// One of a tab's panels, by its place in `Section::panels`.
     Panel(Section, usize),
+    /// Everything on a layer. What both share, as how they are split, isn't on it.
+    Layer(Layer),
 }
 
 /// What a part can be pasted into: another of the same kind.
@@ -23,6 +25,7 @@ pub enum Part {
 enum Kind {
     /// One of a tab's four panels alike, such as the LFOs.
     OneOfFour(Section),
+    Layer,
     Only(Part),
 }
 
@@ -30,6 +33,7 @@ impl Part {
     fn kind(self) -> Kind {
         match self {
             Self::Panel(section, at) if section.has_four() && at < 4 => Kind::OneOfFour(section),
+            Self::Layer(_) => Kind::Layer,
             _ => Kind::Only(self),
         }
     }
@@ -41,12 +45,18 @@ impl Part {
                 let panel = section.panels().into_iter().nth(at);
                 panel.map(|(title, _)| title).unwrap_or_default()
             }
+            Self::Layer(Layer::A) => "Layer A".into(),
+            Self::Layer(Layer::B) => "Layer B".into(),
         }
     }
 
     /// Its parameters, each with what it is called in any part of this kind.
     fn parameters(self) -> Vec<(&'static str, &'static Parameter)> {
         let (section, only) = match self {
+            Self::Layer(_) => {
+                let own = param::parameters().iter().filter(|p| !p.shared);
+                return own.map(|p| (p.name.as_str(), p)).collect();
+            }
             Self::Tab(section) => (section, None),
             Self::Panel(section, at) => (section, Some(at)),
         };
@@ -70,8 +80,10 @@ pub struct Copied {
     from: String,
     kind: Kind,
     values: Vec<CopiedValue>,
-    /// On the tab with the arpeggiator's pattern.
+    /// Of a layer, and the tab with the arpeggiator's pattern.
     pattern: Option<Pattern>,
+    /// Of a layer.
+    name: Option<String>,
 }
 
 struct CopiedValue {
@@ -82,8 +94,13 @@ struct CopiedValue {
 }
 
 impl Controls {
-    /// Copies a part of the layer shown, as it is heard.
+    /// Copies a part of the layer shown, or the layer that is the part, as it is
+    /// heard.
     pub fn copy_part(&mut self, part: Part) {
+        let before = self.layer;
+        if let Part::Layer(layer) = part {
+            self.layer = Some(layer);
+        }
         let values = part.parameters().into_iter().filter_map(|(name, p)| {
             let number = p.number_in(self.layer());
             let value = value_of(self, p)?;
@@ -96,17 +113,22 @@ impl Controls {
         });
         let values = values.collect();
         let pattern = self.pattern.patterns()[self.layer() as usize].clone();
-        let sound = match self.layer() {
-            p12_core::param::Layer::B if !self.name_b.trim().is_empty() => self.name_b.as_str(),
-            _ => self.name.as_deref().unwrap_or_default(),
+        let name = self.name.as_deref().unwrap_or_default();
+        let name = match self.layer() {
+            Layer::B if !self.name_b.trim().is_empty() => self.name_b.as_str(),
+            _ => name,
         };
-        let from = format!("{} of {}", part.title(), sound.trim());
+        let layer = matches!(part, Part::Layer(_));
+        let own_name = layer.then(|| name.to_string());
+        self.layer = before;
+        let from = format!("{} of {}", part.title(), name.trim());
         self.said = Some(format!("Copied {from}."));
         self.copied = Some(Copied {
             from,
             kind: part.kind(),
             values,
-            pattern: pattern.filter(|_| part == Part::Tab(Section::Pattern)),
+            pattern: pattern.filter(|_| layer || part == Part::Tab(Section::Pattern)),
+            name: own_name,
         });
     }
 
@@ -114,8 +136,8 @@ impl Controls {
         self.copied.as_ref().is_some_and(|c| c.kind == part.kind())
     }
 
-    /// Puts what was copied into `part` of the layer shown, as one step to
-    /// undo. What it hasn't, or not in that range, stays as it is: the
+    /// Puts what was copied into `part` of the layer shown, or into the layer
+    /// that is the part, which is then shown. It is one step to undo. What it hasn't, or not in that range, stays as it is: the
     /// amplifier's envelope has no destination, for one.
     pub fn paste_part(&mut self, part: Part, sent: &mut Vec<Sent>) {
         if !self.fits(part) || self.stale || self.comparing() {
@@ -126,6 +148,10 @@ impl Controls {
         };
         // Apart from a drag or the like just before.
         self.history.close();
+        if let Part::Layer(layer) = part {
+            self.layer = Some(layer);
+            self.typing = None;
+        }
         let layer = self.layer();
         let mut disabled = Vec::new();
         for (name, parameter) in part.parameters() {
@@ -153,6 +179,16 @@ impl Controls {
                 to: to.clone(),
             });
         }
+        // The name of Layer A is the sound's, which is chosen when saving it.
+        if let Some(name) = copied.name.as_ref().filter(|_| layer == Layer::B)
+            && *name != self.name_b
+        {
+            self.history.record(Edit::NameB {
+                from: self.name_b.clone(),
+                to: name.clone(),
+            });
+            self.name_layer_b(name, sent);
+        }
         self.history.close();
         self.said = Some(format!("Pasted {} into {}.", copied.from, part.title()));
         self.copied = Some(copied);
@@ -164,8 +200,7 @@ impl Controls {
     }
 }
 
-/// The menu of a part's title or tab. It can be copied as long as it is shown,
-/// but pasted into only when `ready`.
+/// The menu of a part's title or tab.
 pub fn menu(
     response: &Response,
     controls: &mut Controls,
@@ -173,32 +208,41 @@ pub fn menu(
     ready: bool,
     sent: &mut Vec<Sent>,
 ) {
-    response.context_menu(|ui: &mut Ui| {
-        let readable = controls.name.is_some() && !controls.stale;
-        let copy = egui::Button::new(format!("Copy {}", part.title()));
-        if ui.add_enabled(readable, copy).clicked() {
-            controls.copy_part(part);
-            ui.close();
-        }
-        let fits = controls.fits(part);
-        let (text, tip) = match &controls.copied {
-            Some(copied) if fits => (format!("Paste {}", copied.from), String::new()),
-            Some(copied) => ("Paste".into(), format!("{} doesn't fit here", copied.from)),
-            None => ("Paste".into(), "Nothing has been copied".into()),
-        };
-        let can = fits && ready && readable;
-        if style::add_button(ui, can, egui::Button::new(text), &tip).clicked() {
-            controls.paste_part(part, sent);
-            ui.close();
-        }
-    });
+    response.context_menu(|ui| choices(ui, controls, part, ready, sent));
+}
+
+/// Copy and paste, in a menu. A part can be copied as long as it is shown, but
+/// pasted into only when `ready`.
+pub fn choices(
+    ui: &mut Ui,
+    controls: &mut Controls,
+    part: Part,
+    ready: bool,
+    sent: &mut Vec<Sent>,
+) {
+    let readable = controls.name.is_some() && !controls.stale;
+    let copy = egui::Button::new(format!("Copy {}", part.title()));
+    if ui.add_enabled(readable, copy).clicked() {
+        controls.copy_part(part);
+        ui.close();
+    }
+    let fits = controls.fits(part);
+    let (text, tip) = match &controls.copied {
+        Some(copied) if fits => (format!("Paste {}", copied.from), String::new()),
+        Some(copied) => ("Paste".into(), format!("{} doesn't fit here", copied.from)),
+        None => ("Paste".into(), "Nothing has been copied".into()),
+    };
+    let can = fits && ready && readable;
+    if style::add_button(ui, can, egui::Button::new(text), &tip).clicked() {
+        controls.paste_part(part, sent);
+        ui.close();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use p12_core::arp::Step;
-    use p12_core::param::{self, Layer};
-    use p12_core::{Program, global};
+    use p12_core::{Program, global, program};
 
     use super::*;
     use crate::control::step;
@@ -374,5 +418,104 @@ mod tests {
         controls.paste_part(filter, &mut Vec::new());
         assert_eq!(value(&controls, "lpf.frequency"), Some(90));
         assert_eq!(value(&controls, "hpf.frequency"), Some(30));
+    }
+
+    /// A sound with other values on each layer, an edited one of it, and what
+    /// was sent for that.
+    fn layered() -> (Program, Controls) {
+        let values = [
+            ("osc1.pitch", 40),
+            ("arp.bpm", 90),
+            ("split.mode", 2),
+            ("mod1.amount", 9),
+        ];
+        let mut first = sound("First", &values);
+        let pattern = Pattern {
+            steps: vec![Step::new(60, 90), Step::new(64, 91)],
+        };
+        first.set_arp_pattern(Layer::A, &pattern);
+        // Zero isn't a tempo.
+        first.set_value(param::find("arp.bpm").unwrap().number_in(Layer::B), 120);
+        for (number, value) in program::layer_b_name_changes("Strings") {
+            first.apply_nrpn(number, value);
+        }
+        let mut controls = Controls::default();
+        controls.load(&first);
+        (first, controls)
+    }
+
+    #[test]
+    fn a_layer_goes_into_the_other() {
+        let (first, mut controls) = layered();
+        controls.copy_part(Part::Layer(Layer::A));
+        assert_eq!(controls.take_said().unwrap(), "Copied Layer A of First.");
+        let mut sent = Vec::new();
+        controls.paste_part(Part::Layer(Layer::B), &mut sent);
+        assert_eq!(
+            (controls.layer(), controls.name_b.as_str()),
+            (Layer::B, "First")
+        );
+        // It is what the synth's own Copy A -> B makes, as far as is known of it.
+        let copy = controls.copy().unwrap();
+        for p in param::parameters() {
+            let on = |layer| copy.value(p.number_in(layer));
+            assert_eq!(on(Layer::A), on(Layer::B), "{}", p.name);
+            assert_eq!(on(Layer::A), first.value(p.number), "{}", p.name);
+        }
+        assert_eq!(copy.arp_pattern(Layer::B), first.arp_pattern(Layer::A));
+        assert_eq!(
+            (copy.name(), copy.layer_b_name()),
+            ("First".into(), "First".into())
+        );
+        // What was sent makes the same of the sound on the synth.
+        let mut synth = first.clone();
+        for sent in &sent {
+            match sent {
+                Sent::Parameter(number, value) => synth.apply_nrpn(*number, *value),
+                Sent::Pattern(layer, pattern) => synth.set_arp_pattern(*layer, pattern),
+            }
+        }
+        assert_eq!(synth, copy);
+
+        step(&mut controls, false, &mut Vec::new());
+        assert!(!controls.can_undo() && !controls.unsaved());
+        assert_eq!(controls.copy().unwrap(), first);
+        step(&mut controls, true, &mut Vec::new());
+        assert_eq!(controls.copy().unwrap(), copy);
+        // Compare has the old name too.
+        controls.compare(true);
+        assert_eq!(controls.name_b, "Strings");
+        assert_eq!(controls.copy().unwrap(), copy);
+        controls.compare(false);
+        assert_eq!(controls.name_b, "First");
+    }
+
+    #[test]
+    fn a_layer_leaves_the_name_of_the_sound_and_the_split() {
+        let (_, mut controls) = layered();
+        controls.copy_part(Part::Layer(Layer::B));
+        assert_eq!(controls.take_said().unwrap(), "Copied Layer B of Strings.");
+        controls.replaced();
+        let second = sound("Second", &[("split.mode", 1), ("split.point", 60)]);
+        controls.load(&second);
+        controls.paste_part(Part::Layer(Layer::A), &mut Vec::new());
+        assert_eq!(controls.name.as_deref(), Some("Second"));
+        assert_eq!(value(&controls, "split.mode"), Some(1));
+        assert_eq!(value(&controls, "split.point"), Some(60));
+        // A tab isn't a layer.
+        assert!(!controls.fits(Part::Tab(Section::Oscillators)));
+    }
+
+    #[test]
+    fn a_name_just_given_isnt_lost_to_a_sound_read_before() {
+        let (first, mut controls) = layered();
+        controls.copy_part(Part::Layer(Layer::A));
+        controls.paste_part(Part::Layer(Layer::B), &mut Vec::new());
+        assert!(!controls.polled(&first));
+        assert_eq!(controls.name_b, "First");
+        // Once it has had time to get there, the synth is right.
+        controls.touched.clear();
+        controls.polled(&first);
+        assert_eq!(controls.name_b, "Strings");
     }
 }
