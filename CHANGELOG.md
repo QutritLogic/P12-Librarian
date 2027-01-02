@@ -21,6 +21,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   its clock" in the list the MIDI plug on the keyboard panel opens. It is off unless you turn it on.
 - Compare on the Controls page: hear the sound without the changes made since it was loaded or saved, and
   click again to get them back.
+- Copy and paste parts of a sound: right-click the title of a panel on the Controls page, or a tab, and paste
+  it into another of its kind, on either layer or in another sound.
 
 ### Fixed
 

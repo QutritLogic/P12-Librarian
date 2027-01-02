@@ -16,10 +16,12 @@ use p12_core::{Program, arp, global, nrpn};
 use crate::style;
 use crate::themes::Palette;
 use history::{Edit, History};
+use parts::Part;
 
 mod envelope;
 mod history;
 mod modulation;
+mod parts;
 mod pattern;
 mod sources;
 
@@ -392,6 +394,10 @@ pub struct Controls {
     base: Option<Program>,
     /// Copies of sounds replaced with changes unsaved, for `take_lost`.
     lost: Vec<Program>,
+    /// A part of a sound, to be pasted. It outlasts the sound.
+    copied: Option<parts::Copied>,
+    /// What to say about it at the bottom of the window.
+    said: Option<String>,
 }
 
 /// The values and patterns of a sound.
@@ -1056,7 +1062,14 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         for section in Section::ALL {
             let on = controls.section == section;
             let text = RichText::new(section.title()).color(if on { p.on_accent } else { p.text });
-            let response = ui.add(style::toggle(text, on, p));
+            let mut response = ui.add(style::toggle(text, on, p));
+            if section != Section::Global {
+                if dragged.is_none() {
+                    response = response.on_hover_text("Right-click to copy or paste all of it");
+                }
+                let free = ready && !comparing;
+                parts::menu(&response, controls, Part::Tab(section), free, &mut sent);
+            }
             controls.drawn.tabs.insert(section, response.rect);
             if dragged.is_some() && response.contains_pointer() {
                 over = Some(section);
@@ -1117,6 +1130,8 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
             }
             // Only for the page shown at the click.
             let reveal = std::mem::take(&mut controls.reveal);
+            // The titles of the panels, and where they are.
+            let mut titles = Vec::new();
             let knob = controls.reveal_knob.take();
             ui.add_enabled_ui(ready, |ui| {
                 match controls.section {
@@ -1148,7 +1163,7 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                         let shown = edged_panel(ui, p, edge.map(|&(_, colour)| colour), |ui| {
                             let text = style::panel_title(title, p);
                             if i >= four {
-                                ui.label(text);
+                                titles.push((i, ui.label(text).rect));
                                 cells(ui, controls, &contents[i], p, &mut sent);
                                 return;
                             }
@@ -1162,12 +1177,14 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                                     // beside the first knob.
                                     label = label.extend();
                                 }
-                                ui.new_child(
-                                    egui::UiBuilder::new()
-                                        .max_rect(space)
-                                        .layout(Layout::top_down(Align::Min)),
-                                )
-                                .add(label);
+                                let title = ui
+                                    .new_child(
+                                        egui::UiBuilder::new()
+                                            .max_rect(space)
+                                            .layout(Layout::top_down(Align::Min)),
+                                    )
+                                    .add(label);
+                                titles.push((i, title.rect));
                                 cells(ui, controls, &contents[i], p, &mut sent);
                             });
                         });
@@ -1180,6 +1197,11 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
                     first += row.len();
                 }
             });
+            // Also while the panels are greyed: they can still be copied.
+            for (i, rect) in titles {
+                let part = Part::Panel(controls.section, i);
+                title_menu(ui, controls, rect, part, ready, &mut sent);
+            }
         });
     sources::cables(ui, controls, p, ready, &mut sent);
     sources::notice(ui, controls, p);
@@ -1193,6 +1215,22 @@ pub fn show(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool) -> V
         sent.retain(|s| matches!(s, Sent::Parameter(number, _) if *number >= global::NRPN));
     }
     sent
+}
+
+/// What a click on a panel's title at `rect` does.
+fn title_menu(
+    ui: &Ui,
+    controls: &mut Controls,
+    rect: Rect,
+    part: Part,
+    ready: bool,
+    sent: &mut Vec<Sent>,
+) {
+    let id = ui.scope_id().with(("title", part));
+    let title = ui
+        .interact(rect, id, Sense::click())
+        .on_hover_text("Right-click to copy or paste");
+    parts::menu(&title, controls, part, ready, sent);
 }
 
 /// The button that shows a layer, with the layer's name. Always as wide, so
@@ -1300,7 +1338,11 @@ fn settings(ui: &mut Ui, controls: &mut Controls, p: &Palette, ready: bool, sent
             let edge = sources::colour(source, p);
             edged_panel(&mut inside, p, Some(edge), |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(style::panel_title(&title, p));
+                    let rect = ui.label(style::panel_title(&title, p)).rect;
+                    if let Some(at) = section.panels().iter().position(|(t, _)| *t == title) {
+                        let part = Part::Panel(section, at);
+                        title_menu(ui, controls, rect, part, ready, sent);
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.small_button("×").on_hover_text("Close").clicked() {
                             controls.opened = None;
