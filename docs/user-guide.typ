@@ -359,6 +359,12 @@ The page can't be changed while you compare, apart from the #ui[Global] tab. A k
 keeps its new value. Saving, or anything else that stores or replaces sounds, puts your changes back first. While
 you compare they are only in the app, so a copy is saved in _Recovered sounds_ before they are taken out.
 
+The button lights up too while #ui[Compare] is on on the synth itself, which the app notices within a few seconds. It
+has to be turned off there before the sound can be changed or saved on the page. Knobs turned meanwhile aren't part
+of your sound: the synth keeps them for the next time #ui[Compare] is on. With *MIDI Program Change* off, loading the
+saved program again looks the same to the app. Click the button then, to go on with the saved sound; a copy of yours
+is kept in _Recovered sounds_.
+
 #ui[Compare] can't be used when the app doesn't know how the sound was without its changes: after the synth has
 been disconnected with changes not saved, for example. For a sound changed before the app connected, it goes back to how the
 sound was then.

@@ -382,6 +382,12 @@ pub struct Controls {
     turned: bool,
     /// The sound with its changes, while it is heard without them.
     edited: Option<Edited>,
+    /// What the synth's own Compare was last heard to play. It keeps what is
+    /// changed in that, apart from the sound being edited.
+    compare_copy: Option<Saved>,
+    /// What parameters changed on the synth were before, since the sound was
+    /// last read.
+    reported: HashMap<u16, i16>,
     /// The sound as last read, which a copy of it starts from.
     base: Option<Program>,
     /// Copies of sounds replaced with changes unsaved, for `take_lost`.
@@ -389,6 +395,7 @@ pub struct Controls {
 }
 
 /// The values and patterns of a sound.
+#[derive(PartialEq)]
 struct Saved {
     values: HashMap<u16, i16>,
     patterns: [Option<arp::Pattern>; 2],
@@ -399,9 +406,21 @@ struct Edited {
     sound: Saved,
     /// The disabled modulations, as in `Controls`.
     disabled: HashMap<u16, i16>,
+    /// They were taken out by the synth's own Compare, which puts them back.
+    on_synth: bool,
 }
 
 impl Saved {
+    /// In how much it is another sound than `other`.
+    fn distance(&self, other: &Self) -> usize {
+        let values = self
+            .values
+            .iter()
+            .filter(|(n, v)| other.values.get(n) != Some(v));
+        let patterns = self.patterns.iter().zip(&other.patterns);
+        values.count() + patterns.filter(|(a, b)| a != b).count()
+    }
+
     /// Those of `sound`, as `Controls::load` shows them.
     fn of(sound: &Program) -> Self {
         let values = param::parameters()
@@ -478,6 +497,8 @@ impl Controls {
         self.saved = None;
         self.turned = false;
         self.edited = None;
+        self.compare_copy = None;
+        self.reported.clear();
     }
 
     /// The copies kept since this was last asked.
@@ -581,16 +602,94 @@ impl Controls {
             self.typing = None;
             let sound = self.snapshot();
             let disabled = std::mem::take(&mut self.disabled);
-            self.edited = Some(Edited { sound, disabled });
+            self.edited = Some(Edited {
+                sound,
+                disabled,
+                on_synth: false,
+            });
             if let Some(saved) = self.saved.take() {
                 self.go_to(&saved, &mut sent);
                 self.saved = Some(saved);
             }
-        } else if let Some(edited) = self.edited.take() {
+        } else if let Some(edited) = self.edited.take_if(|edited| !edited.on_synth) {
             self.go_to(&edited.sound, &mut sent);
             self.disabled = edited.disabled;
         }
         sent
+    }
+
+    /// Whether the synth's own Compare has taken the changes out.
+    pub fn compared_on_synth(&self) -> bool {
+        self.edited.as_ref().is_some_and(|edited| edited.on_synth)
+    }
+
+    /// Goes on with the sound as it is heard, though Compare seemed to be on on
+    /// the synth. The one with the changes is left for `take_lost`.
+    pub fn drop_edited(&mut self) {
+        self.lost.extend(self.copy());
+        self.edited = None;
+    }
+
+    /// Notices the synth's own Compare being turned on or off, which it doesn't
+    /// report, by `sound` as just read. Returns whether that explains what has
+    /// changed in it.
+    ///
+    /// Seen with OS 1.4.2: while it is on, the edit buffer is a copy of the
+    /// saved sound, and what is changed by knob or NRPN is changed in that. The
+    /// copy keeps those changes for the next time; the sound being edited
+    /// doesn't get them. Loading the saved sound again is reported, as the
+    /// selection of a program.
+    fn follow_compare(&mut self, sound: &Program) -> bool {
+        if self.stale || self.name.as_deref() != Some(&sound.name()) {
+            return false;
+        }
+        let heard = Saved::of(sound);
+        let mut shown = self.snapshot();
+        if let Some(edited) = &self.edited {
+            if !edited.on_synth {
+                return false;
+            }
+            if heard.distance(&edited.sound) < heard.distance(&shown) {
+                self.compare_copy = Some(shown);
+                self.disabled = self.edited.take().map(|e| e.disabled).unwrap_or_default();
+            }
+            return true;
+        }
+        // What was just changed here may not have been in the sound yet.
+        let held = self.pattern.held()
+            || self
+                .touched
+                .keys()
+                .any(|&n| n < global::NRPN && self.held(n));
+        if held || self.turned || !self.changed() || heard == shown {
+            return false;
+        }
+        // Knobs may have been turned on the synth since Compare was turned on.
+        let but_reported = |saved: &&Saved| {
+            saved.patterns == heard.patterns
+                && saved.values.len() == heard.values.len()
+                && saved.values.iter().all(|(n, v)| {
+                    let now = heard.values.get(n);
+                    now == Some(v) || (self.reported.contains_key(n) && now == shown.values.get(n))
+                })
+        };
+        let copies = [&self.saved, &self.compare_copy];
+        let Some(saved) = copies.into_iter().flatten().find(but_reported) else {
+            return false;
+        };
+        for (n, before) in &self.reported {
+            if heard.values.get(n) != saved.values.get(n) {
+                shown.values.insert(*n, *before);
+            }
+        }
+        self.history.close();
+        self.typing = None;
+        self.edited = Some(Edited {
+            sound: shown,
+            disabled: std::mem::take(&mut self.disabled),
+            on_synth: true,
+        });
+        true
     }
 
     /// Changes what differs in the sound to what it is in `to`.
@@ -714,6 +813,12 @@ impl Controls {
 
     /// Shows the values of the sound being edited on the synth.
     pub fn load(&mut self, sound: &Program) {
+        self.follow_compare(sound);
+        self.show_sound(sound);
+    }
+
+    fn show_sound(&mut self, sound: &Program) {
+        self.reported.clear();
         let now = Instant::now();
         let mut glide = None;
         if std::mem::take(&mut self.stale) {
@@ -772,24 +877,26 @@ impl Controls {
         if self.stale || self.name.is_none() {
             return false;
         }
+        let compared = self.follow_compare(sound);
         let changed: BTreeSet<u16> = param::parameters()
             .iter()
             .flat_map(|p| [Layer::A, Layer::B].map(|layer| p.number_in(layer)))
             .filter(|&n| !self.held(n) && sound.value(n) != self.values.get(&n).copied())
             .collect();
-        let another = changed.len() > ANOTHER || self.name.as_deref() != Some(&sound.name());
+        let another =
+            self.name.as_deref() != Some(&sound.name()) || (changed.len() > ANOTHER && !compared);
         if another {
             self.replaced();
             // Nothing more to ask for.
             self.asked = true;
-        } else {
+        } else if !compared {
             self.changed_on_synth(|n| changed.contains(&n));
             if let Some(edited) = &mut self.edited {
                 let new = changed.iter().filter_map(|&n| Some((n, sound.value(n)?)));
                 edited.sound.values.extend(new);
             }
         }
-        self.load(sound);
+        self.show_sound(sound);
         another
     }
 
@@ -835,7 +942,7 @@ impl Controls {
         if let Some(place) = arp::place(change.number) {
             self.turned |= self.saved.is_none();
             if self.pattern.received(place, change.value)
-                && let Some(edited) = &mut self.edited
+                && let Some(edited) = self.edited.as_mut().filter(|e| !e.on_synth)
             {
                 pattern::set_step(&mut edited.sound.patterns, place, change.value);
             }
@@ -848,11 +955,15 @@ impl Controls {
         self.turned |= self.saved.is_none() && change.number < global::NRPN;
         let held = self.held(change.number);
         if let Some(value) = parameter.from_wire(change.value).filter(|_| !held) {
-            if self.values.insert(change.number, value) != Some(value) {
+            let before = self.values.insert(change.number, value);
+            if before != Some(value) {
+                if let Some(before) = before.filter(|_| change.number < global::NRPN) {
+                    self.reported.entry(change.number).or_insert(before);
+                }
                 self.changed_on_synth(|n| n == change.number);
             }
-            // Turned while comparing, it stays as turned.
-            if let Some(edited) = &mut self.edited
+            // Turned while comparing here, it stays as turned.
+            if let Some(edited) = self.edited.as_mut().filter(|e| !e.on_synth)
                 && change.number < global::NRPN
             {
                 edited.sound.values.insert(change.number, value);
@@ -2251,6 +2362,99 @@ mod tests {
         // Nothing of it goes to the next sound.
         controls.load(&sound(30));
         assert!(controls.compare(false).is_empty() && !controls.unsaved());
+    }
+
+    /// Controls with `count` parameters changed from `sound(20)`, as if a while
+    /// ago, and the sound as it is then.
+    fn edited(count: usize) -> (Controls, Program) {
+        let mut controls = Controls::default();
+        controls.load(&sound(20));
+        let knobs = param::parameters().iter().filter(|p| p.max == 127);
+        for knob in knobs.take(count) {
+            change(&mut controls, knob, Some(33), &mut Vec::new());
+        }
+        controls.touched.clear();
+        let now = controls.copy().unwrap();
+        (controls, now)
+    }
+
+    #[test]
+    fn notices_compare_on_the_synth() {
+        // Few changes, and more than another sound is told by.
+        for count in [2, 3 * ANOTHER] {
+            let (mut controls, edited) = edited(count);
+            controls.disabled.insert(7, 5);
+            for _ in 0..2 {
+                assert!(!controls.polled(&sound(20)));
+                assert!(controls.compared_on_synth() && controls.unsaved());
+                assert_eq!(controls.copy().unwrap(), edited);
+                // The synth has to put them back.
+                assert!(controls.compare(false).is_empty() && controls.comparing());
+                assert!(!controls.polled(&sound(20)) && controls.comparing());
+
+                assert!(!controls.polled(&edited));
+                assert!(!controls.comparing() && controls.unsaved() && controls.can_compare());
+                assert_eq!(controls.copy().unwrap(), edited);
+                assert_eq!(controls.disabled.get(&7), Some(&5));
+            }
+            assert!(controls.can_undo() && controls.take_lost().is_empty());
+        }
+    }
+
+    #[test]
+    fn knobs_turned_during_compare_on_the_synth_are_not_in_the_edited_sound() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let turn = |value| nrpn::Change {
+            channel: 1,
+            number: cutoff.number,
+            value,
+        };
+        let (mut controls, edited) = edited(20);
+        // Turned before the app has noticed, and after.
+        controls.received(turn(70));
+        assert!(!controls.polled(&sound(70)));
+        assert!(controls.compared_on_synth());
+        assert_eq!(controls.copy().unwrap(), edited);
+        controls.received(turn(80));
+        assert!(!controls.polled(&sound(80)) && controls.compared_on_synth());
+        assert_eq!(controls.copy().unwrap(), edited);
+        assert!(!controls.polled(&edited) && !controls.comparing());
+        // The synth has kept them in what it compares with.
+        assert!(!controls.polled(&sound(80)) && controls.compared_on_synth());
+        assert!(!controls.polled(&edited));
+
+        // Turned in the sound being edited, right before Compare.
+        controls.received(turn(90));
+        assert!(!controls.polled(&sound(80)) && controls.compared_on_synth());
+        let mut both = edited.clone();
+        both.set_value(cutoff.number, 90);
+        assert_eq!(controls.copy().unwrap(), both);
+    }
+
+    #[test]
+    fn a_sound_read_late_is_not_compare_on_the_synth() {
+        let cutoff = param::find("lpf.frequency").unwrap();
+        let mut controls = Controls::default();
+        controls.load(&sound(20));
+        change(&mut controls, cutoff, Some(90), &mut Vec::new());
+        // Read before the change arrived.
+        controls.polled(&sound(20));
+        assert!(!controls.comparing());
+        assert_eq!(value_of(&controls, cutoff), Some(90));
+    }
+
+    #[test]
+    fn a_sound_replaced_during_compare_on_the_synth_leaves_its_changes() {
+        let (mut controls, edited) = edited(20);
+        controls.polled(&sound(20));
+        controls.replaced();
+        assert_eq!(controls.take_lost(), [edited]);
+        // Or given up for the one that is heard.
+        let (mut controls, edited) = self::edited(20);
+        controls.polled(&sound(20));
+        controls.drop_edited();
+        assert!(!controls.comparing() && !controls.unsaved());
+        assert_eq!(controls.take_lost(), [edited]);
     }
 
     #[test]

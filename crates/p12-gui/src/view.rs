@@ -705,7 +705,12 @@ impl App {
         if self.controls.section != control::Section::Global {
             let ready = self.connected && self.busy.is_none() && self.controls.name.is_some();
             let can = comparing || (ready && self.controls.can_compare());
-            let tip = if comparing {
+            let on_synth = self.controls.compared_on_synth();
+            let tip = if on_synth {
+                "Compare is on on the synth. Turn it off there to get your changes back.\n\
+                 If the saved sound was loaded again instead, click to go on with it; a copy of \
+                 yours is kept in Recovered sounds."
+            } else if comparing {
                 "You hear the sound without your changes. Click to get them back."
             } else if can || !self.controls.unsaved() {
                 "Hear the sound without the changes made since it was loaded or saved"
@@ -714,7 +719,9 @@ impl App {
             };
             let compare = style::toggle(RichText::new("Compare"), comparing, &p);
             if style::add_button(ui, self.connected && can, compare, tip).clicked() {
-                if comparing {
+                if on_synth {
+                    self.drop_edited();
+                } else if comparing {
                     self.end_compare();
                 } else {
                     self.start_compare();
@@ -722,6 +729,7 @@ impl App {
             }
             let tip = "Store the sound being edited in a User slot, after a backup. Until \
                        then, changes here are only in the synth's edit buffer.";
+            let ready = ready && !on_synth;
             let save = style::button("Save to slot…", ready && self.controls.unsaved(), &p);
             if style::add_button(ui, ready, save, tip).clicked() {
                 self.start_save_sound(None);
