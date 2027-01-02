@@ -2,7 +2,7 @@
 // Build: docs/build.sh (needs the `typst` CLI). Output goes to
 // docs/user-guide.pdf, which the app opens on F1.
 
-#let version = "3.5.0"
+#let version = "3.6.0"
 // Nord (nordtheme.com), as the icon and the QutritLogic mark use it on light backgrounds, and as
 // Qommander's guide does: Polar Night for text, Snow Storm for fills and rules, Frost #5E81AC for
 // accents (the mark's lit top run), and Aurora for the callouts' stripes. Frost's lighter blues
