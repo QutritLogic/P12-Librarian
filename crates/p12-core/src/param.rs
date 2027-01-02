@@ -25,7 +25,7 @@ use crate::{Error, Result};
 pub const LAYER_B_OFFSET: u16 = 512;
 
 /// One of a program's two layers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Layer {
     A,
     B,

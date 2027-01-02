@@ -22,7 +22,9 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
 - Compare on the Controls page: hear the sound without the changes made since it was loaded or saved, and
   click again to get them back.
 - Copy and paste parts of a sound: right-click the title of a panel on the Controls page, or a tab, and paste
-  it into another of its kind, on either layer or in another sound.
+  it into another of its kind, on either layer or in another sound. Right-click A or B for a whole layer.
+- A symbol between the buttons A and B on the Controls page shows whether the layers are split, stacked or
+  neither. Click it to change that.
 
 ### Fixed
 

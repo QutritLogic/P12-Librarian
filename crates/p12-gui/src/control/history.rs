@@ -31,6 +31,8 @@ pub enum Edit {
         from: Option<i16>,
         to: Option<i16>,
     },
+    /// Layer B's name.
+    NameB { from: String, to: String },
     /// Cables were deleted, which changed the other things in the step.
     Cables(Deleted),
 }
@@ -72,6 +74,7 @@ impl Edit {
                     ..
                 },
             ) if number == other => *to = *new,
+            (Self::NameB { to, .. }, Self::NameB { to: new, .. }) => *to = new.clone(),
             _ => return false,
         }
         true
@@ -83,6 +86,7 @@ impl Edit {
             Self::Value { from, to, .. } => from == to,
             Self::Pattern { from, to, .. } => from == to,
             Self::Disabled { from, to, .. } => from == to,
+            Self::NameB { from, to } => from == to,
             Self::Cables(_) => false,
         }
     }

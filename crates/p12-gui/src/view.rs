@@ -616,9 +616,6 @@ impl App {
                     ui.close();
                 }
             });
-            if let Some(mode) = self.controls.split_mode() {
-                ui.label(RichText::new(mode).color(p.accent));
-            }
             // Only while the slot still holds a sound of this name.
             let stored = slot
                 .and_then(|slot| self.synth_patches.get(&slot))

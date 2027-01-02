@@ -304,9 +304,10 @@ Layer B.
 
 #shot("controls.png", [The Oscillators tab. The bar along the bottom holds the modulation sources.])
 
-The top of the page says which sound this is: the slot selected on the synth, the sound's name, and whether the
-layers are split or stacked. A favourite mark and tags are shown when the slot holds a patch of that name that has
-them. The buttons #ui[A] and #ui[B] below, with the names of the two layers, choose which layer the tabs show.
+The top of the page says which sound this is: the slot selected on the synth and the sound's name. A favourite mark
+and tags are shown when the slot holds a patch of that name that has them. The buttons #ui[A] and #ui[B] below, with
+the names of the two layers, choose which layer the tabs show. The symbol between them shows whether the layers are
+split or stacked (@layers).
 
 == Choosing a sound
 
@@ -346,7 +347,7 @@ app asks for a copy of the Basic Patch, as for #link(<init-slots>)[initializing 
 Right-click the title of a panel, such as #ui[LFO 1], and choose #ui[Copy LFO 1]. Then right-click the title of another
 LFO and choose #ui[Paste]. The four oscillators, envelopes, LFOs and delays can be pasted into each other, and other
 panels into the same panel elsewhere. Right-click a tab to copy everything on it, such as the whole modulation
-matrix or the arpeggiator pattern.
+matrix or the arpeggiator pattern, or #ui[A] or #ui[B] to copy the whole layer (@layers).
 
 What you copied stays until you copy something else, so it can be pasted on the other layer, or in another sound after
 selecting that. Selecting another sound replaces the one being edited, so save that first. Pasting changes the sound being
@@ -361,6 +362,33 @@ it does in the modulation matrix.
   + Click #ui[Compare] again to get your changes back.
   + Right-click the title and paste.
 ]
+
+== Layers <layers>
+
+A program has two layers, each a complete sound. The symbol between #ui[A] and #ui[B] shows how they share the
+keyboard; click it, or right-click either button, to change that:
+
+- #ui[Normal], one sheet: one layer plays at a time, Layer A unless #ui[Edit Layer B] is on on the synth.
+- #ui[Split], a sheet cut in two: Layer B plays from the split point upwards, and Layer A below it. #ui[Point] in the
+  panel #ui[Split and stack] on the #ui[Unison & arp] tab sets the split point.
+- #ui[Stack], one sheet on another: both play together.
+
+When they are split or stacked, both buttons are also outlined and tied to the symbol, and each layer has six of the
+twelve voices.
+
+To copy a whole layer, right-click #ui[A] or #ui[B] and choose #ui[Copy Layer A] or #ui[Copy Layer B]. Then right-click
+the other button, or either one in another sound, and choose #ui[Paste]. Everything on the tabs but the split is copied.
+Layer B gets the name of what is pasted too; Layer A keeps its own, as that is the sound's name, which you choose when
+saving.
+
+#example[a sound layered with a variation of itself][
+  + Right-click #ui[A] and copy it, then right-click #ui[B] and paste.
+  + Click the symbol between them and choose #ui[Stack].
+  + Change Layer B, for example its pitch or filter.
+  + Save the sound with #ui[Save to slot…].
+]
+
+To put a patch from the lists into Layer B of a program in a slot, see @layer-b.
 
 == Saving a sound
 
@@ -843,8 +871,9 @@ is just given a capital letter, so check the suggestions before confirming.
 
 == Layer B <layer-b>
 
-Each Prophet 12 program has two layers, A and B. Layer B is heard when #ui[Split A | B] (B plays above the split
-point) or #ui[Stack A + B] (both play together) is on; otherwise #ui[Edit Layer B] on the synth plays it.
+Each Prophet 12 program has two layers, A and B. Layer B is heard when #ui[Split A | B] (B plays from the split point
+upwards) or #ui[Stack A + B] (both play together) is on; otherwise #ui[Edit Layer B] on the synth plays it. They can
+also be turned on, and a layer copied in the sound being edited, on the Controls page (@layers).
 
 *To put any patch into Layer B of a program*, drag it onto the #ui[Layer B] column of that program's row in the
 Prophet 12 pane. Only the Layer B cell is outlined while you hover over it. The dragged patch's Layer A sound and
