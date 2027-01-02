@@ -7,6 +7,10 @@ use std::collections::VecDeque;
 use p12_core::location::{BANKS, PROGRAMS_PER_BANK};
 use p12_core::{Location, Program};
 
+/// How many times in a row the synth may leave a slot unanswered before the
+/// search is given up.
+const MISSES: u8 = 3;
+
 /// A search under way.
 pub struct Search {
     sound: Program,
@@ -19,6 +23,8 @@ pub struct Search {
     closest: Option<(usize, Location)>,
     /// The slot being read.
     awaited: Option<Location>,
+    /// How many times in a row it wasn't answered.
+    missed: u8,
     /// How many slots have been asked for.
     pub asked: usize,
 }
@@ -40,6 +46,7 @@ impl Search {
             remembered,
             closest: None,
             awaited: None,
+            missed: 0,
             asked: 0,
         }
     }
@@ -59,6 +66,18 @@ impl Search {
         self.awaited == Some(location)
     }
 
+    /// The synth didn't answer for `location`, which is read once more. Returns
+    /// whether to go on: not if the synth keeps leaving it unanswered.
+    pub fn miss(&mut self, location: Location) -> bool {
+        if self.awaits(location) {
+            self.awaited = None;
+            self.asked -= 1;
+            self.to_read.push_front(location);
+            self.missed += 1;
+        }
+        self.missed < MISSES
+    }
+
     /// Takes in what the awaited slot holds. Once the search is over, the slot
     /// found, or `Some(None)` if the sound is stored nowhere under its names.
     pub fn take(&mut self, location: Location, stored: &Program) -> Option<Option<Location>> {
@@ -66,6 +85,7 @@ impl Search {
             return None;
         }
         self.awaited = None;
+        self.missed = 0;
         if stored.name() == self.sound.name() && stored.layer_b_name() == self.sound.layer_b_name()
         {
             let pairs = stored.as_bytes().iter().zip(self.sound.as_bytes());
@@ -139,6 +159,22 @@ mod tests {
         ];
         let search = Search::new(sound("Lead", 1), None);
         assert_eq!(run(search, &holds), (Some(at("F4:99")), 792));
+    }
+
+    #[test]
+    fn a_missed_slot_is_read_again_but_not_for_ever() {
+        let mut search = Search::new(sound("Lead", 1), Some(at("U2:10")));
+        for _ in 1..MISSES {
+            assert_eq!(search.next_slot(), Some(at("U2:10")));
+            assert!(search.miss(at("U2:10")));
+        }
+        assert_eq!((search.next_slot(), search.asked), (Some(at("U2:10")), 1));
+        // An answer starts the count again.
+        assert_eq!(search.take(at("U2:10"), &sound("Other", 0)), None);
+        for _ in 1..MISSES {
+            assert!(search.next_slot().is_some_and(|l| search.miss(l)));
+        }
+        assert!(search.next_slot().is_some_and(|l| !search.miss(l)));
     }
 
     #[test]

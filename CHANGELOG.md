@@ -31,6 +31,8 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   unsaved changes, and no longer counted it as unsaved, though it was still on the synth.
 - When auditioning, initializing or "Bring it back" failed, the app also offered to bring back the sound
   that was still on the synth.
+- One missed reply from the synth stopped the search for the slot of the sound being edited, and "Looking
+  through the programs…" stayed up.
 
 ## [3.4.0] - 2027-01-01
 

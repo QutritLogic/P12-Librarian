@@ -109,8 +109,9 @@ struct Reports {
     refused: Option<String>,
     /// Why a copy couldn't be kept of a sound already replaced.
     not_kept: Option<String>,
-    /// Programs read from their slots by `read_slot`.
-    slots: Vec<(Location, Program)>,
+    /// Programs read from their slots by `read_slot`, or `None` for a slot that
+    /// couldn't be read.
+    slots: Vec<(Location, Option<Program>)>,
     changes: Vec<nrpn::Change>,
     /// Those made before the sound was replaced.
     before: Vec<nrpn::Change>,
@@ -1074,8 +1075,9 @@ impl Backend {
         self.send_queued();
     }
 
-    /// The slots `read_slot` has read since this was last asked.
-    pub fn take_slots(&self) -> Vec<(Location, Program)> {
+    /// The slots `read_slot` has read since this was last asked; `None` for one
+    /// the synth didn't answer for.
+    pub fn take_slots(&self) -> Vec<(Location, Option<Program>)> {
         std::mem::take(&mut lock(&self.reports).slots)
     }
 
@@ -1134,10 +1136,13 @@ impl Backend {
                         backend.ctx.request_repaint();
                         Ok(())
                     }
-                    Outgoing::Read(location) => synth.fetch_program(location).map(|program| {
-                        lock(&backend.reports).slots.push((location, program));
+                    Outgoing::Read(location) => {
+                        let read = synth.fetch_program(location).ok();
+                        lock(&backend.reports).slots.push((location, read));
                         backend.ctx.request_repaint();
-                    }),
+                        Ok(())
+                    }
+                    // Another program selected meanwhile keeps its own pattern.
                     Outgoing::Pattern(layer, pattern) => {
                         lock(&backend.reports).late = Some(Vec::new());
                         let sent = synth.fetch_edit_buffer().and_then(|mut sound| {

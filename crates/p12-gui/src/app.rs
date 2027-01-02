@@ -404,7 +404,7 @@ impl App {
             None => {}
         }
         for (location, program) in self.backend.take_slots() {
-            self.search_on(location, &program);
+            self.search_on(location, program.as_ref());
         }
         // One slot at a time, and not while something else is using the synth.
         if self.connected
@@ -1485,8 +1485,15 @@ impl App {
 
     /// Takes a slot just read into the search for the sound being edited. The
     /// patch lists are left as they are.
-    fn search_on(&mut self, location: Location, program: &Program) {
+    fn search_on(&mut self, location: Location, program: Option<&Program>) {
         let Some(search) = &mut self.search else {
+            return;
+        };
+        let Some(program) = program else {
+            if !search.miss(location) {
+                self.search = None;
+                self.error("Stopped looking for the sound being edited: the synth didn't answer.");
+            }
             return;
         };
         let asked = search.asked;
