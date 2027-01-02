@@ -33,6 +33,10 @@ features), **Changed** (changes to existing behaviour), **Fixed** (bug fixes),
   that was still on the synth.
 - One missed reply from the synth stopped the search for the slot of the sound being edited, and "Looking
   through the programs…" stayed up.
+- Knobs turned on the Controls page while the sound was being saved under a new name went back to where they
+  were. They now stay, as unsaved changes.
+- A knob turned right before auditioning or selecting another patch could, rarely, change that patch's sound
+  instead.
 
 ## [3.4.0] - 2027-01-01
 
